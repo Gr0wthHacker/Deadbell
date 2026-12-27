@@ -1,0 +1,24 @@
+{
+  "appId": "com.gr0wthhacker.deadbell",
+  "appName": "Deadbell",
+  "webDir": "dist",
+  "loggingBehavior": "debug",
+  "android": {
+    "backgroundColor": "#0e1718",
+    "allowMixedContent": false,
+    "captureInput": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 4000,
+      "launchFadeOutDuration": 200,
+      "backgroundColor": "#0e1718",
+      "showSpinner": false
+    },
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "hidden": true
+    }
+  }
+}

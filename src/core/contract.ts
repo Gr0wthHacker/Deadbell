@@ -1,6 +1,7 @@
 /** Shapes shared by the simulation, the lasting progression, the server and the screens. */
 import type { BellId, FoeId, GadgetId, RingerId, WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
+import type { StreetId } from "./street";
 
 /** Lasting growth, already added up. Everything is 1 (or 0) on equal-kit boards. */
 export interface Stats {
@@ -30,6 +31,7 @@ export interface ZoneResult {
   noise: number; stirMax: number; bestPeal: number;
   scrap: number; bronze: number; meds: number; rescued: number; drops: number;
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
+  /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
 }
 /** One tick of player input. dir and aim are 0-63 (64ths of a turn). */
 export interface Input {

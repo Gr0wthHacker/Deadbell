@@ -53,5 +53,5 @@ describe("gear and depot go through the provider", () => {
 });
 it("no screen uses long dashes or exclamation marks", async () => {
   await found(); const g = app.guild as Guild; g.war = null; now = MON + 3 * DAY; await app.reload(); app.watch = () => {}; app.goOnline = async () => "";
-  for (const id of ["home", "lines", "gear", "depot", "ringers", "power", "guild", "findguild", "members", "guildset", "events", "war", "raid", "boards", "contracts", "store", "settings", "profile"] as ScreenId[]) { app.go(id); await wait(); expect([id, /[—–!]|undefined|NaN|\[object/.exec(text())?.[0]]).toEqual([id, undefined]); }
+  for (const id of ["home", "lines", "gear", "depot", "ringers", "power", "guild", "findguild", "members", "guildset", "events", "war", "raid", "boards", "contracts", "store", "settings", "profile", "book", "landmarks"] as ScreenId[]) { app.go(id); await wait(); expect([id, /[—–!]|undefined|NaN|\[object/.exec(text())?.[0]]).toEqual([id, undefined]); }
 });

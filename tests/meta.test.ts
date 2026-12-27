@@ -109,7 +109,7 @@ describe("board targets", () => {
 describe("the climb", () => {
   it("is on target for a regular player and never leaves them stuck", () => {
     const r = simulate("regular", 45, 0, 18, 100, 7), at = (d: number) => r.rows.find((x) => x.day === d)!;
-    expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(25); expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
+    expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(26); /* 25 before the simulation counted kills by kind, which lets contracts for one kind finish */ expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
     expect(r.upgradeShare).toBeGreaterThan(0.78); expect(SLOT_IDS.every((s) => r.save.equipped[s] !== null)).toBe(true); expect(bestUpgrade(r.save) === null || bestUpgrade(r.save)!.gain >= 0).toBe(true);
   });
 });

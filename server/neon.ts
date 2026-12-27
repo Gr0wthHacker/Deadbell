@@ -5,6 +5,7 @@ import { Conflict, type Player, type Report, type ScoreRow, type Store, type Tic
 
 type Row = Record<string, any>;
 const player = (r: Row): Player => ({ id: r.id, tokenHash: r.token_hash, name: r.name, save: r.save, guild: r.guild, version: r.version, hidden: r.hidden, strikes: r.strikes, made: Number(r.made), seen: Number(r.seen) });
+const ticket = (r: Row): Ticket => ({ id: r.id, player: r.player, run: liftRun(r.run as Run), version: r.version, made: Number(r.made), guild: r.guild });
 const score = (r: Row): ScoreRow => ({ board: r.board, key: r.key, bracket: r.bracket, player: r.player, name: r.name, value: Number(r.value), at: Number(r.at), run: r.run ?? null });
 
 export class NeonStore implements Store {
@@ -18,8 +19,9 @@ export class NeonStore implements Store {
     if (!r.length) throw new Conflict();
   }
   async deletePlayer(id: string) { await this.q("delete from players where id = $1", [id]); }
-  async addTicket(t: Ticket) { await this.q("insert into tickets (id, player, run, version, made, guild) values ($1,$2,$3,$4,$5,$6)", [t.id, t.player, JSON.stringify(t.run), t.version, t.made, t.guild]); }
-  async takeTicket(id: string) { const [r] = await this.q("delete from tickets where id = $1 returning *", [id]); return r ? { id: r.id, player: r.player, run: liftRun(r.run as Run), version: r.version, made: Number(r.made), guild: r.guild } : null; }
+  async addTicket(t: Ticket) { return (await this.q("insert into tickets (id, player, run, version, made, guild) values ($1,$2,$3,$4,$5,$6) on conflict (id) do nothing returning id", [t.id, t.player, JSON.stringify(t.run), t.version, t.made, t.guild])).length > 0; }
+  async ticket(id: string) { const [r] = await this.q("select * from tickets where id = $1", [id]); return r ? ticket(r) : null; }
+  async takeTicket(id: string) { const [r] = await this.q("delete from tickets where id = $1 returning *", [id]); return r ? ticket(r) : null; }
   async countTry(p: string, k: string) { const [r] = await this.q("insert into tries (player, key, n) values ($1,$2,1) on conflict (player, key) do update set n = tries.n + 1 returning n", [p, k]); return r.n as number; }
   async tries(p: string, k: string) { const [r] = await this.q("select n from tries where player=$1 and key=$2", [p, k]); return (r?.n as number) ?? 0; }
   async putScore(s: ScoreRow, low: boolean) {

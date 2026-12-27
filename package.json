@@ -12,6 +12,11 @@
     "zones": "vite-node tools/zones.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.3",
     "@fontsource/barlow": "^6.0.0",
     "@fontsource/barlow-condensed": "^6.0.0",
     "@fontsource/bitter": "^6.0.0",
@@ -19,6 +24,7 @@
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@types/node": "^22.20.8",
     "@types/three": "^0.185.4",
     "jsdom": "^26.1.0",

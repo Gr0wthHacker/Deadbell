@@ -10,7 +10,7 @@ const THU = Date.UTC(2027, 0, 1, 15), kv = new Map<string, string>(), provider =
 const fresh = newSave(4, "Copper Finch 27"); const mid = simulate("x", 45, 0, 18, 14, 3).save; mid.name = "Jack"; mid.marks = 140; mid.scrap += 900; mid.contracts[0].n = 0;
 const app = (save: any): any => ({ save, provider, guild: null, hall: NO_HALL, now: () => THU, go() {}, play() {}, persist() {}, async reload() {}, toast() {} });
 const A = app(mid), B = app(fresh); A.watch = () => {}; A.goOnline = async () => "";
-const css = (fs.readFileSync("src/ui/kit.css", "utf8") + ["look", "look-ride", "look-gear", "look-guild"].map((f) => fs.readFileSync(`src/ui/${f}.css`, "utf8")).join("\n")).replace(/@import[^;]+;/g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/animation(-delay)?:[^;}]+/g, "").replace(/url\("\/assets/g, `url("file://${process.cwd()}/public/assets`);
+const css = (fs.readFileSync("src/ui/kit.css", "utf8") + ["look", "look-ride", "look-gear", "look-guild", "look-book"].map((f) => fs.readFileSync(`src/ui/${f}.css`, "utf8")).join("\n")).replace(/@import[^;]+;/g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/animation(-delay)?:[^;}]+/g, "").replace(/url\("\/assets/g, `url("file://${process.cwd()}/public/assets`);
 const vars: Record<string, string> = Object.fromEntries([...(css.match(/:root \{[^}]*\}/g) ?? []).join(";").matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 async function shot(name: string, draw: (r: HTMLElement) => void) {
   const root = document.createElement("div"); draw(root); root.querySelectorAll("img").forEach((i) => { if (!fs.existsSync(`public/${i.getAttribute("src")}`)) (i as any).onerror?.(); }); await new Promise((r) => setTimeout(r, 15));

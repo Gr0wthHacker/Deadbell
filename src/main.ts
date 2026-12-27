@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/hud.css";
+import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/look-book.css"; import "./ui/hud.css";
 import { GameAudio } from "./audio/audio";
 import { LocalProvider, type KV, type Submitted } from "./core/boards";
+import { Net } from "./net";
 import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
@@ -44,7 +45,7 @@ async function boot() {
   ui.hidden = false; view.resizeTo();
   { const fit = () => view.resizeTo(), turned = () => { fit(); setTimeout(() => dispatchEvent(new Event("resize")), 350); }; addEventListener("resize", fit); addEventListener("orientationchange", turned); window.visualViewport?.addEventListener("resize", fit); document.addEventListener("gesturestart", (e) => e.preventDefault()); }
   { let t = 0; const wait = () => { t = window.setTimeout(() => (document.hidden ? wait() : fail("This device stopped drawing the game. Your run is kept from the last stop.")), 9000); }; canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); clearTimeout(t); wait(); }); canvas.addEventListener("webglcontextrestored", () => clearTimeout(t)); }
-  const provider = new LocalProvider(kv); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", clear = false, toastT = 0, run: Run | null = null, busy = false, shown = set0;
+  const provider = new Net(new LocalProvider(kv), kv, import.meta.env.VITE_API); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", clear = false, toastT = 0, run: Run | null = null, busy = false, shown = set0;
   let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ }
   // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
   const VIEW: Partial<Record<ScreenId, StageView>> = { home: "home", gear: "gear", item: "gear", ringers: "ringers", depot: "depot", guild: "guild" }, calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -60,9 +61,32 @@ async function boot() {
   let today = dayKey(Date.now()), told = false, owner = save.id, shownArg: unknown; const TIMED: string[] = ["home", "lines", "guild", "events", "war", "raid", "boards"];
   const newDay = () => { const d = dayKey(Date.now()); if (d === today) return; today = d; const id = screen, was = ui.firstChild; void app.reload().then(() => { if (at === "menu" && screen === id && ui.firstChild === was && id !== "sheet" && TIMED.includes(id)) { const y = ui.scrollTop; mount(ui, app, id, shownArg); see(); ui.scrollTop = y; } }); };
   setInterval(() => { if (at === "menu" && !document.hidden) newDay(); }, 20000);
+  // ---- one step back: the phone's Back button, the browser's, and Escape in menus
+  /** the screens behind this one, home first */
+  const trail: { id: ScreenId; arg?: unknown }[] = [{ id: "home" }], TABS: string[] = ["gear", "depot", "guild", "boards"];
+  /** what Back does on a route or coming-home screen, which are not on the trail */
+  let leave: (() => void) | null = null, arm = () => {}, came: { id: ScreenId; arg?: unknown } | null = null;
+  const step1 = (id: ScreenId, arg: unknown) => { if (id === "home" || TABS.includes(id)) trail.length = 1; const i = trail.findIndex((t) => t.id === id); if (i >= 0) { trail.length = i + 1; trail[i].arg = arg; } else trail.push({ id, arg }); };
+  const plate = () => [...ui.querySelectorAll<HTMLElement>("button[aria-label='Close'], .sure .acts button:last-child")].pop() ?? null;
+  /** True when it did something, or when leaving now would lose a fight. False only at home, where the app may close. */
+  function back(): boolean {
+    if (at === "zone") { if (!load.hidden || play.querySelector(".over")) return true; const stop = play.querySelector<HTMLElement>(".wst"); if (stop) stop.click(); else window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape" })); return true; }
+    if (!load.hidden || elsewhere) return false;
+    const p = plate(); if (p) { p.click(); return true; }
+    if (screen === "sheet") { leave?.(); return true; }
+    if (screen === "home") return false;
+    trail.pop(); const t = trail[trail.length - 1] ?? { id: "home" as ScreenId }; app.go(t.id, t.arg); return true;
+  }
+  (window as unknown as { deadbellBack: () => boolean }).deadbellBack = back;
+  { // the browser's Back needs one history entry for each step. They are made on taps, since a browser may skip entries made without one. No address is given, so this works in a frame or an app too
+    let made = 0; try { made = Number(history.state?.deadbell) || 0; } catch { /* no history here */ }
+    arm = () => { const want = at === "zone" || screen === "sheet" ? trail.length : trail.length - 1 + (plate() ? 1 : 0); try { while (made < want) { history.pushState({ deadbell: made + 1 }, ""); made++; } } catch { /* blocked: Back then leaves, as on any page */ } };
+    addEventListener("click", () => setTimeout(arm)); addEventListener("popstate", (e) => { const k = Number((e.state as { deadbell?: number } | null)?.deadbell) || 0; if (k >= made) { made = k; return; } made = k; if (back()) arm(); else try { history.go(-k - 1); } catch { /* nowhere to go */ } });
+    addEventListener("keydown", (e) => { if (e.key !== "Escape" || at !== "menu" || e.repeat) return; const el = e.target as HTMLElement | null; if (el?.closest?.("input,textarea,select")) { el.blur(); return; } if (back()) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
   const app: App & { resume?: Resume | null } = {
     save, provider, guild: null, hall: NO_HALL, now: () => Date.now(),
-    go(id, arg) { screen = id; shownArg = arg; stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); newDay(); },
+    go(id, arg) { screen = id; shownArg = arg; leave = null; step1(id, arg); stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); newDay(); },
     persist() {
       if (app.save.id !== owner) { /* a save from another device: its runs, boards and guild are not the ones kept here */ owner = app.save.id; run = null; app.resume = null; drop(); for (const k of ["deadbell.boards", "deadbell.boards.runs", "deadbell.boards.first"]) kv.set(k, ""); store(); location.reload(); return; }
       store(); if (!kv.ok && !told) { told = true; app.toast("This device can't store more, so progress won't be kept"); } stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
@@ -72,24 +96,34 @@ async function boot() {
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
     watch(b, key, row) { void watch(b, key, row); },
   };
-  const store = () => kv.set(KEY, JSON.stringify(app.save));
+  const taught = new Set(save.told), store = () => { /* a save from the server does not know what this phone has explained */ if (app.save.id === owner) { for (const k of app.save.told ?? []) taught.add(k); app.save.told = [...taught]; } kv.set(KEY, JSON.stringify(app.save)); };
   let kept = ""; const keep = (cur: Run, practice: boolean, starts = 0) => { if (!starts) kept = JSON.stringify(cur); kv.set(RUN, `{"v":1,"who":${JSON.stringify(app.save.id)},"practice":${practice},"starts":${starts},"run":${kept}}`); }, drop = () => { kept = ""; kv.set(RUN, ""); };
   let starts = 0;
   /** nothing is used up yet: these can be put off before the first stop */
   const notYet = (r: Run) => !r.played.length && (r.board === null || r.board === "deep");
-  const show = (f: () => void) => { screen = "sheet"; stage.onPick = null; f(); see(); ui.scrollTop = 0; };
+  const show = (f: () => void, back: (() => void) | null = null) => { screen = "sheet"; leave = back; stage.onPick = null; f(); see(); arm(); ui.scrollTop = 0; };
   async function ride(o: Parameters<App["play"]>[0], practice = false) {
     if (elsewhere) return; if (app.resume) { app.go("home"); app.toast("You have a run on the way. Carry on or take it home first"); return; }
-    if (at === "zone" || busy || run) return; busy = true; audio.play("uiconfirm");
+    if (at === "zone" || busy || run) return; busy = true; came = screen in RETURN ? { id: screen as ScreenId, arg: shownArg } : null; audio.play("uiconfirm");
     try {
       const r0 = startRun(app.save, { ...o, hall: app.hall, now: Date.now() }); if (!practice) { const why = await provider.begin(r0, app.save, Date.now()); if (why) { app.toast(why); return; } }
       run = r0; starts = 0; const first = app.save.stats.runs === 0; if (r0.board && !practice) keep(r0, practice); if (first || r0.stops === 1) void zone(0, practice); else route(practice);
     } catch (e) { console.error(e); app.toast("That ride isn't ready yet"); } finally { busy = false; }
   }
-  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) { run = null; drop(); app.go("home"); } else if (rideHome(run)) void home(practice); }));
+  /** Screens a contest is started from, and the words that lead back there. */
+  const RETURN: Partial<Record<ScreenId | "sheet", string>> = { war: "Back to the Bell War", raid: "Back to the raid", events: "Back to Contests", boards: "Back to Boards", lines: "Back to all rides" };
+  const from = (r: Run): { id: ScreenId; arg?: unknown } => (r.mode === "war" || r.mode === "raid" ? { id: r.mode } : r.board !== null && r.mode !== "deep" ? came ?? { id: "events" } : { id: "home" });
+  const putOff = () => { run = null; drop(); app.go("home"); };
+  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else if (rideHome(run)) void home(practice); }), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else park(run, practice); });
+  /** The run waits behind the big button at home. */
+  function park(r: Run, practice: boolean, stale = false) {
+    const name = r.mode === "line" ? `line ${r.level}` : r.mode === "deep" ? `depth ${r.level - 30}` : `the ${MODE_NAME[r.mode]}`, where = `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}, ` : ""}${n(runScore(r))} points so far`;
+    app.resume = { title: `Carry on with ${name}`, sub: stale ? "That board has closed, but what you earned still counts" : where, go: () => { if (!run) return; app.resume = null; if (r.stops === 1) void zone(0, practice); else route(practice); }, drop: () => { app.resume = null; bring(practice); }, dropText: r.played.length ? "Take it home now" : "Let it go" }; app.go("home");
+  }
+  const bring = (practice: boolean) => { if (!run) return; if (!run.played.length) return putOff(); run.over = "home"; void home(practice); };
   async function zone(i: number, practice: boolean) {
     if (at === "zone" || !run || run.over) return; const cur = run; if (cur.played.length || cur.board) { if (!kept) keep(cur, practice); keep(cur, practice, ++starts); }
-    const cfg = pickOffer(cur, i); at = "zone"; ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, "Riding out")); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
+    const cfg = pickOffer(cur, i); at = "zone"; arm(); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, "Riding out")); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); };
     try {
       const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met, onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
@@ -99,28 +133,26 @@ async function boot() {
   /** shows a kept run again, stop by stop. It changes nothing in the save */
   async function watch(...[b, key, row]: Parameters<NonNullable<App["watch"]>>) {
     if (at === "zone" || busy || (run && !app.resume)) return; busy = true; const back = screen === "sheet" ? "boards" : screen; let p; try { p = await provider.replay(b, key, row); } catch (e) { console.error(e); } if (!p || !p.configs.length) { busy = false; app.toast("That run can't be watched any more"); return; }
-    at = "zone"; ui.hidden = true; play.hidden = false;
+    at = "zone"; arm(); ui.hidden = true; play.hidden = false;
     try { for (let i = 0; i < p.configs.length; i++) { load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Stop ${i + 1} of ${p.configs.length}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); const z = playZone(p.configs[i], { root: play, view, audio, set: app.save.settings, teach: false, met, onMet() {}, onTaught() {}, autoQuality: app.save.settings.quality === "auto", saveSettings: store, watch: { title: p.configs.length > 1 ? `Watching stop ${i + 1} of ${p.configs.length}` : "Watching", inputs: p.inputs[i] } }); load.hidden = true; if ((await z).left) break; } } catch (e) { console.error(e); app.toast("That run stopped playing"); }
     load.hidden = true; at = "menu"; view.leave(); play.hidden = true; play.classList.remove("watching"); ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); busy = false; app.go(back as ScreenId, b);
   }
   /** finishes the run: ranks it, pays it out once, then forgets it */
   async function home(practice: boolean) {
-    const cur = run; if (!cur) return; run = null; let note = "", prize: Submitted["prize"]; try { const s = await provider.submit(cur, app.save, Date.now(), practice); prize = s.prize; if (!s.ok) note = s.why; else if (s.rank && provider.online) note = `You are number ${s.rank} on the board`; else if (s.best) note = "That is your best on this board"; } catch (e) { console.error(e); }
-    const before = JSON.stringify(app.save); let haul; try { haul = bank(app.save, cur, app.hall); } catch (e) { /* a damaged record must not come back at every start */ console.error(e); Object.assign(app.save, JSON.parse(before)); app.persist(); drop(); app.go("home"); app.toast("That run could not be read, so it is gone"); return; }
-    app.persist(); drop(); show(() => mountHaul(ui, app, cur, haul, () => { app.go("home"); if (note) app.toast(note); }, prize)); if (note) app.toast(note);
+    const cur = run; if (!cur) return; run = null; let note = "", prize: Submitted["prize"], paid: Submitted["haul"]; try { const s = await provider.submit(cur, app.save, Date.now(), practice); paid = s.haul; prize = s.prize; if (!s.ok) note = s.why; else if (s.rank && provider.online) note = `You are number ${s.rank} on the board`; else if (s.best) note = "That is your best on this board"; } catch (e) { console.error(e); }
+    const before = JSON.stringify(app.save); let haul; try { haul = paid ?? bank(app.save, cur, app.hall); } catch (e) { /* a damaged record must not come back at every start */ console.error(e); Object.assign(app.save, JSON.parse(before)); app.persist(); drop(); app.go("home"); app.toast("That run could not be read, so it is gone"); return; }
+    app.persist(); drop(); const to = from(cur), done = () => { app.go(to.id, to.arg); if (note) app.toast(note); }; show(() => mountHaul(ui, app, cur, haul, done, prize, RETURN[to.id]), done); if (note) app.toast(note);
   }
   /** a run was cut short last time: go on with it, or take home what it earned */
   function welcome(k: Kept): boolean {
     const r = k.run, now = Date.now(), limited = r.board !== null && r.board !== "deep", stale = limited && !r.key.startsWith(r.mode === "daily" ? dayKey(now) : weekKey(now)), practice = k.practice || stale, spent = !practice && r.board !== null && k.starts > 1; if (!r.played.length && !r.over && (!r.board || stale || spent)) { drop(); if (r.board && !k.practice) app.toast(spent ? "Your last ranked ride was started twice, so that try is used up" : "Your last ranked ride ended when its board closed"); return false; }
     run = r; starts = k.starts; kept = JSON.stringify(r); if (r.over) { void home(practice); return true; }
-    const name = r.mode === "line" ? `line ${r.level}` : r.mode === "deep" ? `depth ${r.level - 30}` : `the ${MODE_NAME[r.mode]}`, take = () => { if (!run) return; if (!r.played.length) { run = null; drop(); app.go("home"); return; } r.over = "home"; void home(practice); };
-    const on = () => { if (!run) return; app.resume = null; if (r.stops === 1) void zone(0, practice); else route(practice); }, off = () => { app.resume = null; take(); }, where = `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}, ` : ""}${n(runScore(r))} points so far`;
     // a ranked stop can only be started twice, so that run ends here. Any other waits behind the big button at home
-    if (spent) show(() => sheetScreen(ui, app, { title: "This run ends here", sub: where }, h("div.panel", null, h("p", null, "This ranked stop was already started twice. What the run earned is yours.")), h("button.main", { onclick: take }, ic("depot", 20), "Take it home")));
-    else { app.resume = { title: `Carry on with ${name}`, sub: stale ? "That board has closed, but what you earned still counts" : where, go: on, drop: off, dropText: r.played.length ? "Take it home now" : "Let it go" }; app.go("home"); }
+    if (spent) show(() => sheetScreen(ui, app, { title: "This run ends here", sub: `${n(runScore(r))} points so far` }, h("div.panel", null, h("p", null, "This ranked stop was already started twice. What the run earned is yours.")), h("button.main", { onclick: () => bring(practice) }, ic("depot", 20), "Take it home")));
+    else park(r, practice, stale);
     return true;
   }
-  app.applySettings!(); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
+  app.applySettings!(); void provider.attach(app, (id) => { owner = id; }); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
   if (!kv.ok) { told = true; app.toast("Storage is off, so progress won't be kept"); } else if (old && !found) app.toast("Your save could not be read. A new one was started, and the old one is kept aside");
   let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (at === "menu" && clear && !document.hidden) stage.render(dt, innerWidth, innerHeight); }; requestAnimationFrame(loop);
   if (import.meta.env.DEV || location.hash === "#debug") Object.assign(window, { app, view, stage, THREE, dbg: () => [at, clear, screen] });

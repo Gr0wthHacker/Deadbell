@@ -16,7 +16,9 @@ export interface Store {
   /** Saves only if nobody else changed the row since it was read. Throws Conflict otherwise. */
   putPlayer(p: Player): Promise<void>;
   deletePlayer(id: string): Promise<void>;
-  addTicket(t: Ticket): Promise<void>;
+  /** False when there is a ticket with this id already. */
+  addTicket(t: Ticket): Promise<boolean>;
+  ticket(id: string): Promise<Ticket | null>;
   /** Removes and returns a ticket in one step, so it can be used once. */
   takeTicket(id: string): Promise<Ticket | null>;
   /** Tries already started on a limited board. Counts one more and returns the new total. */
@@ -51,7 +53,8 @@ export class MemoryStore implements Store {
   async player(id: string) { const p = this.players.get(id); return p ? copy(p) : null; }
   async putPlayer(p: Player) { const o = this.players.get(p.id); if (!o || o.version !== p.version) throw new Conflict(); this.players.set(p.id, { ...copy(p), version: p.version + 1 }); }
   async deletePlayer(id: string) { this.players.delete(id); for (const [k, r] of this.rows) if (r.player === id) this.rows.delete(k); }
-  async addTicket(t: Ticket) { this.tickets.set(t.id, copy(t)); }
+  async addTicket(t: Ticket) { if (this.tickets.has(t.id)) return false; this.tickets.set(t.id, copy(t)); return true; }
+  async ticket(id: string) { const t = this.tickets.get(id); return t ? copy(t) : null; }
   async takeTicket(id: string) { const t = this.tickets.get(id) ?? null; this.tickets.delete(id); return t; }
   async countTry(p: string, k: string) { const n = (this.tryMap.get(p + k) ?? 0) + 1; this.tryMap.set(p + k, n); return n; }
   async tries(p: string, k: string) { return this.tryMap.get(p + k) ?? 0; }

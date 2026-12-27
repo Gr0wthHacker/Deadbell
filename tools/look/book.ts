@@ -1,0 +1,34 @@
+/** The field book and the landmarks. The drawing tool knows no filters, so dark shapes are painted by draw.py from the class name. npx vite-node tools/look/book.ts OUT [width] [height] [text size] */
+// @ts-ignore no types needed for this tool
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+const args = process.argv.slice(2).filter((a) => !a.endsWith(".ts")), out = args[0], W = Number(args[1] ?? 390), H = Number(args[2] ?? 844), T = Number(args[3] ?? 1); fs.mkdirSync(out, { recursive: true });
+const dom = new JSDOM("<!doctype html><body></body>"); (globalThis as any).document = dom.window.document; (globalThis as any).Node = dom.window.Node; (globalThis as any).HTMLElement = dom.window.HTMLElement;
+const { mount } = await import("../../src/ui/screens/index");
+const { LocalProvider } = await import("../../src/core/boards"); const { newSave, NO_HALL } = await import("../../src/core/meta"); const { simulate } = await import("../power_sim");
+const THU = Date.UTC(2027, 0, 1, 15), kv = new Map<string, string>(), provider = new LocalProvider({ get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) });
+const fresh = newSave(4, "Copper Finch 27"); const mid = simulate("x", 45, 0, 18, 14, 3).save; mid.name = "Jack"; mid.marks = 140; mid.scrap += 900; mid.contracts[0].n = 0;
+const app = (save: any): any => ({ save, provider, guild: null, hall: NO_HALL, now: () => THU, go() {}, play() {}, persist() {}, async reload() {}, toast() {} });
+const A = app(mid), B = app(fresh); A.watch = () => {}; A.goOnline = async () => "";
+const css = (fs.readFileSync("src/ui/kit.css", "utf8") + ["look", "look-ride", "look-gear", "look-guild", "look-book"].map((f) => fs.readFileSync(`src/ui/${f}.css`, "utf8")).join("\n")).replace(/@import[^;]+;/g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/animation(-delay)?:[^;}]+/g, "").replace(/url\("\/assets/g, `url("file://${process.cwd()}/public/assets`);
+const vars: Record<string, string> = Object.fromEntries([...(css.match(/:root \{[^}]*\}/g) ?? []).join(";").matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+async function shot(name: string, draw: (r: HTMLElement) => void) {
+  const root = document.createElement("div"); draw(root); root.querySelectorAll(".unmet .shape img").forEach((i) => i.setAttribute("src", i.getAttribute("src")!.replace("assets/pic/", "assets/../../../../../tmp/shapes/"))); root.querySelectorAll("img").forEach((i) => { if (!i.getAttribute("src")!.includes("shapes") && !fs.existsSync(`public/${i.getAttribute("src")}`)) (i as any).onerror?.(); }); await new Promise((r) => setTimeout(r, 15));
+  root.querySelectorAll<HTMLElement>(".fold").forEach((f) => { const g = f.querySelector<HTMLElement>(":scope > .grow")!, w = Number(/--w:(\d+)px/.exec(f.getAttribute("style") ?? "")?.[1] ?? 110) * T; g.setAttribute("style", `flex:1 1 ${Math.min(w, Math.min(560, W) - 32 - (f.classList.contains("line") ? 28 : 24) - 56)}px`); });
+  root.querySelectorAll("input").forEach((i) => i.setAttribute("value", (i as HTMLInputElement).value));
+  const inner = Math.min(560, W) - 32 - 16; // the drawing tool has no auto-fit, so count the columns here
+  let c = css.replace(/max\((calc\([^)]*\)\)), 22%\)/g, "$1").replace(/min\(calc\(var\(--w, 110px\) \* var\(--t\)\), calc\(100% - 56px\)\)/g, "0").replace(/calc\(160px \* var\(--t\) - 88px\)/g, `${160 * T - 88}px`).replace(/100d?vh/g, `${H}px`).replace(/repeat\(auto-fit, minmax\(calc\((\d+)px \* var\(--t\)\), 1fr\)\)/g, (_, k) => `repeat(${Math.min(4, Math.max(1, Math.floor((inner + 6) / (Number(k) * T + 6))))}, 1fr)`).replace(/calc\((\d+)px \* var\(--t\)\)/g, (_, k) => `${Number(k) * T}px`).replace(/calc\(100% - 32px\)/g, `${Math.min(560, W) - 32}px`).replace(/position: fixed;/g, "position: absolute;").replace(/\bbutton\b/g, "xb").replace(/(\.scr \.side \{[^}]*?)display: flex;/, "$1display: block; padding: 10px 14px;").replace(/min-height: 44px; padding: 6px 14px;/, "").replace(/(\.nav xb \{[^}]*?)min-height: 62px;/, "$1height: 62px;").replace(/\.home \.links xb,.*/, (m) => m.replace("min-height: 52px", "height: 52px"));
+  c = c.replace(/@media \((min-aspect-ratio: 1\/1|min-width: 700px)\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, (_, q, body) => ((q.includes("aspect") ? W >= H : W >= 700) ? body : "")).replace(/(-?\d+)vw/g, (_, k) => `${(Number(k) * W) / 100}px`);
+  let html = root.innerHTML.replace(/calc\(100% - 32px\)/g, `${Math.min(560, W) - 32}px`).replace(/<option(?![^>]*selected)[^>]*>[^<]*<\/option>/g, "").replace(/<select/g, "<div").replace(/<\/select>/g, "</div>").replace(/<\/?option[^>]*>/g, "");
+  const sub = (s: string) => s.replace(/var\(--tier, var\(--rule\)\)/g, "var(--tier)").replace(/var\(--(ground|panel|raised|rule|ink|muted|bronze-ink|bronze|verd|danger|hush|head|body)\)/g, (_, k) => vars[k]);
+  // the drawing tool has no currentColor inside inline SVG, so give strokes a fixed color
+  html = html.replace(/<button class="main"[\s\S]*?<\/button>/g, (b) => b.replace(/currentColor/g, "#1d1206").replace(/class="a"/g, 'stroke="#1d1206"')).replace(/currentColor/g, "#f2e8d8").replace(/class="a"/g, 'stroke="#d99a4e"');
+  html = html.replace(/<button /g, "<xb ").replace(/<\/button>/g, "</xb>");
+  fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><meta charset="utf-8"><style>@page{size:${W}px ${H}px;margin:0;background:#0e1718}:root{${"--tier:#2b454b"}}body{margin:0;background:#0f1a1a}${c} .nav{position:static}${W > 560 ? `.scr{width:560px}.home{width:430px}` : ""}</style><body>${sub(html)}</body>`);
+}
+const { takeStamps, ENTRIES } = await import("../../src/core/book");
+const long = simulate("heavy", 120, 0.35, 28, 120, 3).save; long.name = "Jack"; const early = simulate("x", 45, 0, 18, 3, 3, 0).save; early.lineOpen = Math.max(5, early.lineOpen); const E = app(early), L = app(long);
+takeStamps(mid); for (const e of ENTRIES) if (["foe:slab", "find:oiled", "place:rows"].includes(e.key)) mid.book.paid[e.key] = 0; mid.bronze = 700; mid.land = { clock: 3, trams: 1, wall: 0, lamp: 2, garden: 1, market: 1 };
+await shot("a1-foes-new", (r) => mount(r, B, "book", "foes")); await shot("a2-foes", (r) => mount(r, A, "book", "foes")); await shot("a3-places", (r) => mount(r, A, "book", "places")); await shot("a4-finds", (r) => mount(r, E, "book", "finds")); await shot("a5-street", (r) => mount(r, A, "book", "street"));
+await shot("b1-kit", (r) => mount(r, L, "book", "tools")); await shot("b2-foes-late", (r) => mount(r, L, "book", "foes")); await shot("b3-lands", (r) => mount(r, A, "landmarks", "clock")); await shot("b4-lands-late", (r) => mount(r, L, "landmarks", "lamp")); await shot("b5-lands-shut", (r) => mount(r, B, "landmarks", "market"));
+await shot("c1-profile", (r) => mount(r, L, "profile")); await shot("c2-depot", (r) => mount(r, A, "depot")); await shot("c3-home", (r) => mount(r, A, "home")); await shot("c4-power", (r) => mount(r, L, "power"));

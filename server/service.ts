@@ -1,7 +1,7 @@
 /** The online rules. Every number that matters is computed here from the server's own record; the phone only sends choices. */
 import { createHash, randomBytes } from "node:crypto";
 import type { ZoneConfig, ZoneResult } from "../src/core/contract";
-import { applyChange, BOARDS, boardValue, LOWER_WINS, parFor, showValue, wonBefore, type BoardId, type BoardView, type GuildAct, type Row } from "../src/core/boards";
+import { applyChange, BOARDS, boardValue, LOWER_WINS, parFor, showValue, UPDATE, wonBefore, type BoardId, type BoardView, type GuildAct, type Row } from "../src/core/boards";
 import { award, collect, isSolo, titleOf, type Prize } from "../src/core/events";
 import { accept, addProgress, bracketOf, BRACKET_IDS, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, pairGuilds, practiceGuild, raidHit, readCode, makeCode, remove, seasonAt, seasonOrder, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warStops, warSubmit, botWarScores, type BracketId, type Guild } from "../src/core/guild";
 import { newSave, NO_HALL, power, routeSwaps, type HallBonus, type Save } from "../src/core/meta";
@@ -9,7 +9,7 @@ import { checkName, generatedName } from "../src/core/names";
 import { applyResult, bank, dayKey, pickOffer, rerollRoute, rideHome, runScore, startRun, weekday, weekKey, type Mode, type Run } from "../src/core/route";
 import { hashStr } from "../src/core/rng";
 import { moveSave } from "./move";
-import { Conflict, type Player, type Store } from "./store";
+import { Conflict, type Player, type Store, type Ticket } from "./store";
 
 export type Replay = (run: { configs: ZoneConfig[]; inputs: string[] }) => ZoneResult[];
 export interface Ctx { store: Store; replay: Replay; now: () => number; version: string }
@@ -48,7 +48,7 @@ async function route(c: Ctx, q: Req): Promise<unknown> {
   if (!p) return no(401, "Sign in again");
   if ((await c.store.hit(`all|${p.id}`, 60, now)) > 120) no(429, "Slow down for a minute");
   const [, a, x] = q.path.split("/"), G = q.method === "GET", P = q.method === "POST";
-  if (G && a === "profile") return { save: p.save, guild: p.guild, power: power(p.save, (await mine(c, p, now)).hall) };
+  if (G && a === "profile") return { save: p.save, hidden: p.hidden, guild: p.guild, power: power(p.save, (await mine(c, p, now)).hall) };
   if (P && a === "delete") { const g = await mine(c, p, now); if (g.g) { leave(g.g, p.id, now); if (g.g.members.length) await c.store.putGuild(g.g, g.v); else await c.store.deleteGuild(g.g.id); } await c.store.deletePlayer(p.id); return { ok: true }; }
   if (P && a === "act") return doAct(c, p, b, now);
   if (P && a === "move") {
@@ -117,31 +117,40 @@ const MODES: Mode[] = ["line", "single", "deep", "daily", "weekly", "night", "wa
 async function start(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   const mode = b.mode as Mode;
   if (!MODES.includes(mode)) no(400, "No such mode");
+  if (b.version !== undefined && b.version !== c.version) no(400, UPDATE); // before a try is spent
   if ((await c.store.hit(`start|${p.id}`, 3600, now)) > 80) no(429, "Too many runs started this hour");
   const m = await mine(c, p, now), level = Math.floor(Number(b.level) || p.save.lineOpen);
   if (mode === "deep" && (p.save.lineOpen <= 30 || level > 31 + p.save.deepest)) no(400, "That depth is not open");
   if ((mode === "line" || mode === "single") && level > p.save.lineOpen) no(400, "That line is not open");
-  if (mode === "daily" && (await c.store.countTry(p.id, `daily|${dayKey(now)}`)) > 1) no(400, "Your ranked try is used");
-  if (mode === "weekly" && (await c.store.countTry(p.id, `weekly|${weekKey(now)}`)) > 3) no(400, "All three tries are used");
+  // the phone sends a mark of its own with each start. If the answer was lost it asks again with the same mark, and gets the same ticket for the same try
+  const nonce = typeof b.nonce === "string" && /^[\w-]{16,64}$/.test(b.nonce) ? b.nonce : null, id = nonce ? sha(`${p.id}|${nonce}`) : randomBytes(16).toString("base64url");
+  const had = nonce ? await c.store.ticket(id) : null, same = !!had && had.run.mode === mode && had.run.key.startsWith(mode === "daily" ? dayKey(now) : ["weekly", "war", "raid", "night"].includes(mode) ? weekKey(now) : "");
+  if (had && same && had.version === c.version && now - had.made < TICKET_MS / 2) return { ticket: id, run: had.run };
+  if (had) await c.store.takeTicket(id); // too old to finish: a new ticket, and the try it was made for still stands
   let war, raid;
   if (mode === "war" || mode === "raid") {
     if (!m.g) return no(400, "Join a guild first");
     if (mode === "war") {
-      const i = Math.floor(Number(b.war)); const why = takeWarTry(m.g, p.id); if (why) no(400, why);
+      const i = Math.floor(Number(b.war)); const why = same ? "" : takeWarTry(m.g, p.id); if (why) no(400, why);
+      if (!m.g.war) return no(400, "That war is over");
       const s = warStops(m.g.war!.key, m.g.war!.pair, m.g.war!.bracket)[i]; if (!s) return no(400, "No such stop");
       war = { stop: s, bracket: m.g.war!.bracket };
     } else {
       if (weekday(now) > 2) no(400, "The raid runs Monday to Wednesday");
-      const why = takeRaidTry(m.g, p.id, dayKey(now)); if (why) no(400, why);
+      const why = same ? "" : takeRaidTry(m.g, p.id, dayKey(now)); if (why) no(400, why);
       raid = { bracket: guildBracket(m.g), tier: m.g.raid!.tier };
     }
-    await c.store.putGuild(m.g, m.v);
   }
   // campaign seeds come from the server, so a good zone cannot be picked by asking again and again on the phone
   const seed = randomBytes(4).readUInt32BE(0);
   const run = startRun(p.save, { mode, level, now, seed, hall: m.hall, war, raid, extraRule: b.extraRule ?? null });
-  const id = randomBytes(16).toString("base64url");
-  await c.store.addTicket({ id, player: p.id, run, version: c.version, made: now, guild: m.g?.id ?? null });
+  // the ticket goes first and the try is counted after it, so a server that stops in between never takes a try and gives nothing
+  if (!(await c.store.addTicket({ id, player: p.id, run, version: c.version, made: now, guild: m.g?.id ?? null }))) { const t = await c.store.ticket(id); if (t) return { ticket: id, run: t.run }; return no(409, "Busy. Try again"); }
+  if (!same) try {
+    if (mode === "daily" && (await c.store.countTry(p.id, `daily|${dayKey(now)}`)) > 1) no(400, "Your ranked try is used");
+    if (mode === "weekly" && (await c.store.countTry(p.id, `weekly|${weekKey(now)}`)) > 3) no(400, "All three tries are used");
+    if ((war || raid) && m.g) await c.store.putGuild(m.g, m.v);
+  } catch (e) { await c.store.takeTicket(id); throw e; }
   return { ticket: id, run };
 }
 export function rebuild(c: Pick<Ctx, "replay">, startRunState: Run, picked: number[], inputs: string[], rerolls: number | number[], home: boolean): Run {
@@ -160,12 +169,18 @@ export function rebuild(c: Pick<Ctx, "replay">, startRunState: Run, picked: numb
   return run;
 }
 async function submit(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
+  const held: { t: Ticket | null } = { t: null };
+  try { return await settle(c, p, b, now, held); }
+  catch (e) { if (held.t && !(e instanceof Stop)) await c.store.addTicket(held.t).catch(() => false); throw e; } // the server failed, not the player: the phone may send it again
+}
+async function settle(c: Ctx, p: Player, b: any, now: number, held: { t: Ticket | null }): Promise<unknown> {
   const inputs: string[] = Array.isArray(b.inputs) ? b.inputs : [], picked: number[] = Array.isArray(b.picked) ? b.picked : [];
   if (!inputs.length || inputs.length > 4 || inputs.some((s) => typeof s !== "string" || s.length > MAX_INPUT)) no(400, "Nothing to play back");
   const t = await c.store.takeTicket(String(b.ticket ?? ""));
   if (!t || t.player !== p.id) return no(400, "This ticket was used or never given");
   if (now - t.made > TICKET_MS) no(400, "This ticket is too old");
-  if (t.version !== c.version) no(400, "Update the game to post scores");
+  if (t.version !== c.version) no(400, UPDATE);
+  held.t = t;
   const m = await mine(c, p, now), swaps: number[] = inputs.map((_, i) => Math.max(0, Math.floor(Number(Array.isArray(b.swaps) ? b.swaps[i] : b.routeRerolls) || 0)));
   if (Math.max(...swaps) > routeSwaps(p.save, m.hall)) no(400, "Too many route swaps");
   const run = rebuild(c, t.run, picked, inputs, swaps, !!b.home);
@@ -186,12 +201,13 @@ async function submit(c: Ctx, p: Player, b: any, now: number): Promise<unknown> 
     if (nb && isSolo(id)) { won = [p.save, id, v, old, parFor(id, id === "night" ? `night|${key}|${bracket}` : `${id}|${key}`)]; prize = award(...won); }
     if (id !== "hush") rank = await c.store.rank(id, key, bracket, v, low);
   }
-  if (m.g && t.guild === m.g.id) await guildCredit(c, m.g.id, p, run, now);
   for (let i = 0; ; i++) { // the ticket is spent, so a clash with another change must not lose the run: pay it into the newer record
     p.seen = now; try { await c.store.putPlayer(p); break; } catch (e) { if (!(e instanceof Conflict) || i > 6) throw e; }
     const n = await c.store.player(p.id); if (!n) return no(404, "That record is gone"); p = n; haul = bank(p.save, run, m.hall); if (won) prize = award(p.save, ...(won.slice(1) as [Parameters<typeof award>[1], number, number | null, { value: number }[]]));
   }
-  return { ok: true, why: "", best, rank, prize: prize ?? undefined, save: p.save, haul };
+  held.t = null; // paid. From here a failure must not let it be paid again
+  if (m.g && t.guild === m.g.id) await guildCredit(c, m.g.id, p, run, now).catch((e) => console.error(e));
+  return { ok: true, why: "", best, rank, prize: prize ?? undefined, save: p.save, haul, hidden: p.hidden };
 }
 async function guildCredit(c: Ctx, id: string, p: Player, run: Run, now: number) {
   for (let i = 0; i < 8; i++) {

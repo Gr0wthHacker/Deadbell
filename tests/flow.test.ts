@@ -68,8 +68,27 @@ describe("tries", () => {
     await boot(); expect(app().resume.title).toContain("Guild raid"); app().go("raid"); press("Fight"); await wait(); expect(used()).toBe(1); expect(toast()).toContain("on the way");
   });
   it("the Bell War counts three tries and no more", async () => {
-    put(); await boot(); await guild(); now = MON + 3 * DAY; await app().reload(); for (let i = 0; i < 3; i++) { app().go("war", 0); press("Play this stop"); await comes("Back to the depot"); press("Back to the depot"); await wait(5); } app().go("war", 0); expect(ui().querySelector<HTMLButtonElement>(".main.go")!.disabled).toBe(true); expect(Object.values(app().guild!.war!.tries)).toEqual([3]); expect(warTally(app().guild!.war!).held[0]).toBe("ours");
+    put(); await boot(); await guild(); now = MON + 3 * DAY; await app().reload(); for (let i = 0; i < 3; i++) { app().go("war", 0); press("Play this stop"); await comes("Back to the Bell War"); press("Back to the Bell War"); await wait(5); expect(words()).toContain("Bell War"); expect(ui().querySelector(".ride-home")).toBeNull(); } app().go("war", 0); expect(ui().querySelector<HTMLButtonElement>(".main.go")!.disabled).toBe(true); expect(Object.values(app().guild!.war!.tries)).toEqual([3]); expect(warTally(app().guild!.war!).held[0]).toBe("ours");
   });
+});
+describe("going back", () => {
+  const back = () => (window as any).deadbellBack() as boolean, esc = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  it("one screen at a time, an open plate first, and only home lets the app close", async () => {
+    put(); await boot(); expect(back()).toBe(false); app().go("gear"); app().go("item", 1); (ui().querySelector(".purse") as HTMLElement).click(); expect(words()).toContain("Raises gear to the next tier"); expect(back()).toBe(true); expect(ui().querySelector(".whatis")).toBeNull(); expect(ui().querySelector(".itemscr")).not.toBeNull();
+    expect(back()).toBe(true); expect(ui().querySelector(".gearscr")).not.toBeNull(); esc(); expect(ui().querySelector(".ride-home")).not.toBeNull(); esc(); expect(ui().querySelector(".ride-home")).not.toBeNull(); expect(back()).toBe(false);
+  });
+  it("the browser's Back does the same", async () => { put(); await boot(); app().go("lines"); (ui().querySelector(".mode") as HTMLElement).click(); await wait(20); history.back(); await till(() => !!ui().querySelector(".ride-home")); });
+  it("a fight is paused, and a second press leaves it paused", async () => {
+    put((s) => { s.stats.runs = 0; }); let pressed = 0; g.zone = (() => { const p = document.getElementById("play")!; window.addEventListener("keydown", (e) => { if (e.code === "Escape") { pressed++; p.innerHTML = `<div class="over"></div>`; } }); return never(); }) as any; await boot(); press(/^Ride line 5/); await till(() => g.zones === 1); await wait(20); expect(back()).toBe(true); expect(back()).toBe(true); expect(pressed).toBe(1);
+  });
+  it("a run between stops waits at home, and comes home to where it began", async () => {
+    put(); await boot(); app().go("events"); app().play({ mode: "weekly" }); await comes("Stop 1 of 4"); (ui().querySelector(".ride") as HTMLElement).click(); await comes("Stop 2 of 4"); expect(back()).toBe(true); expect(words()).toContain("Carry on with the Weekly Line"); press(/^Carry on/); await comes("Stop 2 of 4"); back(); press("Take it home now"); await comes("Back to Contests"); expect(back()).toBe(true); expect(ui().querySelector("h1")!.textContent).toBe("Contests");
+  });
+});
+describe("said once", () => {
+  it("what a material is for, kept in the save", async () => { put((s) => { s.stats.runs = 0; }); await boot(); expect(kept().told).toEqual([]); app().play({ mode: "single", level: 1 }); await comes("Back to the depot"); expect(ui().querySelectorAll(".learn").length).toBeGreaterThan(1); expect(words()).toContain("Raises the level of your gear"); press("Back to the depot"); expect(kept().told).toContain("scrap"); app().play({ mode: "single", level: 1 }); await comes("Back to the depot"); expect(words()).not.toContain("Raises the level of your gear"); });
+  it("the first building, until the depot has been seen", async () => { put((s) => { s.scrap = 500; s.bronze = 50; }); await boot(); press(/^Build the Workshop/); expect(ui().querySelector(".depotscr")).not.toBeNull(); app().go("home"); expect(ui().querySelector(".glow")).toBeNull(); expect(kept().told).toContain("depot"); });
+  it("home turns places into tickets only for what is true today", async () => { put(); await boot(); await wait(); const t = () => [...ui().querySelectorAll(".today")].map((x) => x.textContent); expect(t().join()).toBe("Daily Bell12 h left"); await app().provider.act(app().save, { a: "create", name: "Night Ferry" }, now); await app().reload(); const c = app().save.contracts[0]; app().go("raid"); app().go("home"); await wait(); expect(t().join()).toContain("Raid2 tries left"); expect(c.n).toBe(0); });
 });
 describe("days and weeks", () => {
   it("a screen left open over midnight shows the new day", async () => {

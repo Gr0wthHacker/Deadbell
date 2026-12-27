@@ -1040,7 +1040,7 @@ export class Sim {
   }
   result(): ZoneResult {
     const s = this.score();
-    return { cleared: this.over === "cleared", died: this.over === "down", seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), weapons: [...this.weapons], bell: this.bell, gadget: this.gadget };
+    return { cleared: this.over === "cleared", died: this.over === "down", seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), weapons: [...this.weapons], bell: this.bell, gadget: this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
   }
   /** a fingerprint of the whole state, for repeatability tests */
   hash(): number {

@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import type { BuildingId } from "../core/meta";
 import type { RoomId } from "../core/guild";
+import type { LandId } from "../core/landmarks";
 import type { Pack } from "./pack";
 import { Merge, paint } from "./world";
 
@@ -153,6 +154,46 @@ export function building(b: Build, id: BuildingId, model: string, lv: number): n
   if (lv >= 7) { b.lamp(-1.8, 1.7, 3.5, 2.1, 0xffcf80, 0.5).lamp(1.9, 1.7, 3.5, 2.1, 0xffcf80, 0.5); if (id === "mast") b.lamp(0, 12.8, 0, 2.6, 0xff6a3a, 0.9); }
   if (lv >= 9) b.put("trophy", 0.1, 0.05, 5, 0, 0.8).put("planter", -2.8, 0.05, 5).put("planter", 2.8, 0.05, 5);
   return lv >= 7 ? 1.15 : lv >= 4 ? 0.85 : 0.6;
+}
+
+// ------------------------------------------------------------------ landmarks: long projects at the edges of the yard, see core/landmarks.ts
+/** where each stands, how wide, high and deep a finished one is, and how the camera turns to it */
+export const LAND_SPOTS: { id: LandId; x: number; z: number; r: number; w: number; h: number; d: number }[] = [
+  { id: "clock", x: -4.4, z: -43.2, r: 0, w: 5, h: 11.5, d: 4 }, { id: "lamp", x: 10.6, z: -43, r: 0, w: 5, h: 11.5, d: 4 },
+  { id: "garden", x: -7.6, z: -20, r: 0, w: 6, h: 3.4, d: 3.6 }, { id: "wall", x: 7.9, z: -20.1, r: 0, w: 6.4, h: 3.6, d: 3.4 },
+  { id: "market", x: -8.2, z: -30.8, r: 0, w: 7, h: 3.4, d: 3.4 }, { id: "trams", x: -15.6, z: -22, r: Math.PI / 2, w: 27, h: 4.4, d: 3.6 },
+];
+/** the pieces a landmark has at a stage. Every stage adds something you can see */
+export function landmark(b: Build, id: LandId, lv: number) {
+  b.at(); if (lv < 1) return; const STONE = 0x9a9080, PALE = 0xb8ad98, GREEN = 0x2a6052, WARM = 0xffd890;
+  const tube = (r0: number, r1: number, h: number, c: number, y: number, n = 14, glow = 0) => b.geo(paint(new THREE.CylinderGeometry(r1, r0, h, n).translate(0, h / 2, 0), c, 0.85, glow, 0.04), 0, y, 0);
+  const small = (n: string, x: number, z: number) => { b.bar([x - 0.3, 0, z], [x - 0.3, 1.5, z], 0.045, GREEN).bar([x + 0.3, 0, z], [x + 0.3, 1.5, z], 0.045, GREEN).bar([x - 0.36, 1.5, z], [x + 0.36, 1.5, z], 0.05, BRASS); b.put(n, x, 0.72, z, 0.2, 1.9); };
+  if (id === "clock") {
+    b.box(4.4, 0.3, 3.8, STONE, 0, 0, 0).box(3.7, 0.3, 3.1, PALE, 0, 0.3, 0); if (lv === 1) { b.put("pallet_goods", 1, 0.6, 0.2, 0.3).put("crate", -1, 0.6, 0.4, 0.5); return; }
+    b.box(2.4, 6.6, 2.4, 0x8f5d48, 0, 0.6, 0).box(2.7, 0.24, 2.7, PALE, 0, 3.1, 0).box(2.7, 0.24, 2.7, PALE, 0, 5, 0).box(0.9, 1.7, 0.1, 0x3b2b20, 0, 0.6, 1.2); for (const x of [-1.15, 1.15]) for (const z of [-1.15, 1.15]) b.box(0.34, 6.7, 0.34, PALE, x, 0.6, z); for (const y of [2.5, 3.9]) b.box(0.4, 0.55, 0.08, 0x2b3a40, 0, y - 0.1, 1.21);
+    if (lv >= 3) { const g = lv >= 5 ? 0.9 : 0.12; const dial = (x: number, z: number, r: number) => { const f = paint(new THREE.CylinderGeometry(0.88, 0.88, 0.1, 24).rotateX(Math.PI / 2), 0xf6e8c0, 0.7, g, 0.02), rim = paint(new THREE.TorusGeometry(0.9, 0.08, 8, 26), BRASS, 0.5, 0.15); b.geo(f, x, 6.2, z, r).geo(rim, x, 6.2, z, r); }; dial(0, 1.26, 0); dial(1.26, 0, Math.PI / 2); b.box(0.08, 0.66, 0.05, 0x2a1c12, 0.02, 6.2, 1.34).box(0.07, 0.48, 0.05, 0x2a1c12, 0.17, 6.12, 1.35, { rz: -0.95 }); }
+    if (lv >= 4) { b.box(2.9, 0.26, 2.9, PALE, 0, 7.2, 0); b.geo(paint(new THREE.ConeGeometry(2.05, 2.2, 4).rotateY(Math.PI / 4).translate(0, 1.1, 0), 0x4f8f7c, 0.7, 0, 0.04), 0, 7.46, 0); b.bar([0, 9.5, 0], [0, 10.6, 0], 0.05, BRASS); }
+    if (lv >= 5) b.lamp(0, 6.2, 1.8, 2.4, 0xffe6a8, 0.5); if (lv >= 6) b.street(-2.5, 2.3, 0.2, 0, 3).street(2.5, 2.3, Math.PI - 0.2, 0, 3); if (lv >= 7) b.put("bigbell", 0, 0.3, 2.7, 0, 0.42); if (lv >= 8) { for (const x of [-1.35, 1.35]) b.string([x, 7.1, 1.35], [x, 0.8, 1.5], 0, 9, [WARM]); b.lamp(0, 10.4, 0, 1.8, 0xffb45a, 0.8); }
+  } else if (id === "lamp") {
+    tube(2.1, 2, 0.5, STONE, 0); if (lv === 1) { b.put("pallet_goods", 0.4, 0.5, 0.3, 0.4); return; } tube(1.6, 1.4, 2.6, 0xe9e2d2, 0.5); if (lv >= 3) { tube(1.4, 1.2, 1.5, 0xb8402c, 3.1); tube(1.2, 1.05, 2, 0xe9e2d2, 4.6); } b.box(0.8, 1.5, 0.16, 0x3b2b20, 0, 0.5, 1.5);
+    if (lv >= 4) { tube(1.55, 1.55, 0.18, 0x2b3a40, 6.6); for (let k = 0; k < 10; k++) { const a = (k / 10) * 6.283; b.bar([Math.cos(a) * 1.45, 6.7, Math.sin(a) * 1.45], [Math.cos(a) * 1.45, 7.3, Math.sin(a) * 1.45], 0.03, BRASS); } b.geo(paint(new THREE.TorusGeometry(1.45, 0.05, 6, 24).rotateX(Math.PI / 2), BRASS, 0.5, 0.1), 0, 7.3, 0); }
+    if (lv >= 5) { for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283; b.bar([Math.cos(a) * 0.8, 6.7, Math.sin(a) * 0.8], [Math.cos(a) * 0.8, 8.3, Math.sin(a) * 0.8], 0.05, 0x2b3a40); } b.geo(paint(new THREE.ConeGeometry(1.1, 0.9, 12).translate(0, 0.45, 0), 0xb8402c, 0.7, 0, 0.04), 0, 8.3, 0); }
+    if (lv >= 6) { tube(0.42, 0.42, 1.1, 0xfff0c0, 6.95, 12, 1); b.lamp(0, 7.5, 0.6, 3.2, 0xffe6a0, 0.9); } const beam = (a: number, L: number) => { const x = Math.sin(a), z = Math.cos(a); for (let k = 1; k <= 7; k++) b.lamp(x * k * L * 0.14, 7.5 - k * 0.12, z * k * L * 0.14, 0.7 + k * 0.28, 0xffe6a0, 0.2 - k * 0.018); }; if (lv >= 7) { beam(-0.7, 11); beam(2.4, 9); } if (lv >= 8) { beam(-0.25, 15); beam(-1.25, 13); }
+  } else if (id === "garden") {
+    b.box(6, 0.1, 3.4, 0x5f7f42, 0, 0, 0).box(0.8, 0.12, 3.4, 0xa69a86, 0.7, 0.01, 0); const N = ["bell_hand", "bell_tin", "bell_flare", "bell_musicbox", "bell_siren", "bell_hand"]; for (let k = 0; k < (lv >= 4 ? 6 : lv >= 2 ? 3 : 0); k++) small(N[k], [-2.3, -1.3, -0.3, -2.3, -1.3, -0.3][k], k < 3 ? 0.9 : -0.6);
+    if (lv >= 3) b.put("planter", 1.6, 0.05, 1.3).put("planter", 2.6, 0.05, 1.3); if (lv >= 5) b.string([-2.9, 2.6, 1.5], [2.9, 2.6, 1.5], 0.4, 11).string([-2.9, 2.6, -1.4], [2.9, 2.6, -1.4], 0.4, 11).bar([-2.9, 0, 1.5], [-2.9, 2.6, 1.5], 0.05, GREEN).bar([2.9, 0, 1.5], [2.9, 2.6, 1.5], 0.05, GREEN).bar([-2.9, 0, -1.4], [-2.9, 2.6, -1.4], 0.05, GREEN).bar([2.9, 0, -1.4], [2.9, 2.6, -1.4], 0.05, GREEN);
+    if (lv >= 6) b.put("bigbell", 2.1, 0.08, -0.2, -0.2, lv >= 8 ? 0.95 : 0.6); if (lv >= 7) b.put("hedge", -2.6, 0.05, -1.4, 0, 0.7).put("hedge", -1.7, 0.05, -1.4, 0, 0.7).put("hedge", -0.8, 0.05, -1.4, 0, 0.7).put("bench", -1.2, 0.05, 1.6, 0, 0.8); if (lv >= 8) b.lamp(2.1, 1.4, 0.7, 1.9, 0xffc478, 0.55, 3);
+  } else if (id === "wall") {
+    b.box(6.2, 0.18, 2.2, STONE, 0, 0, 0.3); const n = lv >= 2 ? 6 : 1; for (let k = 0; k < n; k++) { const x = -2.5 + k; b.box(0.94, lv >= 2 ? 2.3 : 1.7, 0.34, k % 2 ? 0x6e7678 : 0x7b8385, x, 0.18, -0.4); for (let q = 0; q < 6; q++) b.box(0.3 + hash(k * 7 + q) * 0.36, 0.055, 0.03, 0xe8dcb8, x, 0.62 + q * 0.27, -0.21, { glow: lv >= 8 ? 0.5 : 0.12 }); } if (lv >= 2) b.box(6.3, 0.2, 0.5, PALE, 0, 2.48, -0.4);
+    if (lv >= 3) for (let k = 0; k < 9; k++) { const x = -2.7 + k * 0.66 + hash(k) * 0.2, h = 0.14 + hash(k + 3) * 0.16; b.box(0.1, h, 0.1, 0xf4ead0, x, 0.18, 0.1 + hash(k + 8) * 0.3).box(0.05, 0.09, 0.05, 0xffb04a, x, 0.19 + h, 0.1 + hash(k + 8) * 0.3, { glow: 1 }); if (k % 2 === 0) b.lamp(x, 0.5, 0.4, 0.5, 0xffa040, 0.55, k % 4 ? 0 : 1.6); }
+    if (lv >= 4) b.put("planter", -2.8, 0.05, 1.2).put("planter", 2.8, 0.05, 1.2); if (lv >= 5) b.put("statue", 0, 0.1, 0.85, 0, 0.72); if (lv >= 6) b.street(-3.3, 1.5, 0.2, 0, 3).street(3.3, 1.5, Math.PI - 0.2, 0, 3); if (lv >= 7) b.put("banner", -1.9, 0.1, -0.75, 0, 0.85).put("banner", 1.9, 0.1, -0.75, 0, 0.85); if (lv >= 8) { b.box(0.5, 0.5, 0.5, STONE, 1.7, 0.18, 0.9).box(0.24, 0.3, 0.24, 0xff9a3a, 1.7, 0.68, 0.9, { glow: 1 }); b.lamp(1.7, 0.95, 1, 1.3, 0xff8a3a, 0.8, 3); }
+  } else if (id === "market") {
+    b.box(6.8, 0.06, 3.2, 0x8b8274, 0, 0, 0); b.put("market_stall", -1.9, 0.05, -0.5, 0.1); b.lamp(-1.9, 1.7, 0.4, 0.9, 0xffc478, 0.6, 2); if (lv >= 2) { b.put("market_stall", 1.7, 0.05, -0.6, -0.12, 0.95, 0x4f8f9c); b.lamp(1.7, 1.7, 0.3, 0.9, 0xffc478, 0.6, 2); } if (lv >= 3) b.put("cafe_table", -0.2, 0.05, 1.2, 0.3, 0.9).put("cafe_table", 1.4, 0.05, 1.3, 1.2, 0.9); if (lv >= 4) { b.put("kiosk", -3.4, 0.05, 1, 0.7, 0.85); b.lamp(-3, 1.4, 1.5, 0.9, 0xffb050, 0.7, 2); }
+    if (lv >= 5) b.bar([-3.3, 0, 1.7], [-3.3, 3.1, 1.7], 0.05, GREEN).bar([3.3, 0, 1.7], [3.3, 3.1, 1.7], 0.05, GREEN).string([-3.3, 3.1, 1.7], [3.3, 3.1, 1.7], 0.5, 13).string([-3.3, 3.1, 1.7], [3.3, 3, -1.4], 0.4, 13).bar([3.3, 0, -1.4], [3.3, 3, -1.4], 0.05, GREEN); if (lv >= 6) b.put("trader_cart", 3.3, 0.05, 0.6, -0.8, 0.9); if (lv >= 7) b.put("market_stall", 0, 0.05, -1.5, 0, 0.8, 0xd9a24a); if (lv >= 8) b.bar([-3.3, 0, -1.4], [-3.3, 3, -1.4], 0.05, GREEN).string([3.3, 3.1, 1.7], [-3.3, 3, -1.4], 0.4, 13, [0xff7a5a, 0x7ad0c0, 0xffd070]).string([-3.3, 3, -1.4], [3.3, 3, -1.4], 0.4, 13, [0x7ad0c0, 0xffd070, 0xff7a5a]);
+  } else { // the fleet stands on its own siding outside the left fence, along the yard. Here x runs along the rails
+    const flat = b.flat; b.flat = true; b.box(27, 0.1, 3.2, 0x6d6459, 0, -0.02, 0); for (let q = -12; q <= 12; q += 4) b.put("rail", q, 0.06, 0); b.put("buffer", 13.3, 0, 0); b.flat = flat; if (lv >= 2 && lv < 7) b.put("flatwagon", 6.6, 0.1, 0); if (lv >= 3) b.put("signal", -13.4, 0, 1.6, -1.57); if (lv >= 4) b.put(lv >= 6 ? "tram_plow" : "tram", -6.8, 0.1, 0); if (lv >= 7) b.put("tram", 6.4, 0.1, 0, 0, 1, 0xd8a08a);
+    if (lv >= 5) for (const x of [-9, -3]) b.street(x, 2, Math.PI / 2, 0, 3); if (lv >= 8) { b.string([-13, 4.4, 1.7], [0, 4.4, 1.7], 0.4, 15).string([0, 4.4, 1.7], [13, 4.4, 1.7], 0.4, 15); for (const x of [-13, 0, 13]) b.bar([x, 0, 1.7], [x, 4.4, 1.7], 0.05, GREEN); for (const x of [-10, -7, -4, 3, 6, 9]) b.lamp(x, 2.1, 1.5, 1.4, 0xffb866, 0.2); }
+  }
 }
 
 // ------------------------------------------------------------------ guild hall

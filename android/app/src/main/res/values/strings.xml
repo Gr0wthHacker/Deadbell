@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Deadbell</string>
+    <string name="title_activity_main">Deadbell</string>
+    <string name="package_name">com.gr0wthhacker.deadbell</string>
+    <string name="custom_url_scheme">com.gr0wthhacker.deadbell</string>
+</resources>

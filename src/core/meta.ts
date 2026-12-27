@@ -3,6 +3,8 @@ import type { Stats, ZoneConfig, ZoneResult } from "./contract";
 import { FLAT_STATS } from "./contract";
 import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
 import { ipow } from "./dmath";
+import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
+import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { attackValue, early, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
@@ -112,7 +114,8 @@ export interface Save {
   lineOpen: number; deepest: number; linesDone: Record<string, number>;
   director: DirectorMemory;
   contracts: Contract[]; contractsDone: number;
-  cosmetics: Cosmetics; settings: Settings; tutorial: number;
+  /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land;
+  cosmetics: Cosmetics; settings: Settings; tutorial: number; /** things explained once on the way home or at home: scrap, bronze, meds, cores, marks, depot */ told: string[];
   stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
 }
 export function defaultSettings(): Settings {
@@ -130,8 +133,8 @@ export function newSave(seed: number, name: string, now = 0): Save {
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
-    director: { last: [], seen: {} }, contracts: [], contractsDone: 0,
-    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0,
+    director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(),
+    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
   };
   fillContracts(s);
@@ -163,11 +166,14 @@ export function loadSave(text: string): Save | null {
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
+  s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); // saves from before the book get one from what they still know
   if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
-  if (!Array.isArray(s.contracts) || s.contracts.length !== 3 || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
+  if (!Array.isArray(s.contracts) || s.contracts.length < 3 || s.contracts.length > contractSlots(s) || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
+  s.told = Array.isArray(o.told) ? TOLD.filter((k) => o.told.includes(k)) : s.stats.runs ? TOLD.filter((k) => k !== "depot" && s[k] > 0) : []; // older players know what they already own
   return s;
 }
+const TOLD = ["scrap", "bronze", "meds", "cores", "marks", "depot"] as const;
 function b64(s: string): string { return btoa(unescape(encodeURIComponent(s))); }
 function unb64(s: string): string { return decodeURIComponent(escape(atob(s))); }
 /** Text a player can copy to another device. Carries a checksum so a cut-off copy is caught. */
@@ -232,6 +238,10 @@ export function computeStats(s: Save, hall: HallBonus = NO_HALL, ringer: RingerI
   if (help("chemist")) hazard *= 1.08;
   if (help("guard")) resist += 0.04;
 
+  const book = 1 + bookBonus(s); dmg *= book; hp *= book;
+  // landmarks: comfort, never damage or health
+  gadget += landGadgets(s); heal *= 1 + 0.01 * landAt(s, "market"); xp *= 1 + 0.01 * landAt(s, "wall"); luck += 0.01 * landAt(s, "lamp"); bellReach *= 1 + 0.01 * landAt(s, "garden");
+
   dmg *= 1 + hall.dmg; hp *= 1 + hall.hp; bellTime *= 1 + hall.bellTime; bellCd *= 1 - hall.bellCd; heal *= 1 + hall.heal; xp *= 1 + hall.xp; hazard *= 1 + hall.hazard;
   // hazards keep pace with tools, so drums and trams matter as much on line 30 as on line 1
   hazard *= dmg;
@@ -261,6 +271,7 @@ export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] 
     { id: "mastery", name: "Weapon mastery", detail: mast.length ? `Rank ${mast.join(" and ")} with your tools` : "No tools equipped", power: without((c) => { c.mastery = {}; }) },
     { id: "depot", name: "Depot", detail: `Workshop ${s.depot.workshop}, Infirmary ${s.depot.infirmary}`, power: without((c) => { c.depot.workshop = 0; c.depot.infirmary = 0; }) },
     { id: "rank", name: `Account rank ${rankFromXp(s.totalXp).rank}`, detail: "Rises with every Ringer", power: without((c) => { c.totalXp = 0; }) },
+    { id: "book", name: "Field book", detail: `${stampsHeld(s).have} of ${stampsHeld(s).of} stamps`, power: without((c) => { if (c.book) c.book.paid = {}; }) },
     { id: "hall", name: "Guild hall", detail: hall.dmg || hall.hp ? "From the Armory and Infirmary" : "Join a guild from line 3", power: without(() => {}, NO_HALL) },
   ];
 }
@@ -270,11 +281,13 @@ export function weaponPool(s: Save): WeaponId[] { return WEAPON_ORDER.slice(0, M
 export function bellPool(s: Save): BellId[] { return (["hand", "tin", "musicbox", "flare", "siren"] as BellId[]).slice(0, Math.min(BELL_IDS.length, 1 + s.depot.foundry)); }
 export function gadgetPool(s: Save): GadgetId[] { return (["firebomb", "caltrops", "barricade", "smoke", "mine", "medkit"] as GadgetId[]).slice(0, Math.min(GADGET_IDS.length, 2 + Math.floor((s.lineOpen - 1) / 2))); }
 export const RINGER_AT: Record<RingerId, number> = { mara: 1, wren: 3, odell: 6, ash: 10 };
-export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ? 1 : 0) + (s.depot.greenhouse >= 6 ? 1 : 0); }
+export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ? 1 : 0) + (s.depot.greenhouse >= 6 ? 1 : 0) + landRerolls(s); }
 export function routeCards(s: Save): number { return s.depot.mast >= 3 ? 3 : 2; }
 /** Times the route cards can be swapped in one run. */
-export function routeSwaps(s: Save, hall: HallBonus = NO_HALL): number { return (s.depot.mast >= 7 ? 1 : 0) + hall.rerolls; }
-export function helperSlots(s: Save): number { return s.depot.bunkhouse >= 7 ? 3 : s.depot.bunkhouse >= 4 ? 2 : s.depot.bunkhouse >= 1 ? 1 : 0; }
+export function routeSwaps(s: Save, hall: HallBonus = NO_HALL): number { return (s.depot.mast >= 7 ? 1 : 0) + landSwaps(s) + hall.rerolls; }
+export function helperSlots(s: Save): number { return (s.depot.bunkhouse >= 7 ? 3 : s.depot.bunkhouse >= 4 ? 2 : s.depot.bunkhouse >= 1 ? 1 : 0) + landHelpers(s); }
+/** Share of health healed between stops, before anything that makes healing stronger. */
+export function stopHeal(s: Save): number { return (healShare(s.depot.infirmary) + landAt(s, "trams")) / 100; }
 
 // ------------------------------------------------------------------ changes a player makes. Each returns "" or why not.
 export type Outcome = string;
@@ -369,6 +382,9 @@ export const Act = {
     s.helpers.push(id);
     return "";
   },
+  /** Collects waiting stamps in the field book: one entry, or all of them. */
+  stamp(s: Save, key = ""): Outcome { return takeStamps(s, key) ? "" : "Nothing to stamp yet"; },
+  landmark(s: Save, id: LandId): Outcome { const why = buildLand(s, id); if (!why) fillContracts(s); return why; },
 };
 
 /** Best next upgrade the player can pay for now, so no screen is a dead end. */
@@ -420,7 +436,7 @@ export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
 export function fillContracts(s: Save): void {
   const g = new Rng(hashStr(s.id) ^ Math.imul(s.contractsDone + 1, 0x9e3779b1), "contract" + s.contracts.length);
   const foeAt: Record<string, number> = { foe_listener: 2, foe_gob: 2, foe_crier: 3, foe_slab: 3, foe_echo: 4, foe_mender: 5, sexton: 2 };
-  while (s.contracts.length < 3) {
+  while (s.contracts.length < contractSlots(s)) {
     const kinds = new Set(s.contracts.map((c) => c.id.replace(/[0-9._].*$/, "")));
     const pool = CONTRACTS.filter((c) => !kinds.has(c.id.replace(/[0-9._].*$/, "")) && (foeAt[c.id] ?? 0) <= s.lineOpen
       && (!c.id.startsWith("tool_") || weaponPool(s).includes(c.id.slice(5) as WeaponId)));
@@ -430,13 +446,13 @@ export function fillContracts(s: Save): void {
 /** Adds one zone's result to open contracts and pays the finished ones. */
 export function workContracts(s: Save, r: ZoneResult, c: ZoneConfig): ContractDef[] {
   const done: ContractDef[] = [];
-  const y = yieldAt(s.lineOpen);
+  const y = yieldAt(s.lineOpen), k0 = contractPay(s);
   for (const k of [...s.contracts]) {
     const d = CONTRACT_BY_ID[k.id];
     k.n = Math.min(d.goal, k.n + d.test(r, c));
     if (k.n >= d.goal) {
       done.push(d);
-      s.scrap += Math.round(d.pay.scrap * y); s.bronze += Math.round(d.pay.bronze * bronzeAt(s.lineOpen)); s.meds += d.pay.meds; s.marks += d.pay.marks;
+      s.scrap += Math.round(d.pay.scrap * y); s.bronze += Math.round(d.pay.bronze * bronzeAt(s.lineOpen) * k0); s.meds += d.pay.meds; s.marks += Math.round(d.pay.marks * k0);
       s.contracts = s.contracts.filter((q) => q !== k); s.contractsDone++;
     }
   }

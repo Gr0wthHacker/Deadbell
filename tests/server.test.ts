@@ -8,7 +8,9 @@ import { goOnline, HttpProvider, OFFLINE, openOnline, parFor, parKey, type KV } 
 import { makeCode, WAR_PAY } from "../src/core/guild";
 import { newSave, NO_HALL, power, type Save } from "../src/core/meta";
 import { applyResult, bank, pickOffer, rerollRoute, startRun } from "../src/core/route";
-import { simulate } from "../tools/power_sim";
+import { simulate as simulated, type simulate as Simulate } from "../tools/power_sim";
+/** The stand-in players roll each kind of enemy on its own, so the kinds can add up to more than the whole. In the game they never do. */
+const simulate: typeof Simulate = (...a) => { const r = simulated(...a), s = r.save; s.stats.kills = Math.max(s.stats.kills, Object.values(s.book.foe).reduce((n: number, v) => n + (v ?? 0), 0)); return r; };
 
 const MON = Date.UTC(2026, 11, 28, 12);
 function world() {

@@ -1,6 +1,8 @@
 /** What is running now, how long it lasts and what it pays. Prizes are marks, titles and looks. They never include gear or strength. */
 import type { Save } from "./meta";
 import { BRACKETS, guildBracket, RAID_PAY, RAID_TRIES, seasonAt, SEASON_PAY, warTally, WAR_PAY, WAR_TRIES, type Guild } from "./guild";
+import { PAGES } from "./book";
+import { LANDMARKS } from "./landmarks";
 import { dayKey, msToNextDay, weekday } from "./route";
 
 export const TITLES: Record<string, { name: string; how: string }> = {
@@ -11,6 +13,8 @@ export const TITLES: Record<string, { name: string; how: string }> = {
   raid: { name: "Raid Hand", how: "Help bring down a raid of tier 3 or higher" },
   podium: { name: "High Ringer", how: "Finish a guild season in the top three" },
   winner: { name: "Season Bell", how: "Win a guild season" },
+  ...Object.fromEntries(PAGES.map((p) => [p.title, { name: p.titleName, how: `Every stamp on the ${p.name} page of the field book` }])),
+  ...Object.fromEntries(LANDMARKS.map((l) => [l.title, { name: l.titleName, how: `Finish ${l.name.replace("The", "the")}` }])),
 };
 export const hasTitle = (s: Save, id: string) => s.cosmetics.owned.includes(`title:${id}`);
 /** The title a player shows, or "". */

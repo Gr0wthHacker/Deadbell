@@ -3,7 +3,7 @@ import type { Guild } from "../../core/guild";
 import type { HallBonus, Save } from "../../core/meta";
 import type { StartOptions } from "../../core/route";
 
-export type ScreenId = "home" | "lines" | "gear" | "item" | "depot" | "ringers" | "power" | "guild" | "findguild" | "members" | "guildset" | "events" | "war" | "raid" | "boards" | "contracts" | "store" | "settings" | "profile";
+export type ScreenId = "home" | "lines" | "gear" | "item" | "depot" | "ringers" | "power" | "guild" | "findguild" | "members" | "guildset" | "events" | "war" | "raid" | "boards" | "contracts" | "store" | "settings" | "profile" | "book" | "landmarks";
 /** The 3D set behind the screens. A screen that wants it adds class "see" to its .scr and calls view(). */
 export interface StageApi {
   /** Moves the camera and dresses the set. focus is a building, room or ringer id; loot lists picture names to lay out. */

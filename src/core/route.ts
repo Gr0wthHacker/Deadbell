@@ -2,10 +2,11 @@
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
 import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
+import { noteZone, stampsDue } from "./book";
 import { payRanks, type PowerRank } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
-import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, healShare, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, stopHeal, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
 import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
 
 export type Mode = "line" | "single" | "deep" | "daily" | "weekly" | "night" | "war" | "raid";
@@ -153,7 +154,7 @@ export function startRun(save: Save, o: StartOptions): Run {
   }
   const run: Run = {
     v: 1, ps: 10, id: `${o.mode}-${seed.toString(36)}-${save.stats.runs}`, mode: o.mode, seed, level, stop: 0, stops, ringer, stats, power: pw, pool,
-    heal: equal ? 0.35 : healShare(save.depot.infirmary) / 100, cards,
+    heal: equal ? 0.35 : stopHeal(save), cards,
     weapons, bell, gadget, finds: [], lv: 0, xp: 0, rerolls, hp: 1, equal, board, key, memory, offers: [], picked: [], played: [], current: null, over: "",
     extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
   };
@@ -213,14 +214,14 @@ export interface Haul {
   xp: number; level: { before: number; after: number }; rank: { before: number; after: number };
   scrap: number; bronze: number; meds: number; cores: number; marks: number; rescued: number;
   items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number;
-  /** Power ranks reached and paid by this run */ ranks: PowerRank[];
+  /** Power ranks reached and paid by this run */ ranks: PowerRank[]; /** new stamps waiting in the field book after this run */ stamps: number;
   contracts: ContractDef[]; opened: string[]; score: number; best: boolean;
 }
 /** Pays a finished run into the save. Call once. */
 export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (!run.over) throw new Error("the run is still going");
   const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[run.equal ? save.ringer : run.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
-  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], contracts: [], opened: [], score: runScore(run), best: false };
+  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false };
   // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
   const f = run.equal ? 1 : payFactor(run.power, recommendedPower(run.level));
@@ -246,6 +247,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
     save.stats.zones++; save.stats.kills += r.kills; save.stats.hazard += r.hazardKills; save.stats.takedowns += r.takedowns;
     save.stats.bestPeal = Math.max(save.stats.bestPeal, r.bestPeal); if (r.bestPeal >= 50) save.stats.fullPeals++;
     if (!run.equal) for (const w of new Set(r.weapons)) save.mastery[w] = (save.mastery[w] ?? 0) + Math.round((r.kills * 0.12 + (r.cleared ? 14 : 0)) * f);
+    noteZone(save, r, p.offer.spec, i ? run.played[i - 1].result.finds : []);
     h.contracts.push(...workContracts(save, r, configFor({ ...run, stop: i }, p.offer)));
   });
   h.xp = Math.round(h.xp); h.scrap = Math.round(h.scrap); h.bronze = Math.round(h.bronze); h.meds = Math.round(h.meds);
@@ -267,7 +269,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   }
   if (run.mode === "deep" && run.over === "cleared") { const d = run.level - 30; if (d > save.deepest) { save.deepest = d; h.opened.push(`Depth ${d} reached`); } }
   h.level.after = levelFromXp(save.ringerXp[who]).lv; h.rank.after = rankFromXp(save.totalXp).rank; h.pity = save.pity; h.power.after = power(save, hall);
-  h.ranks = payRanks(save, h.power.after);
+  h.ranks = payRanks(save, h.power.after); h.stamps = Math.max(0, h.stamps + stampsDue(save));
   return h;
 }
 /** Three rules to choose from before each depth of the Deep Line. */

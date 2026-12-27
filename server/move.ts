@@ -5,6 +5,8 @@ import { levelCap, levelCost, refineCost, SET_IDS, SLOT_IDS, tierCost, tierOfLin
 import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, RINGER_AT, STOP_XP, yieldAt, type Save } from "../src/core/meta";
 
 import { rankPay, RANKS } from "../src/core/ranks";
+import { holdBook } from "../src/core/book";
+import { contractSlots, LAND_IDS, LAND_LINE, LAND_MAX, landCost, readLand } from "../src/core/landmarks";
 
 const DAY = 864e5, FIRST_DAY = Date.UTC(2026, 11, 26), RUNS_A_DAY = 40, HALL_OFF = 0.2;
 /** What a zone pays when every run of a whole career goes well. Bots bring home 26 scrap in a middling zone and 56 in a good one.
@@ -61,6 +63,10 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   { let left = runs * 4 * ZONE.mastery * 1.3 * 2; for (const w of WEAPON_IDS) { const v = cap(c.mastery[w], left); if (v) s.mastery[w] = v; left -= v; } }
   s.rescued = cap(c.rescued, runs * 4 * ZONE.rescued);
 
+  // the counts behind the field book, then the book, then what its stamps paid
+  const z = 4 * runs; s.stats.zones = cap(c.stats.zones, z); s.stats.kills = cap(c.stats.kills, z * 1600);
+  { const k = holdBook(c.book, s); if (k.cut) trimmed = true; most.scrap += k.pay.scrap; most.bronze += k.pay.bronze; most.cores += k.pay.cores; most.marks += k.pay.marks; }
+
   // spending: worn gear first, then the depot, then what is left over
   const pay = { scrap: most.scrap, bronze: most.bronze, meds: most.meds, cores: most.cores };
   const freeTier = Math.min(5, tierOfLine(Math.min(30, s.lineOpen)) + 1), freeLv = Math.max(1, Math.floor(Math.min(30, s.lineOpen) * 0.9) + 1);
@@ -92,13 +98,18 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
       pay.scrap -= k.scrap; pay.bronze -= k.bronze; pay.meds -= k.meds; s.depot[d.id] = lv; going = true;
     }
   }
+  { const want = readLand(c.land); for (let lv = 1; lv <= LAND_MAX; lv++) for (const id of LAND_IDS) { // landmarks come last: they are the first thing an honest player would leave
+    if (want[id] < lv || s.land[id] !== lv - 1) continue; const k = landCost(id, lv);
+    if (s.lineOpen < LAND_LINE || k.bronze > pay.bronze || k.cores > pay.cores || k.marks > most.marks) { trimmed = true; continue; }
+    pay.bronze -= k.bronze; pay.cores -= k.cores; most.marks -= k.marks; s.land[id] = lv;
+  } }
   s.scrap = cap(c.scrap, pay.scrap); s.bronze = cap(c.bronze, pay.bronze); s.meds = cap(c.meds, pay.meds); s.cores = cap(c.cores, pay.cores); s.marks = cap(c.marks, most.marks);
   s.pity = cap(c.pity, 7);
   s.gadget = gadgetPool(s).includes(c.gadget) ? c.gadget : "firebomb";
   s.helpers = [...new Set(Array.isArray(c.helpers) ? c.helpers : [])].filter((h) => HELPERS.some((x) => x.id === h && s.rescued >= x.at)).slice(0, helperSlots(s));
   s.contractsDone = cap(c.contractsDone, runs * 8);
-  s.contracts = c.contracts.map((k) => ({ id: k.id, n: Math.min(Math.max(0, CONTRACT_BY_ID[k.id].goal - 1), Math.max(0, Math.floor(Number(k.n) || 0))) })); if (new Set(s.contracts.map((k) => k.id)).size !== 3) { s.contracts = []; fillContracts(s); }
-  const z = 4 * runs; s.stats.zones = cap(c.stats.zones, z); s.stats.kills = cap(c.stats.kills, z * 1600); s.stats.hazard = cap(c.stats.hazard, s.stats.kills); s.stats.takedowns = cap(c.stats.takedowns, z * 60); s.stats.fullPeals = cap(c.stats.fullPeals, z); s.stats.bestPeal = cap(c.stats.bestPeal, runs ? 400 : 0); s.stats.bestScore = cap(c.stats.bestScore, runs ? 2e6 : 0);
+  s.contracts = c.contracts.map((k) => ({ id: k.id, n: Math.min(Math.max(0, CONTRACT_BY_ID[k.id].goal - 1), Math.max(0, Math.floor(Number(k.n) || 0))) })); s.contracts = s.contracts.slice(0, contractSlots(s)); if (s.contracts.length < 3 || new Set(s.contracts.map((k) => k.id)).size !== s.contracts.length) s.contracts = []; fillContracts(s);
+  s.stats.hazard = cap(c.stats.hazard, s.stats.kills); s.stats.takedowns = cap(c.stats.takedowns, z * 60); s.stats.fullPeals = cap(c.stats.fullPeals, z); s.stats.bestPeal = cap(c.stats.bestPeal, runs ? 400 : 0); s.stats.bestScore = cap(c.stats.bestScore, runs ? 2e6 : 0);
   s.tutorial = cap(c.tutorial, 1);
   return { save: s, trimmed };
 }

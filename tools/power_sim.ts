@@ -1,5 +1,9 @@
 /** 180 days of three players, with an estimated win model. Run: npx vite-node tools/power_sim.ts run */
 import type { ZoneResult } from "../src/core/contract";
+import { bookBonus, EVENT_IDS, stampsHeld, takeStamps } from "../src/core/book";
+import { FOE_LINE, type FoeId } from "../src/core/data";
+import { FAMILIES, FINDS, familyCount } from "../src/core/finds";
+import { landAt, LAND_IDS, LAND_LINE, LAND_MAX, landCost, landTotal } from "../src/core/landmarks";
 import { Act, bestUpgrade, computeStats, DEPOT, depotCost, helperSlots, HELPERS, levelFromXp, newSave, NO_HALL, power, powerSources, recommendedPower, type Save } from "../src/core/meta";
 import { applyResult, bank, pickOffer, rideHome, startRun, type Run } from "../src/core/route";
 import { hallLevel, hallBonus, newGuild, ROOM_IDS, upgradeRoom, roomCost, donate, startWeek, type Guild } from "../src/core/guild";
@@ -10,10 +14,25 @@ import { Rng } from "../src/core/rng";
 const LINE_AT_EVEN = 0.58, SLOPE = 6.5, ZONE_MIN = 4;
 /** chance to clear a full line at Power ratio r, spread over four stops */
 const lineChance = (r: number, skill: number) => 1 / (1 + Math.exp(-(Math.log(LINE_AT_EVEN / (1 - LINE_AT_EVEN)) + SLOPE * Math.log(r) + skill)));
+/** what falls in a zone and how often, measured with the human-like bots of balance.ts */
+const SHARE: [FoeId, number][] = [["drifter", 0.78], ["skitter", 0.14], ["blister", 0.03], ["crier", 0.012], ["listener", 0.008], ["gob", 0.007], ["echo", 0.006], ["mender", 0.005], ["slab", 0.003], ["low", 0.0015]];
+/** the things only the field book counts. It has its own dice, so the climb is the same with and without them */
+function met(g: Rng, r: ZoneResult, run: Run): ZoneResult {
+  const spec = run.current!.spec; for (const [k, n] of SHARE) if ((FOE_LINE[k] ?? 0) <= spec.line) r.killsBy[k] = Math.round(r.kills * n * g.range(0.6, 1.4));
+  if (r.cleared && spec.job === "boss") r.killsBy[(["haulback", "choir", "lamplighter", "sexton"] as FoeId[])[spec.seed % 4]] = 1; if (r.cleared && spec.job === "hunt") r.killsBy.marked = 1; if (r.cleared && spec.job === "nest") r.killsBy.nest = 3;
+  r.finds = [...run.finds]; const fam = g.pick(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[]); for (let i = 0; i < 3; i++) { const lean = FINDS.filter((f) => f.fam === fam || familyCount(r.finds, f.fam) > 1), f = g.pick(g.chance(0.45) ? lean : FINDS); if (r.finds.filter((x) => x === f.id).length < f.max) r.finds.push(f.id); }
+  r.street = []; for (let i = 0; i < 2; i++) if (spec.line > 1 && g.chance(0.25)) r.street.push(g.pick(EVENT_IDS)); return r;
+}
 const FAKE = (g: Rng, cleared: boolean, run: Run): ZoneResult => {
   const kills = Math.round(g.range(230, 480) * (cleared ? 1 : 0.55));
   return { cleared, died: !cleared, seconds: 250, score: Math.round(kills * 26 + (cleared ? 1800 : 0)), parts: { kills: 0, peals: 0, job: 0, side: 0, caches: 0, time: 0, health: 0, rules: 0 }, kills, hazardKills: Math.round(kills * 0.45), takedowns: g.int(0, 8), killsBy: {}, noise: 0, stirMax: g.int(1, 4), bestPeal: g.int(6, 32), scrap: g.int(28, 52), bronze: g.int(3, 7), meds: g.int(1, 4), rescued: g.chance(0.4) ? g.int(1, 2) : 0, drops: 1, finds: [], level: 3, xp: 0, rerolls: 0, hp: cleared ? g.range(0.3, 0.9) : 0, weapons: run.weapons, bell: run.bell, gadget: run.gadget };
 };
+/** Landmarks get what gear will not need soon: the next tier and ten refinings are kept back. Cheapest stage first. */
+export function buildUp(s: Save): number {
+  if (s.lineOpen < LAND_LINE) return 0; let n = 0; const worn = SLOT_IDS.map((sl) => s.items.find((i) => i.id === s.equipped[sl])).filter((i) => !!i), keep = { bronze: 0, cores: 0 };
+  for (const i of worn) { if (i.tier < 5) { const c = tierCost(i.tier); keep.bronze += c.bronze; keep.cores += c.cores; } else keep.bronze += 100; }
+  for (;;) { const c = LAND_IDS.filter((id) => landAt(s, id) < LAND_MAX).map((id) => ({ id, c: landCost(id, landAt(s, id) + 1) })).filter((x) => s.bronze - x.c.bronze >= (x.c.bronze ? keep.bronze : 0) && s.cores - x.c.cores >= (x.c.cores ? keep.cores : 0) && s.marks >= x.c.marks).sort((a, b) => landAt(s, a.id) - landAt(s, b.id))[0]; if (!c || Act.landmark(s, c.id)) return n; n++; }
+}
 /** Sensible spending: wear the best, keep the slots level, build when affordable. */
 export function spend(s: Save, hall = NO_HALL): number {
   let n = 0;
@@ -47,9 +66,12 @@ function waiting(s: Save): string {
   const worn = SLOT_IDS.map((sl) => s.items.find((i) => i.id === s.equipped[sl])).filter((i): i is Save["items"][number] => !!i), why: string[] = [];
   if (worn.some((i) => i.lv < levelCap(i.tier))) why.push("scrap"); const t = worn.filter((i) => i.lv >= levelCap(i.tier) && i.tier < 5); if (t.some((i) => s.cores < tierCost(i.tier).cores)) why.push("cores"); if (t.some((i) => s.bronze < tierCost(i.tier).bronze)) why.push("bronze"); if (worn.some((i) => i.lv >= 60)) why.push("refine"); return why.join("+");
 }
+/** what is still in the purse, and how far the long goals are */
+export interface Left { day: number; bronze: number; cores: number; marks: number; meds: number; land: number; stamps: number; bonus: number }
 export interface Row { day: number; line: number; power: number; rec: number; lv: number; hall: number; runs: number }
-export function simulate(kind: string, minutes: number, skill: number, guildSize: number, days = 180, seed = 11) {
-  const g = new Rng(seed, kind), s = newSave(seed, kind);
+/** extras: 0 plays without the field book and landmarks, to compare */
+export function simulate(kind: string, minutes: number, skill: number, guildSize: number, days = 180, seed = 11, extras = 1) {
+  const g = new Rng(seed, kind), g2 = new Rng(seed, kind + "book"), left_: Left[] = [], s = newSave(seed, kind);
   let guild: Guild | null = null, runs = 0, empty = 0, early = 0, tries = 0, wins = 0, evenTries = 0, evenWins = 0;
   const rows: Row[] = [], stuck: number[] = [];
   let lineSince = 0, last = 1;
@@ -73,22 +95,23 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
       while (!run.over && left > 0) {
         pickOffer(run, g.int(0, run.offers.length - 1));
         const ok = g.chance(each);
-        applyResult(run, FAKE(g, ok, run)); left -= ok ? ZONE_MIN : ZONE_MIN * 0.6;
+        applyResult(run, met(g2, FAKE(g, ok, run), run)); left -= ok ? ZONE_MIN : ZONE_MIN * 0.6;
         if (!run.over && left <= 0) rideHome(run);
       }
       if (!run.over) rideHome(run);
       const ratio = pw / recommendedPower(level); if (run.over !== "home") { tries++; if (run.over === "cleared") wins++; if (ratio > 0.92 && ratio < 1.08) { evenTries++; if (run.over === "cleared") evenWins++; } }
       bank(s, run, hall); runs++;
       if (guild) { const d = donate(guild, s.id, s.marks, s.marks, now); s.marks -= d.gave; for (;;) { const r = [...ROOM_IDS].sort((a, b) => guild!.rooms[a] - guild!.rooms[b])[0]; if (guild.fund < roomCost(guild.rooms[r] + 1) || upgradeRoom(guild, s.id, r, now)) break; } }
-      const did = spend(s, hall);
+      if (extras === 1 || extras === 2) takeStamps(s); const did = spend(s, hall) + (extras === 1 || extras === 3 ? buildUp(s) : 0);
       if (day <= 60) { early++; if (!did) empty++; trace.push({ day, did, why: did ? "" : waiting(s), have: [s.scrap, s.bronze, s.cores], items: SLOT_IDS.map((sl) => { const i = s.items.find((q) => q.id === s.equipped[sl]); return i ? `${i.tier}/${i.lv}+${i.refine}` : "-"; }).join(" "), line: level, result: `${run.over} ${run.played.length}` }); }
     }
     const at = s.lineOpen > 30 ? 30 + s.deepest : s.lineOpen;
     if (at !== last) { lineSince = day; last = at; } else if (day - lineSince > 9 && day <= 100) { stuck.push(day); lineSince = day; }
     const hall = guild ? hallBonus(guild, guild.members[0], now) : NO_HALL;
+    if ([7, 30, 90, 180, 365].includes(day)) { left_.push({ day, bronze: s.bronze, cores: s.cores, marks: s.marks, meds: s.meds, land: landTotal(s), stamps: stampsHeld(s).have, bonus: bookBonus(s) }); }
     if ([1, 3, 7, 14, 30, 45, 60, 75, 90, 120, 150, 180].includes(day)) rows.push({ day, line: at, power: power(s, hall), rec: recommendedPower(Math.max(1, s.lineOpen > 30 ? 31 + s.deepest : s.lineOpen)), lv: levelFromXp(s.ringerXp.mara).lv, hall: guild ? hallLevel(guild) : 0, runs });
   }
-  return { rows, winRate: wins / tries, even: evenWins / Math.max(1, evenTries), upgradeShare: 1 - empty / Math.max(1, early), stuck, save: s, guild };
+  return { left: left_, rows, winRate: wins / tries, even: evenWins / Math.max(1, evenTries), upgradeShare: 1 - empty / Math.max(1, early), stuck, save: s, guild };
 }
 if (process.argv.includes("run")) {
   for (const [k, m, sk, gs] of [["casual", 15, -0.2, 12], ["regular", 45, 0, 18], ["heavy", 120, 0.35, 28], ["solo", 45, 0, 0]] as const) {
@@ -98,5 +121,11 @@ if (process.argv.includes("run")) {
     console.log("day  line      power  needed  ringer  hall  runs");
     for (const x of r.rows) console.log(`${String(x.day).padEnd(4)} ${(x.line > 30 ? `depth ${x.line - 30}` : `line ${x.line}`).padEnd(9)} ${String(x.power).padEnd(6)} ${String(x.rec).padEnd(7)} ${String(x.lv).padEnd(7)} ${String(x.hall).padEnd(5)} ${x.runs}`);
     if (k === "regular") console.log(powerSources(r.save, r.guild ? hallBonus(r.guild, r.guild.members[0], 1e13) : NO_HALL).map((p) => `${p.name} ${p.power}`).join(" | "), JSON.stringify(r.save.depot), r.save.items.length, Object.values(r.save.equipped).map((i) => { const it = r.save.items.find((q) => q.id === i); return it ? `${it.tier}/${it.lv}+${it.refine}` : "-"; }).join(" "), `scrap ${r.save.scrap} bronze ${r.save.bronze} cores ${r.save.cores}`);
+  }  console.log("\nleft in the purse, without and with the field book and landmarks");
+  for (const [k, m, sk, gs] of [["casual", 15, -0.2, 12], ["regular", 45, 0, 18], ["heavy", 120, 0.35, 28]] as const) {
+    const a = simulate(k, m, sk, gs, 365, 11, 0), b = simulate(k, m, sk, gs, 365, 11, 1), f = (x: number) => String(Math.round(x)).padStart(7);
+    console.log(`\n${k}\nday  bronze        cores         marks          stages of 48  stamps  book Power`);
+    b.left.forEach((x, i) => console.log(`${String(x.day).padEnd(4)}${f(a.left[i].bronze)}${f(x.bronze)}${f(a.left[i].cores)}${f(x.cores)}${f(a.left[i].marks)}${f(x.marks)}   ${String(x.land).padEnd(13)} ${String(x.stamps).padEnd(7)} +${(x.bonus * 100).toFixed(1)}%`));
+    const line = (r: typeof a) => r.rows.filter((x) => [7, 14, 30, 60, 90, 180].includes(x.day)).map((x) => `${x.day}: ${x.line}`).join("  "); console.log(`line by day, without  ${line(a)}\nline by day, with     ${line(b)}\nlandmarks: ${LAND_IDS.map((id) => `${id} ${landAt(b.save, id)}`).join(", ")}`);
   }
 }

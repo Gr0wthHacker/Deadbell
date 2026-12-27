@@ -31,7 +31,8 @@ export interface Submitted { ok: boolean; why: string; best: boolean; rank: numb
   /** marks and titles won on this board just now. Already in the save. */
   prize?: Prize;
   /** from the server only: the checked save and what the run paid. When these are here, do not call bank() as well */
-  save?: Save; haul?: Haul }
+  save?: Save; haul?: Haul;
+  /** true when the run is kept on the phone and will be sent again */ waits?: boolean }
 export type GuildAct =
   | { a: "create"; name: string } | { a: "join"; id: string } | { a: "code"; code: string } | { a: "leave" } | { a: "donate"; marks: number } | { a: "vote"; room: RoomId } | { a: "upgrade"; room: RoomId }
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
@@ -74,6 +75,8 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "ringer": return Act.ringer(s, String(x) as never);
     case "gadget": return Act.gadget(s, String(x) as never);
     case "helper": return Act.helper(s, String(x));
+    case "stamp": return Act.stamp(s, String(x ?? ""));
+    case "landmark": return Act.landmark(s, String(x) as never);
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
     case "outfit": { const r = String(x) as keyof Save["ringerXp"], w = String(y ?? ""); if (!(r in s.ringerXp)) return "No such Ringer"; if (w && !(w.startsWith(`${r}_`) && (s.cosmetics.owned.includes(w) || s.cosmetics.owned.includes("supporter")))) return "That outfit isn't yours yet"; s.cosmetics.outfit = { ...s.cosmetics.outfit, [r]: w || undefined }; return ""; }
     case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
@@ -315,6 +318,9 @@ export class LocalProvider implements Provider {
 }
 
 // ------------------------------------------------------------------ online
+/** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
+export const GAME_VERSION = "1";
+export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }
 export interface Account { id: string; token: string }
@@ -322,26 +328,35 @@ export interface HttpOptions {
   /** Where runs wait when the connection drops. Without it they wait only until the game closes. */ kv?: KV;
   fetcher?: typeof fetch;
   /** Plays one zone again. Tests bring their own. */ replayer?: typeof replayZone;
+  /** Tests bring another one. */ version?: string;
 }
 type Ticketed = Run & { ticket?: string };
-const UNSENT = "deadbell.unsent", TICKET_MS = 3 * 36e5;
+const UNSENT = "deadbell.unsent", FIRST = "deadbell.first.online", GUILD = "deadbell.guild.online", ASKED = "deadbell.asked", TICKET_MS = 3 * 36e5;
 /** Copies the server's record over the save. Settings and lessons already seen belong to this device. */
-function take(save: Save, from: Save): void { const { settings, tutorial } = save; Object.assign(save, from, { settings, tutorial: Math.max(tutorial, from.tutorial) }); }
+function take(save: Save, from: Save): void { const { settings, tutorial, told } = save; Object.assign(save, from, { settings, tutorial: Math.max(tutorial, from.tutorial), told: [...new Set([...(from.told ?? []), ...(told ?? [])])] }); }
 
 /** Talks to /server. The server keeps its own record of the player, so the save here is only a copy of it. */
 export class HttpProvider implements Provider {
   readonly online = true;
   /** True after a call failed to reach the server, until one gets through. */
   offline = false;
+  /** The server does not know this device's record: it was deleted, or taken away. */
+  gone = false;
+  /** The server runs another version of the game. */
+  outdated = false;
+  /** The scores of this record are kept off the boards. */
+  hidden = false;
+  private version: string;
   private first: Run | null = null; private lastGuild: Guild | null = null; private mem: string | null = null;
   private kv?: KV; private fetcher: typeof fetch; private replayer: typeof replayZone;
-  constructor(private base: string, private auth: () => string, o: HttpOptions = {}) { this.kv = o.kv; this.fetcher = o.fetcher ?? ((u, i) => fetch(u, i)); this.replayer = o.replayer ?? replayZone; }
+  constructor(private base: string, private auth: () => string, o: HttpOptions = {}) { this.kv = o.kv; this.fetcher = o.fetcher ?? ((u, i) => fetch(u, i)); this.replayer = o.replayer ?? replayZone; this.version = o.version ?? GAME_VERSION; try { this.lastGuild = JSON.parse(this.kv?.get(GUILD) || "null"); } catch { /* ask again */ } }
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     let r: Response; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 25000);
     try { r = await this.fetcher.call(undefined, this.base + path, { method, signal: stop.signal, headers: { "content-type": "application/json", authorization: `Bearer ${this.auth()}` }, body: body === undefined ? undefined : JSON.stringify(body) }); }
     catch { this.offline = true; throw new NetError(OFFLINE, true, 0); } finally { clearTimeout(t); }
     this.offline = false;
     const j = (await r.json().catch(() => null)) as (T & { why?: string }) | null;
+    if (r.status === 401) this.gone = true; if (j?.why === UPDATE) this.outdated = true;
     if (!r.ok) throw new NetError(r.status >= 500 ? "The server had a problem. Try again in a minute" : r.status === 401 ? "This device's online record was not found" : j?.why ?? "The server could not do that. Try again later", false, r.status);
     if (j === null && r.status !== 200) throw new NetError("The server sent an empty answer. Try again", false, r.status);
     return j as T;
@@ -353,7 +368,9 @@ export class HttpProvider implements Provider {
     return r.json() as Promise<Account & { name: string }>;
   }
   /** Brings the save up to date with the server's record. */
-  sync(save: Save): Promise<Outcome> { return this.try(async () => take(save, (await this.call<{ save: Save }>("GET", "/profile")).save)); }
+  sync(save: Save): Promise<Outcome> { return this.try(async () => { const r = await this.call<{ save: Save; hidden?: boolean }>("GET", "/profile"); this.hidden = !!r.hidden; take(save, r.save); }); }
+  /** Deletes the online record and its scores for good. */
+  remove(): Promise<Outcome> { return this.try(() => this.call("POST", "/delete")); }
   /** Moves a save made offline to a new online record. Works once. trimmed: some of it was more than its runs could have earned. */
   async move(save: Save): Promise<{ why: Outcome; trimmed: boolean }> { try { const r = await this.call<{ save: Save; trimmed: boolean }>("POST", "/move", { save }); take(save, r.save); return { why: "", trimmed: r.trimmed }; } catch (e) { return { why: (e as Error).message, trimmed: false }; } }
   board(id: BoardId, _s?: Save, _n?: number, back: 0 | 1 = 0) { return this.call<BoardView>("GET", `/board/${id}${back ? "/1" : ""}`); }
@@ -361,22 +378,29 @@ export class HttpProvider implements Provider {
   async triesLeft(id: BoardId) { try { return (await this.board(id)).left; } catch { return null; } }
   /** Asks for a ticket. The server chooses the seed, strength and stops, and run is updated to match. */
   async begin(run: Run): Promise<Outcome> {
+    const what = `${run.mode}|${run.key}|${run.level}`; let asked: { what: string; nonce: string } | null = null; try { asked = JSON.parse((this.kv ? this.kv.get(ASKED) : this.asked) || "null"); } catch { /* ask as new */ }
+    if (asked?.what !== what) asked = { what, nonce: Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("") }; // an answer that got lost: asking again with the same mark brings the same ticket
+    const put = (v: string) => { if (this.kv) this.kv.set(ASKED, v); else this.asked = v; }; put(JSON.stringify(asked));
     try {
-      const t = await this.call<{ ticket: string; run: Run }>("POST", "/run/start", { mode: run.mode, level: run.level, extraRule: run.extraRule, war: run.mode === "war" ? Number(run.key.split("|")[1]) : undefined });
-      this.first = JSON.parse(JSON.stringify(t.run)); Object.assign(run, t.run); (run as Ticketed).ticket = t.ticket; return "";
+      const t = await this.call<{ ticket: string; run: Run }>("POST", "/run/start", { nonce: asked.nonce, version: this.version, mode: run.mode, level: run.level, extraRule: run.extraRule, war: run.mode === "war" ? Number(run.key.split("|")[1]) : undefined });
+      this.first = JSON.parse(JSON.stringify(t.run)); this.kv?.set(FIRST, JSON.stringify(this.first)); Object.assign(run, t.run); (run as Ticketed).ticket = t.ticket; put(""); return "";
     } catch (e) { return (e as NetError).offline ? "You are offline. Rides need a connection so the score can be checked" : (e as Error).message; }
   }
   async submit(run: Run, save: Save, now: number, practice = false): Promise<Submitted> {
     if (practice) return { ok: true, why: "", best: false, rank: null };
-    const swaps = (this.first?.id === run.id ? retrace(this.first, run)?.swaps : null) ?? run.played.map(() => run.routeRerolls);
+    let first = this.first; if (first?.id !== run.id) try { first = JSON.parse(this.kv?.get(FIRST) || "null"); } catch { first = null; } // the game was closed on the way
+    const swaps = (first?.id === run.id ? retrace(first, run)?.swaps : null) ?? run.played.map(() => run.routeRerolls);
     const body = { ticket: (run as Ticketed).ticket, picked: run.picked, swaps, home: run.over === "home", inputs: run.played.map((p) => p.inputs), claim: runScore(run) };
     try { const r = await this.call<Submitted>("POST", "/run/submit", body); if (r.save) take(save, r.save); return r; }
     catch (e) {
       if (!(e as NetError).offline && (e as NetError).status < 500) return { ok: false, why: (e as Error).message, best: false, rank: null };
       this.setUnsent([...this.unsent().slice(-2), { at: now, body }]);
-      return { ok: false, why: "You are offline. This run is kept, and counts if you are back within three hours", best: false, rank: null };
+      return { ok: false, why: "You are offline. This run is kept, and counts if you are back within three hours", best: false, rank: null, waits: true };
     }
   }
+  private asked: string | null = null;
+  /** Runs that wait for the connection. */
+  get waiting(): number { return this.unsent().length; }
   private unsent(): { at: number; body: unknown }[] { try { const l = JSON.parse((this.kv ? this.kv.get(UNSENT) : this.mem) ?? "[]"); return Array.isArray(l) ? l : []; } catch { return []; } }
   private setUnsent(l: { at: number; body: unknown }[]) { const t = JSON.stringify(l); if (this.kv) this.kv.set(UNSENT, t); else this.mem = t; }
   /** Sends runs that were finished offline. Call when the game opens and when the connection returns. Returns how many counted. */
@@ -391,7 +415,8 @@ export class HttpProvider implements Provider {
     return sent;
   }
   /** The last guild seen stands in when the server can't be reached, so the menus keep working. */
-  async guild(): Promise<Guild | null> { try { this.lastGuild = await this.call<Guild | null>("GET", "/guild"); } catch { /* keep the last one */ } return this.lastGuild; }
+  async guild(): Promise<Guild | null> { try { this.lastGuild = await this.call<Guild | null>("GET", "/guild"); this.kv?.set(GUILD, JSON.stringify(this.lastGuild)); } catch { /* keep the last one */ } return this.lastGuild; }
+  get guildSeen(): Guild | null { return this.lastGuild; }
   guilds() { return this.call<Guild[]>("GET", "/guilds"); }
   async act(save: Save, act: GuildAct): Promise<Outcome> {
     if (act.a === "warTry" || act.a === "raidTry") return ""; // the server counts these when the run starts
@@ -417,9 +442,11 @@ export class HttpProvider implements Provider {
 }
 const ACCOUNT = "deadbell.account";
 interface Kept extends Account { moved: boolean }
-const account = (kv: KV): Kept | null => { try { const a = JSON.parse(kv.get(ACCOUNT) ?? "null"); return a?.token ? a : null; } catch { return null; } };
+const account = (kv: KV): Kept | null => { try { const a = JSON.parse(kv.get(ACCOUNT) || "null"); return a?.token ? a : null; } catch { return null; } };
 /** The provider for this device's online record, or null when it has none yet. */
 export function openOnline(base: string, kv: KV, o: HttpOptions = {}): HttpProvider | null { const a = account(kv); return a?.moved ? new HttpProvider(base, () => a.token, { kv, ...o }) : null; }
+/** Lets go of an online record that is gone, so the player can go on here and make a new one. */
+export function closeOnline(kv: KV): void { const a = kv.get(ACCOUNT); if (a) kv.set(ACCOUNT + ".lost", a); for (const k of [ACCOUNT, UNSENT, FIRST, GUILD, ASKED]) kv.set(k, ""); }
 /** Makes an online record and moves the save to it, once. A failed try can be repeated and makes no second record. The old save stays under deadbell.save.offline. */
 export async function goOnline(base: string, save: Save, kv: KV, o: HttpOptions = {}): Promise<{ why: Outcome; provider: HttpProvider | null; trimmed: boolean }> {
   let a = account(kv), trimmed = false;

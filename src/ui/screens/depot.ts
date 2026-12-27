@@ -2,6 +2,7 @@ import { BELLS, GADGETS, RINGERS, RINGER_IDS, WEAPONS, type BellId, type RingerI
 import { attackValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SETS, SLOTS, slotName, tierCost, TIERS, SLOT_IDS, type Item, type SetId, type SlotId } from "../../core/gear";
 import { Act, bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, power, powerOf, RINGER_AT, weaponPool, type BuildingId, type Save } from "../../core/meta";
 import type { App } from "./app";
+import { landReady } from "./book";
 import { art, bar, change, costs, count, drag, h, ic, kick, lively, n, purse, screen, still, sure, ticks } from "./dom";
 
 const copy = (s: Save): Save => JSON.parse(JSON.stringify(s));
@@ -165,15 +166,19 @@ function gives(s: Save, id: BuildingId, lv: number): string {
   if (id === "bunkhouse") return `${4 * lv}% more scrap. Room for ${many(helperSlots(at), "helper")}`;
   return lv >= 7 ? "Hushed and events shown. Three cards, one reroll" : lv >= 5 ? "Hushed and events shown. Three cards" : lv >= 3 ? "Hushed shown. Three route cards" : "Cards show the Hushed ahead";
 }
-const priced = (s: Save, id: BuildingId) => { const lv = s.depot[id], c = depotCost(id, lv + 1), full = lv >= DEPOT_MAX; return { lv, c, full, can: !full && s.scrap >= c.scrap && s.bronze >= c.bronze && s.meds >= c.meds }; };
+export const priced = (s: Save, id: BuildingId) => { const lv = s.depot[id], c = depotCost(id, lv + 1), full = lv >= DEPOT_MAX; return { lv, c, full, can: !full && s.scrap >= c.scrap && s.bronze >= c.bronze && s.meds >= c.meds }; };
 function helpers(root: HTMLElement, app: App, redo: () => void): HTMLElement {
   const s = app.save, slots = helperSlots(s), next = HELPERS.find((x) => s.rescued < x.at), home = HELPERS.filter((x) => s.rescued >= x.at);
   return h("div.helpers", null, h("div.sethead", null, h("h3", null, slots ? `Helping: ${s.helpers.length} of ${slots}` : "Rescued people"), h("span.small.muted", null, `${n(s.rescued)} brought home`)),
     home.map((x) => { const on = s.helpers.includes(x.id); return h("button.helper", { class: on ? "yes" : "", role: "switch", "aria-checked": String(on), onclick: () => void change(root, app, "", redo, "helper", x.id) }, h("div.grow", null, h("h3", null, x.name), h("p.small.muted", null, x.line)), h("span.toggle")); }),
     next && h("p.small.muted", null, `${next.name} arrives after ${next.at} survivors${slots ? "" : ". Build this first"}`));
 }
+/** The way to the landmarks, with a mark when a stage can be paid for. */
+const toLands = (app: App) => h("button.side.tiny.tolands", { onclick: () => app.go("landmarks") }, "Landmarks", landReady(app) && h("span.dot", { "aria-label": "A stage is ready" }));
 export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null = null): void {
   const s = app.save, st = app.stage, redo = () => mountDepot(root, app, pick), choose = (id: BuildingId | null) => mountDepot(root, app, id);
+  // home points here once, the first time something can be built
+  if (!s.told.includes("depot") && DEPOT.some((d) => priced(s, d.id).can)) { s.told.push("depot"); app.persist(); }
   const plate = (id: BuildingId, lone: boolean) => {
     const d = DEPOT.find((x) => x.id === id)!, { lv, c, full, can } = priced(s, id), build = async () => { if (await change(root, app, `${d.name} is level ${lv + 1}`, redo, "build", id)) { st?.play("build", id); kick(app, root.querySelector(`[data-b="${id}"] .plate`), "ghit"); } };
     return h("div.panel.bplate", { "data-b": id, class: lone ? "fr-screws lone" : "" },
@@ -182,10 +187,10 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
       full ? h("p.gold", null, "Fully built") : h("div.buy", null, costs(app, { scrap: c.scrap, bronze: c.bronze, meds: c.meds }), h(lone ? "button.main" : "button.side", { class: can && !lone ? "chosen" : "", disabled: !can, "aria-label": `${lv ? "Improve" : "Build"} ${d.name}`, onclick: () => void build() }, lv ? "Improve" : "Build")),
       id === "bunkhouse" && helpers(root, app, redo));
   };
-  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", purse: true, cls: `depotscr ${again(root, "depot")}` }, DEPOT.map((d) => plate(d.id, false))); return; }
+  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, DEPOT.map((d) => plate(d.id, false))); return; }
   // over the 3D depot: a tag on each building, and a plate for the one you tapped
   const pins = h("div.pins", null, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.pin", { "data-pin": d.id, class: `${pick === d.id ? "picked" : ""}${lv ? "" : " bare"}`, style: "visibility:hidden", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}${can ? ", you can pay for the next level" : ""}`, onclick: () => choose(pick === d.id ? null : d.id) }, h("span.pinname", null, d.name), lv > 0 && h("b.pinlv", null, lv), can && arrow("brass")); }));
-  const el = screen(root, app, { title: "Depot", sub: pick ? undefined : "Tap a building", tab: "depot", purse: true, cls: `see depotscr stagey ${again(root, "depot")}` }, pins, h("div.air.pass"),
+  const el = screen(root, app, { title: "Depot", sub: pick ? undefined : "Tap a building", tab: "depot", extra: toLands(app), purse: true, cls: `see depotscr stagey ${again(root, "depot")}` }, pins, h("div.air.pass"),
     pick ? plate(pick, true) : h("div.bstrip", { role: "group", "aria-label": "Buildings" }, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.plate", { class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 worse", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}`, onclick: () => choose(d.id) }, art(`build_${d.id}`, 50, d.id), can && arrow("brass")); })));
   st.view("depot", pick ? { focus: pick } : {});
   st.onPick = (id) => { if (el.isConnected && DEPOT.some((d) => d.id === id)) choose(pick === id ? null : (id as BuildingId)); };
