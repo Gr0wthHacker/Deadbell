@@ -49,8 +49,14 @@ def ev(c):
 fonts = os.path.abspath(root + "/node_modules/@fontsource")
 face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower().replace(' ','-')}/files/{n.lower().replace(' ','-')}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700), ("Barlow Condensed", 600), ("Barlow Condensed", 700)])
 css = ev(css).replace("position: fixed", "position: absolute")
+INNER = min(560, W) - 48
+def cols(m):
+    k = px(m[1]) or 100
+    return f"repeat({max(1, min(8, int((INNER + 6) // (k + 6))))}, minmax(0, 1fr))"
+css = re.sub(r"repeat\(auto-fi[lt]+, minmax\((?:max\()?([\d.]+px)[^)]*\)?,?\s*1fr\)\)", cols, css)
 css = re.sub(r"(^|[\s,}>])button\b", r"\1xb", css)
 page = f"@page{{size:{W}px {H}px;margin:0}}html,body{{margin:0;height:{H}px}}[hidden]{{display:none!important}}#ui,#play{{position:absolute;left:0;top:0;width:{W}px;height:{H}px;overflow:hidden}}#ui{{background:#0e1718}}#ui.clear{{background:none}}#toast,#load,#view{{display:none}}.pad{{display:none}}xb{{display:block}}"
+if W > 560: css += ".scr{width:560px!important}.scr.home,.scr.see{width:460px!important}"
 ims = []
 for name in names:
     h = open(f"{d}/{name}.html").read()
@@ -60,7 +66,9 @@ for name in names:
     h = re.sub(r'<img src="assets/pic/([a-z_]+)\.webp"[^>]*>', lambda m: m[0] if os.path.exists(f"{root}/public/assets/pic/{m[1]}.webp") else '', h)
     h = h.replace("<button", "<xb").replace("</button>", "</xb>").replace("currentColor", "#f2e8d8").replace('class="a"', 'stroke="#d99a4e"')
     h = ev(h).replace('src="assets', f'src="file://{os.path.abspath(root)}/public/assets')
-    doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{css}{page}</style><body><div class='{"keys" if KEYS else ""}'>{h}</div></body>").write_pdf())
+    sizes = "".join(f'img[width="{a}"][height="{b}"]{{width:{a}px;height:{b}px}}' for a, b in set(re.findall(r'<img[^>]*width="(\d+)" height="(\d+)"', h)))
+    h = re.sub(r'<input[^>]*type="range"[^>]*>', '<div style="height:8px;border-radius:4px;background:#0a1414;margin:18px 0"><div style="width:60%;height:8px;background:#d9a04a;border-radius:4px"></div></div>', h)
+    doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{sizes}{css}{page}</style><body><div class='{"keys" if KEYS else ""}'>{h}</div></body>").write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
     ui = Image.frombytes("RGBA", (p.width, p.height), p.samples)
     bg = Image.open(f"{d}/{name}.png").convert("RGBA").resize(ui.size)

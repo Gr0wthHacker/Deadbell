@@ -107,3 +107,10 @@
   .hud .draft { gap: 6px; padding-top: calc(6px + var(--st)); padding-bottom: calc(8px + var(--sb)); } .hud .draft h2 { font-size: calc(24px * var(--t)); } .hud .dc { min-height: 200px; } .hud .di { height: 54px; } .hud .dt { padding-top: 5px; } .hud .dt small.ch { display: none; } .hud .dt > b { font-size: calc(22px * var(--t)); } .hud .dt p { font-size: calc(17px * var(--t)); } .hud .dr button { min-height: 50px; } .over .sheet { width: min(100%, 660px); } .over .tally .lines { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; } .over .facts { margin: 4px 0 2px; padding: 4px 2px; } .over .line { padding: 1px 0; } .over .total b { font-size: calc(34px * var(--t)); } .over .stamps { margin: 4px 0 0; } .over .th1 .th { width: 40px; height: 40px; overflow: hidden; } .over .tally .main { min-height: 56px; margin-top: 4px; } }
 @media (prefers-reduced-motion: reduce) { .hud *, .over * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } }
 .still .hud *, .still .over * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+
+/* watching a kept run */
+.watchbar{position:absolute;z-index:30;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;background:rgba(14,22,20,.9);border:2px solid #b98a3c;border-radius:12px;color:#f3e6c6;font:600 calc(16px*var(--t,1)) var(--cond,sans-serif);white-space:nowrap}
+.watchbar button{min-width:48px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #b98a3c;background:#20352f;color:#f3e6c6;font:inherit;pointer-events:auto}
+.watching .btns,.watching .pz,.watching .stick,.watching .lesson,.watching .pad{display:none!important}
+.watching .draft{pointer-events:none}
+.watching .draft .main,.watching .draft .side{visibility:hidden}

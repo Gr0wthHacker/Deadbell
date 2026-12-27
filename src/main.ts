@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/hud.css";
 import { GameAudio } from "./audio/audio";
-import { LocalProvider, type KV } from "./core/boards";
+import { LocalProvider, type KV, type Submitted } from "./core/boards";
 import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
@@ -12,6 +12,7 @@ import { loadPeople } from "./render/crowd";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountRoute, type App, type ScreenId } from "./ui/screens/index";
+import type { Resume } from "./ui/screens/play";
 import { h, ic, n, screen as sheetScreen } from "./ui/screens/dom";
 
 type PlayAuto = NonNullable<PlayDeps["auto"]>;
@@ -52,7 +53,7 @@ async function boot() {
     addEventListener("pointermove", (e) => { if (e.pointerId !== id) return; if (!far && Math.hypot(e.clientX - x0, e.clientY - y0) > 8) far = true; if (far) stage.spin(e.clientX - x); x = e.clientX; y = e.clientY; });
     addEventListener("pointerup", (e) => { if (e.pointerId !== id) return; id = -1; if (!far && e.timeStamp - t0 < 600) stage.pick(x, y); }); addEventListener("pointercancel", (e) => { if (e.pointerId === id) id = -1; });
   }
-  const app: App = {
+  const app: App & { resume?: Resume | null } = {
     save, provider, guild: null, hall: NO_HALL, now: () => Date.now(),
     go(id, arg) { screen = id; stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); },
     persist() { kv.set(KEY, JSON.stringify(app.save)); stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
@@ -60,12 +61,14 @@ async function boot() {
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
     applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
+    watch(b, key, row) { void watch(b, key, row); },
   };
   const store = () => kv.set(KEY, JSON.stringify(app.save));
   let kept = ""; const keep = (cur: Run, practice: boolean, starts = 0) => { if (!starts) kept = JSON.stringify(cur); kv.set(RUN, `{"v":1,"who":${JSON.stringify(app.save.id)},"practice":${practice},"starts":${starts},"run":${kept}}`); }, drop = () => { kept = ""; kv.set(RUN, ""); };
   let starts = 0;
   const show = (f: () => void) => { screen = "sheet"; stage.onPick = null; f(); see(); ui.scrollTop = 0; };
   async function ride(o: Parameters<App["play"]>[0], practice = false) {
+    if (app.resume) { app.go("home"); app.toast("You have a run on the way. Carry on or take it home first"); return; }
     if (at === "zone" || busy || run) return; busy = true; audio.play("uiconfirm");
     try {
       const r0 = startRun(app.save, { ...o, hall: app.hall, now: Date.now() }); if (!practice) { const why = await provider.begin(r0, app.save, Date.now()); if (why) { app.toast(why); return; } }
@@ -82,20 +85,28 @@ async function boot() {
       over(); applyResult(cur, res.result, res.inputs); starts = 0; store(); keep(cur, practice); if (cur.over) await home(practice); else route(practice);
     } catch (e) { console.error(e); over(); fail("Something broke in that zone. Your run is kept from the last stop."); }
   }
+  /** shows a kept run again, stop by stop. It changes nothing in the save */
+  async function watch(...[b, key, row]: Parameters<NonNullable<App["watch"]>>) {
+    if (at === "zone" || busy || (run && !app.resume)) return; busy = true; const back = screen === "sheet" ? "boards" : screen; let p; try { p = await provider.replay(b, key, row); } catch (e) { console.error(e); } if (!p || !p.configs.length) { busy = false; app.toast("That run can't be watched any more"); return; }
+    at = "zone"; ui.hidden = true; play.hidden = false;
+    try { for (let i = 0; i < p.configs.length; i++) { load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Stop ${i + 1} of ${p.configs.length}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); const z = playZone(p.configs[i], { root: play, view, audio, set: app.save.settings, teach: false, met, onMet() {}, onTaught() {}, autoQuality: app.save.settings.quality === "auto", saveSettings: store, watch: { title: p.configs.length > 1 ? `Watching stop ${i + 1} of ${p.configs.length}` : "Watching", inputs: p.inputs[i] } }); load.hidden = true; if ((await z).left) break; } } catch (e) { console.error(e); app.toast("That run stopped playing"); }
+    load.hidden = true; at = "menu"; view.leave(); play.hidden = true; play.classList.remove("watching"); ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); busy = false; app.go(back as ScreenId, b);
+  }
   /** finishes the run: ranks it, pays it out once, then forgets it */
   async function home(practice: boolean) {
-    const cur = run; if (!cur) return; run = null; let note = ""; try { const s = await provider.submit(cur, app.save, Date.now(), practice); if (s.ok && s.rank) note = `You are number ${s.rank} on the board`; } catch (e) { console.error(e); }
-    const haul = bank(app.save, cur, app.hall); app.persist(); drop(); show(() => mountHaul(ui, app, cur, haul, () => { app.go("home"); if (note) app.toast(note); })); if (note) app.toast(note);
+    const cur = run; if (!cur) return; run = null; let note = "", prize: Submitted["prize"]; try { const s = await provider.submit(cur, app.save, Date.now(), practice); prize = s.prize; if (s.ok && s.rank) note = `You are number ${s.rank} on the board`; } catch (e) { console.error(e); }
+    const haul = bank(app.save, cur, app.hall); app.persist(); drop(); show(() => mountHaul(ui, app, cur, haul, () => { app.go("home"); if (note) app.toast(note); }, prize)); if (note) app.toast(note);
   }
   /** a run was cut short last time: go on with it, or take home what it earned */
   function welcome(k: Kept): boolean {
     const r = k.run, now = Date.now(), limited = r.board !== null && r.board !== "deep", stale = limited && !r.key.startsWith(r.mode === "daily" ? dayKey(now) : weekKey(now)), practice = k.practice || stale, spent = !practice && r.board !== null && k.starts > 1; if (!r.played.length && (!r.board || stale || spent)) { drop(); return false; }
     run = r; starts = k.starts; kept = JSON.stringify(r); if (r.over) { void home(practice); return true; }
     const name = r.mode === "line" ? `line ${r.level}` : r.mode === "deep" ? `depth ${r.level - 30}` : `the ${MODE_NAME[r.mode]}`, take = () => { if (!run) return; if (!r.played.length) { run = null; drop(); app.go("home"); return; } r.over = "home"; void home(practice); };
-    show(() => sheetScreen(ui, app, { title: "You left part way", sub: `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}. ` : ""}${n(runScore(r))} points so far` },
-      h("div.panel", null, h("p", null, spent ? "This ranked stop was already started twice, so the run ends here. What it earned is yours." : stale ? "The board this run was for has closed. You can still finish it for the gear." : k.starts ? "The stop you were in starts over. Everything from the stops before it is safe." : "Everything from the stops so far is safe."),
-        !spent && h("button.main", { style: "margin-top:14px", onclick: () => { if (!run) return; if (r.stops === 1) void zone(0, practice); else route(practice); } }, ic("tram"), `Carry on with ${name}`)),
-      h("div.pair", null, h("button.side", { onclick: take }, ic("depot", 20), r.played.length ? "Take it home now" : "Let it go")))); return true;
+    const on = () => { if (!run) return; app.resume = null; if (r.stops === 1) void zone(0, practice); else route(practice); }, off = () => { app.resume = null; take(); }, where = `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}, ` : ""}${n(runScore(r))} points so far`;
+    // a ranked stop can only be started twice, so that run ends here. Any other waits behind the big button at home
+    if (spent) show(() => sheetScreen(ui, app, { title: "This run ends here", sub: where }, h("div.panel", null, h("p", null, "This ranked stop was already started twice. What the run earned is yours.")), h("button.main", { onclick: take }, ic("depot", 20), r.played.length ? "Take it home" : "Back to the depot")));
+    else { app.resume = { title: `Carry on with ${name}`, sub: stale ? "That board has closed, but the gear still counts" : where, go: on, drop: off, dropText: r.played.length ? "Take it home now" : "Let it go" }; app.go("home"); }
+    return true;
   }
   app.applySettings!(); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
   if (!kv.ok) app.toast("Storage is off, so progress won't be kept");

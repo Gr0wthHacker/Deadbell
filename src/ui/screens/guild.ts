@@ -10,7 +10,7 @@ import type { App } from "./app";
 import { bar, h, ic, n, screen, still, sure, ticks, trouble, until } from "./dom";
 
 const ROOM_ICON: Record<RoomId, string> = { armory: "armory", infirmary: "infirmary", belltower: "belltower", foundry: "hallfoundry", library: "library", kitchen: "kitchen", maproom: "maproom", trophies: "trophies" };
-const COLORS = ["#d99a4e", "#4fa394", "#e0573f", "#cfd8dc", "#7f93a8", "#a8c94a"], COLOR_NAMES = ["Bronze", "Green", "Red", "Silver", "Slate", "Lime"];
+const COLORS = ["#d99a4e", "#4fa394", "#e0573f", "#cfd8dc", "#7f93a8", "#23384f"], COLOR_NAMES = ["Bronze", "Green", "Red", "Silver", "Slate", "Navy"];
 const SHAPES = ["Point", "Swallowtail", "Square", "Shield", "Notched", "Pennant"], MARKS = ["Bell", "Star", "Rails", "Diamond", "Lantern", "Cross", "Tent", "Windows"];
 const ROLE: Record<Role, string> = { keeper: "Keeper", warden: "Warden", ringer: "Ringer" };
 const TRIM = ["#f0c24b", "#e3eaec", "#c9764a"];

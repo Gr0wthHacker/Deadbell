@@ -215,7 +215,7 @@ async function board(c: Ctx, p: Player, id: BoardId, now: number, back: 0 | 1 = 
     const br = m.g ? guildBracket(m.g) : bracketOf(power(p.save, m.hall));
     const val = (g: Guild) => (id === "ladder" ? g.rating : id === "raid" ? (g.raid?.tier ?? 1) * 1e9 + ((g.raid?.pool ?? 0) - (g.raid?.left ?? 0)) : g.seasonPoints);
     const all = (await c.store.guilds()).filter((g) => guildBracket(g) === br).sort((x, y) => val(y) - val(x));
-    const rows: Row[] = all.map((g, i) => ({ rank: i + 1, id: g.id, name: g.name, value: val(g), show: showValue(id, val(g)), you: g.id === m.g?.id, par: false, bot: g.practice, replay: false }));
+    const rows: Row[] = all.map((g, i) => ({ rank: i + 1, id: g.id, name: g.name, value: val(g), show: showValue(id, val(g)), you: g.id === m.g?.id, par: false, bot: g.practice, replay: false, banner: g.banner }));
     return { board: id, key: br, bracket: br, rows: rows.slice(0, 100), you: rows.find((r) => r.you) ?? null, total: rows.length, left: null, note: "" };
   }
   const low = !!LOWER_WINS[id], br = def.kind === "equal" ? "all" : bracketOf(power(p.save, m.hall));

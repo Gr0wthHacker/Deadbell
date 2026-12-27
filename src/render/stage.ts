@@ -21,7 +21,7 @@ interface Pose { pos: THREE.Vector3; q: THREE.Quaternion; fov: number; ox: numbe
 interface Light { p: V3; c: number; i: number; d: number; flick?: boolean }
 interface Mood { sky: [number, number, number]; hemi: [number, number, number]; key: [number, number, number, number, number]; fog: [number, number, number]; exp: number; stars: number; sun: number; lights: Light[] }
 
-const HERO_AZ = 0.46, GUILD_COLORS = [0xd99a4e, 0x4fa394, 0xe0573f, 0xcfd8dc, 0x7f93a8, 0xa8c94a];
+const HERO_AZ = 0.46, GUILD_COLORS = [0xd99a4e, 0x4fa394, 0xe0573f, 0xcfd8dc, 0x7f93a8, 0x23384f];
 const FIRE_L: Light = { p: [FIRE.x + 0.35, PY + 1.15, FIRE.z + 0.7], c: 0xff8c3c, i: 11, d: 11, flick: true };
 /** sky: top, middle, horizon. key: color, strength and direction of the moon or sun. fog: color, then where it starts and ends, in meters past what the camera looks at. Lights are listed by importance: slow phones keep the first three */
 const NIGHT = { sky: [0x0b1a2c, 0x1d3b50, 0x47707a] as [number, number, number], hemi: [0x86aece, 0x4c4238, 1.0] as [number, number, number], key: [0xaccbf0, 1.9, -9, 13, 9] as [number, number, number, number, number], exp: 1.15, stars: 1, sun: 0 };

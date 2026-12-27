@@ -64,3 +64,10 @@
 @keyframes in { from { opacity: 0; transform: translateY(14px); } } @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } } @keyframes glow { 50% { filter: brightness(1.18); } }
 .scr:not(.home) > *:not(.nav) { animation: in .22s both cubic-bezier(.2, .9, .3, 1); } .scr:not(.home) > :nth-child(3) { animation-delay: .03s; } .scr:not(.home) > :nth-child(4) { animation-delay: .06s; } .scr:not(.home) > :nth-child(n+5) { animation-delay: .09s; }
 .still .scr * { animation: none !important; } @media (prefers-reduced-motion: reduce) { .scr * { animation: none !important; } }
+/* wide windows: a screen over the 3D set keeps to the left, and the set has the rest */
+@media (min-aspect-ratio: 1/1) and (min-width: 860px) {
+  .scr.see:not(.home) { margin: 0 0 0 4vw; max-width: 480px; }
+  .scr:not(.see):not(.home) { max-width: 680px; }
+  .home { margin-left: 4vw; max-width: 460px; }
+  .scr.see > .nav { justify-content: flex-start; padding-left: 4vw; }
+}
