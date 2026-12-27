@@ -4,6 +4,8 @@ import type { ZoneResult } from "./contract";
 import { BELL_IDS, BIOMES, FOE_IDS, FOE_LINE, GADGET_IDS, MIXES, ROUTE_JOBS, WEAPON_IDS, type BellId, type BiomeId, type FoeId, type GadgetId, type JobId, type WeaponId } from "./data";
 import { FAMILIES, familyCount, FIND_BY_ID, FINDS, type Family } from "./finds";
 import type { ZoneSpec } from "./gen/zone";
+import { HYBRIDS, RECIPES } from "./parts";
+import { TRICK_IDS, type TrickId } from "./tricks";
 import type { Save } from "./meta";
 import type { StreetId } from "./street";
 
@@ -16,21 +18,23 @@ export interface Book {
   foe: Partial<Record<FoeId, number>>; place: Partial<Record<BiomeId, PlaceNote>>;
   find: Record<string, number>; chime: Partial<Record<Family, number>>; street: Partial<Record<StreetId, number>>;
   bell: Partial<Record<BellId, number>>; gadget: Partial<Record<GadgetId, number>>;
+  /** guns joined and junk recipes found on the bench, by id */ weld: Record<string, number>; trick: Partial<Record<TrickId, number>>;
   /** stamps collected so far, by entry, such as "foe:slab": 2 */ paid: Record<string, number>;
 }
-export const newBook = (): Book => ({ foe: {}, place: {}, find: {}, chime: {}, street: {}, bell: {}, gadget: {}, paid: {} });
+export const newBook = (): Book => ({ foe: {}, place: {}, find: {}, chime: {}, street: {}, bell: {}, gadget: {}, weld: {}, trick: {}, paid: {} });
 
 // ------------------------------------------------------------------ pages and entries
-export type PageId = "foes" | "places" | "finds" | "street" | "tools";
+export type PageId = "foes" | "places" | "finds" | "street" | "tools" | "bench";
 export const PAGES: { id: PageId; name: string; title: string; titleName: string }[] = [
   { id: "foes", name: "Hushed", title: "book_foes", titleName: "Hush Warden" },
   { id: "places", name: "Places", title: "book_places", titleName: "Street Reader" },
   { id: "finds", name: "Finds", title: "book_finds", titleName: "Magpie" },
   { id: "street", name: "Street", title: "book_street", titleName: "Eyewitness" },
   { id: "tools", name: "Kit", title: "book_tools", titleName: "Quartermaster" },
+  { id: "bench", name: "Bench", title: "book_bench", titleName: "Mad Welder" },
 ];
 /** Which kind of thing an entry is: decides where its number comes from and what a stamp pays. */
-export type Kind = "foe" | "boss" | "place" | "jobs" | "find" | "chime" | "street" | "bell" | "gadget" | "tool";
+export type Kind = "foe" | "boss" | "place" | "jobs" | "find" | "chime" | "street" | "bell" | "gadget" | "tool" | "pair" | "recipe" | "trick";
 export interface Entry { key: string; page: PageId; kind: Kind; id: string; steps: readonly number[] }
 /** Set from what bots bring down in a zone (280 Drifters, 50 Skitters, 10 Blisters, 1 Slab), so that the third step takes a daily player some months. */
 const STEPS: Record<FoeId, readonly number[]> = {
@@ -45,6 +49,7 @@ export const ENTRIES: Entry[] = [
   ...FINDS.map((f) => E("finds", "find", f.id, [1, 40])), ...CHIMES.map((f) => E("finds", "chime", f, [1, 40])),
   ...EVENT_IDS.map((id) => E("street", "street", id, [1, 10, 60])),
   ...WEAPON_IDS.map((id) => E("tools", "tool", id, [3, 10, 20])), ...BELL_IDS.map((id) => E("tools", "bell", id, [3, 60, 400])), ...GADGET_IDS.map((id) => E("tools", "gadget", id, [3, 60, 400])),
+  ...HYBRIDS.map((q) => E("bench", "pair", q.id, [1])), ...RECIPES.map((q) => E("bench", "recipe", q.id, [1])), ...TRICK_IDS.map((id) => E("bench", "trick", id, [1, 25])),
 ];
 export const ENTRY: Record<string, Entry> = Object.fromEntries(ENTRIES.map((e) => [e.key, e]));
 export const STAMPS = ENTRIES.reduce((n, e) => n + e.steps.length, 0);
@@ -101,6 +106,8 @@ export function countOf(s: Save, e: Entry): number {
     case "chime": return b.chime[e.id as Family] ?? 0;
     case "street": return b.street[e.id as StreetId] ?? 0;
     case "bell": return b.bell[e.id as BellId] ?? 0;
+    case "pair": case "recipe": return b.weld[e.id] ?? 0;
+    case "trick": return b.trick[e.id as TrickId] ?? 0;
     default: return b.gadget[e.id as GadgetId] ?? 0;
   }
 }
@@ -128,6 +135,7 @@ export function takeStamps(s: Save, only = ""): (StampPay & { stamps: number; ti
 }
 
 // ------------------------------------------------------------------ writing it down
+const WELDS = new Set([...HYBRIDS, ...RECIPES].map((q) => q.id));
 const add = <K extends string>(o: Partial<Record<K, number>>, k: K, n = 1) => { if (n > 0) o[k] = (o[k] ?? 0) + n; };
 /** One finished zone. had: the finds carried in, so a find counts once a run. */
 export function noteZone(s: Save, r: ZoneResult, spec: ZoneSpec, had: readonly string[]): void {
@@ -136,6 +144,8 @@ export function noteZone(s: Save, r: ZoneResult, spec: ZoneSpec, had: readonly s
   for (const id of new Set(r.finds)) if (!had.includes(id) && FIND_BY_ID[id]) add(b.find, id);
   for (const f of CHIMES) if (familyCount(r.finds, f) >= 3 && familyCount(had, f) < 3) add(b.chime, f);
   for (const k of r.street ?? []) add(b.street, k);
+  for (const k of new Set(r.welds ?? [])) if (WELDS.has(k)) add(b.weld, k);
+  for (const k of TRICK_IDS) add(b.trick, k, r.tricks?.[k] ?? 0);
   const p = (b.place[spec.biome] ??= { n: 0, best: 0, jobs: [] }); p.best = Math.max(p.best, r.score);
   if (!r.cleared) return;
   p.n++; if (ROUTE_JOBS.includes(spec.job) && !p.jobs.includes(spec.job)) p.jobs.push(spec.job);
@@ -157,7 +167,7 @@ export function bookFrom(s: Pick<Save, "stats" | "director" | "lineOpen">): Book
 export function readBook(v: unknown): Book {
   const b = newBook(), o = (v && typeof v === "object" ? v : {}) as Record<string, any>, num = (x: unknown) => (typeof x === "number" && isFinite(x) && x > 0 ? Math.floor(x) : 0);
   const take = (to: Record<string, number>, from: unknown, ids: readonly string[]) => { if (from && typeof from === "object") for (const k of ids) { const n = num((from as Record<string, unknown>)[k]); if (n) to[k] = n; } };
-  take(b.foe, o.foe, FOE_IDS); take(b.find, o.find, FINDS.map((f) => f.id)); take(b.chime, o.chime, CHIMES); take(b.street, o.street, EVENT_IDS); take(b.bell, o.bell, BELL_IDS); take(b.gadget, o.gadget, GADGET_IDS);
+  take(b.foe, o.foe, FOE_IDS); take(b.find, o.find, FINDS.map((f) => f.id)); take(b.chime, o.chime, CHIMES); take(b.street, o.street, EVENT_IDS); take(b.bell, o.bell, BELL_IDS); take(b.gadget, o.gadget, GADGET_IDS); take(b.weld, o.weld, [...WELDS]); take(b.trick, o.trick, TRICK_IDS);
   for (const p of BIOMES) { const q = o.place?.[p.id]; if (q && typeof q === "object") b.place[p.id] = { n: num(q.n), best: num(q.best), jobs: Array.isArray(q.jobs) ? ROUTE_JOBS.filter((j) => q.jobs.includes(j)) : [] }; }
   if (o.paid && typeof o.paid === "object") for (const e of ENTRIES) { const n = Math.min(e.steps.length, num(o.paid[e.key])); if (n) b.paid[e.key] = n; }
   return b;
@@ -167,7 +177,7 @@ export function holdBook(book: unknown, s: Save): { cut: boolean; pay: StampPay 
   const b = readBook(book), z = s.stats.zones; let cut = false, left = Math.ceil(s.stats.kills * 1.05) + z; /* a book made from an old save shares its kills out by estimate */
   const cap = (o: Partial<Record<string, number>>, max: number) => { for (const k in o) if (o[k]! > max) { cut = true; if (max > 0) o[k] = max; else delete o[k]; } };
   for (const k of FOE_IDS) { const n = b.foe[k] ?? 0, m = Math.min(left, isBoss(k) || k === "marked" ? 2 * z : k === "nest" ? 6 * z : left); if (n > m) { cut = true; if (m > 0) b.foe[k] = m; else delete b.foe[k]; } left -= Math.min(n, m); }
-  cap(b.find, z); cap(b.chime, z); cap(b.street, 2 * z); cap(b.bell, z); cap(b.gadget, z);
+  cap(b.find, z); cap(b.chime, z); cap(b.street, 2 * z); cap(b.bell, z); cap(b.gadget, z); cap(b.weld, z); cap(b.trick, 12 * z);
   let zones = z; for (const p of BIOMES) { const q = b.place[p.id]; if (!q) continue; if (q.n > zones) { cut = true; q.n = zones; } zones -= q.n; q.best = Math.min(q.best, 2e6); if (q.jobs.length > q.n) { if (q.n < q.jobs.length && q.n === 0) cut = true; q.jobs = q.jobs.slice(0, q.n); } }
   s.book = b; const pay: StampPay = { scrap: 0, bronze: 0, marks: 0, cores: 0 };
   for (const e of ENTRIES) { const n = b.paid[e.key] ?? 0, r = standing(s, e).reached; if (n > r) { cut = true; if (r) b.paid[e.key] = r; else delete b.paid[e.key]; } for (let i = 0; i < Math.min(n, r); i++) { const p = stampPay(e, i); pay.scrap += p.scrap; pay.bronze += p.bronze; pay.marks += p.marks; pay.cores += p.cores; } }

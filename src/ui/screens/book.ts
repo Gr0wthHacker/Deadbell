@@ -4,7 +4,11 @@ import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PAGES, stampPay, stampsDue
 import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
 import { power } from "../../core/meta";
+import { HYBRID, PARTS, plain, RECIPE } from "../../core/parts";
 import { STREET, type StreetId } from "../../core/street";
+import { TRICKS, type TrickId } from "../../core/tricks";
+import { part } from "../../play/art";
+import { gunArt } from "../../play/bench";
 import { chimePic, explain, PLACE_LINE, streetPic, sum } from "../explain";
 import { mark } from "../tips";
 import type { App } from "./app";
@@ -17,6 +21,13 @@ function picOf(e: Entry): string {
   if (e.kind === "foe" || e.kind === "boss") return `foe_${e.id}`; if (e.kind === "place" || e.kind === "jobs") return `place_${e.id}`; if (e.kind === "find") return `find_${e.id}`;
   return e.kind === "chime" ? chimePic(e.id as Family) : e.kind === "street" ? streetPic(e.id as StreetId) : e.id;
 }
+/** its picture: a made gun shows both guns, a recipe both pieces of junk */
+function look(e: Entry, size: number): HTMLElement {
+  if (e.kind === "pair") { const q = HYBRID[e.id]; return gunArt({ ...plain(q.body), b: q.with }, size); }
+  if (e.kind === "recipe") { const q = RECIPE[e.id], k = Math.round(size * 0.62); return h("span.duo", { style: `width:${size}px;height:${size}px` }, part(q.a, k), part(q.b, k)); }
+  return e.kind === "trick" ? h("span.trk", { style: `width:${size}px;height:${size}px` }, art(TRICK_PIC[e.id as TrickId], size)) : art(picOf(e), size);
+}
+const TRICK_PIC: Record<TrickId, string> = { house: "firebomb", chain: "job_gauntlet", dinner: "hand", alarm: "siren", strike: "job_boss", timber: "place_pinewood", crane: "place_port", doors: "mode_line", bath: "arcrod", knock: "chest", goal: "foe_haulback", fry: "burner", ghost: "find_keenedge", weld: "scrap" };
 /** name, one line about it, one line of use, how to meet it, and what its number counts */
 interface Words { name: string; line: string; use: string; hint: string; unit: string }
 function wordsOf(e: Entry): Words {
@@ -26,6 +37,9 @@ function wordsOf(e: Entry): Words {
     case "find": { const f = FIND_BY_ID[e.id]; return { name: f.name, line: f.line, use: "", hint: `A ${FAMILIES[f.fam].name} find. Level up in a zone and pick it`, unit: "times picked" }; }
     case "chime": { const f = FAMILIES[e.id as Family]; return { name: f.chime, line: f.chimeLine, use: "", hint: `Carry three ${f.name} finds at once`, unit: "times rung" }; }
     case "street": { const d = STREET[e.id as StreetId]; return { name: d.name, line: d.line, use: "", hint: STREET_HINT[e.id as StreetId], unit: "times won" }; }
+    case "pair": { const q = HYBRID[e.id], a = WEAPONS[q.body].name, b = WEAPONS[q.with].name; return { name: q.name, line: q.line, use: q.body === q.with ? `Two ${a}s` : `${a} and ${b}`, hint: q.body === q.with ? "Find the same weapon twice, then join them" : `Take a ${b} to the bench and try it on something`, unit: "stops made in" }; }
+    case "recipe": { const q = RECIPE[e.id], late = PARTS[q.a].at >= PARTS[q.b].at ? q.a : q.b, soon = late === q.a ? q.b : q.a; return { name: q.name, line: q.line, use: `${PARTS[q.a].name} and ${PARTS[q.b].name.toLowerCase()} on one gun`, hint: `One half is a ${PARTS[soon].name.toLowerCase()}. The other turns up from line ${PARTS[late].at}`, unit: "stops made in" }; }
+    case "trick": { const q = TRICKS[e.id as TrickId]; return { name: q.name, line: q.line, use: `Pays ${q.score} points, less each time in the same zone`, hint: q.line, unit: "times done" }; }
     case "bell": { const b = BELLS[e.id as BellId]; return { name: b.name, line: b.line, use: tip(`bell:${e.id}`), hint: "Improve the Bell Foundry, then ride with it", unit: "stops cleared with it" }; }
     case "gadget": { const g = GADGETS[e.id as GadgetId]; return { name: g.name, line: g.line, use: tip(`gadget:${e.id}`), hint: "New gadgets come with new lines", unit: "stops cleared with it" }; }
     default: { const w = WEAPONS[e.id as WeaponId]; return { name: w.name, line: w.line, use: tip(`tool:${e.id}`), hint: "Improve the Workshop, then ride with it", unit: "mastery rank" }; }
@@ -52,7 +66,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
   const cell = (e: Entry) => {
     const t = standing(s, e), w = wordsOf(e), on = sel.key === e.key, wait = t.reached > t.paid || (e.kind === "place" && (() => { const j = standing(s, ENTRY[`jobs:${e.id}`]); return j.reached > j.paid; })());
     return h("button.bcell", { class: `${on ? "on" : ""}${t.known ? "" : " unmet"}${news.has(e.key) ? " fresh" : ""}`, "aria-pressed": on, "aria-label": t.known ? `${w.name}, ${n(t.have)} ${w.unit}, ${t.paid} of ${e.steps.length} stamps${wait ? ", a new one is ready" : ""}` : `Not met yet. ${w.hint}`, onclick: () => { chosen.set(open, e.key); redo(); } },
-      h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, art(picOf(e), 62)), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
+      h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, look(e, 62)), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
   };
   const group = (kinds: Entry["kind"][], cls = "") => h("div.bgrid", { class: cls }, ENTRIES.filter((e) => e.page === open && kinds.includes(e.kind)).map(cell));
   const pageBody = () => {
@@ -60,6 +74,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
     if (open === "places") return group(["place"], "wide");
     if (open === "street") return group(["street"]);
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
+    if (open === "bench") return [h("h2.withq", null, "Two guns in one", mark("word:bench")), group(["pair"]), h("h2.withq", null, "Junk recipes", mark("word:junk")), group(["recipe"]), h("h2.withq", null, "Tricks", mark("word:tricks")), group(["trick"])];
     return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2.withq", null, FAMILIES[f].name, mark(`chime:${f}`)), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
   };
   const held = stampsHeld(s, open);
@@ -78,10 +93,10 @@ function steps(app: App, e: Entry, news: Set<string>): HTMLElement {
 }
 function detail(app: App, e: Entry, news: Set<string>): HTMLElement {
   const s = app.save, t = standing(s, e), w = wordsOf(e), boss = e.kind === "boss";
-  if (!t.known) return h("div.panel.fr-dark.detail.unmet", null, h("div.r", null, h("span.plate.t0", null, h("span.shape", null, art(picOf(e), 108)), h("b.q", { "aria-hidden": "true" }, "?")), h("div.grow", null, h("h2", null, "Not met yet"), h("p", null, w.hint), h("p.small.muted", null, `First stamp at ${n(e.steps[0])} ${w.unit}`))));
+  if (!t.known) return h("div.panel.fr-dark.detail.unmet", null, h("div.r", null, h("span.plate.t0", null, h("span.shape", null, look(e, 108)), h("b.q", { "aria-hidden": "true" }, "?")), h("div.grow", null, h("h2", null, "Not met yet"), h("p", null, w.hint), h("p.small.muted", null, `First stamp at ${n(e.steps[0])} ${w.unit}`))));
   const place = e.kind === "place" ? s.book.place[e.id as BiomeId] : undefined;
   return h("div.panel.detail", { class: boss ? "fr-red" : "" },
-    h("div.r", null, h("span.plate", { class: `t${Math.min(5, t.paid * 2 - (t.paid ? 1 : 0))}` }, art(picOf(e), 108)), h("div.grow", null, h("h2", null, w.name), h("p.small.lore", null, w.line), h("p.num1", null, h("b", null, n(t.have)), ` ${w.unit}`))),
+    h("div.r", null, h("span.plate", { class: `t${Math.min(5, t.paid * 2 - (t.paid ? 1 : 0))}` }, look(e, 108)), h("div.grow", null, h("h2", null, w.name), h("p.small.lore", null, w.line), h("p.num1", null, h("b", null, n(t.have)), ` ${w.unit}`))),
     w.use && h("p.weak", null, ic("star", 20), h("span", null, w.use)),
     place && place.best > 0 && h("p.weak", null, ic("trophy", 20), h("span", null, `Best stop here: ${n(place.best)}`)),
     steps(app, e, news),

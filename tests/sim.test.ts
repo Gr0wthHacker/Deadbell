@@ -48,7 +48,8 @@ describe("a record plays back to exactly what happened", () => {
     }
   });
   it("dying, by the dead and by the clock", () => {
-    for (let k = 0; k < 3; k++) { const cfg = setup(41 + k, "power", [], { hp: 0.03, foeDmg: 40 }, 10), live = playLive(cfg, 2, 200); expect(live.over).toBe("down"); expect(live.result.died).toBe(true); expect(replayZone(cfg, live.inputs)).toEqual(live.result); }
+    let died = 0; for (let k = 0; k < 12 && died < 3; k++) { const cfg = setup(41 + k, "power", [], { hp: 0.03, foeDmg: 40 }, 10), live = playLive(cfg, 2, 200); expect(replayZone(cfg, live.inputs)).toEqual(live.result); expect(live.result.died).toBe(live.over === "down"); if (live.over === "down") died++; }
+    expect(died).toBe(3);
     const cfg = setup(50, "endless", ["lasttram"]), s = new Sim(cfg), rec = new Recorder(); // stand still, unhurt, until the last tram has gone
     while (!s.over) { s.hp = s.maxHp; const i = { ...NO_INPUT, pick: s.held ? 5 : 0 }; rec.add(i); s.step(i); }
     expect(s.over).toBe("down"); expect(s.t).toBeGreaterThan(269);

@@ -1,8 +1,8 @@
 /** How it works: every explanation in the game, by group, with a search. The words come from explain.ts. */
 import { explain, GROUPS, WHY_KEYS, type GroupId, type Why } from "../explain";
-import { whyRows } from "../tips";
+import { whyPic, whyRows } from "../tips";
 import type { App } from "./app";
-import { art, h, ic, screen } from "./dom";
+import { h, ic, screen } from "./dom";
 
 let group: GroupId | "" = "start", chosen = "";
 const word = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9 ]/g, "");
@@ -15,7 +15,7 @@ export function search(all: Why[], text: string): Why[] {
 /** key opens the page at that explanation. */
 export function mountGuide(root: HTMLElement, app: App, key?: string): void {
   const all = WHY_KEYS.map((k) => explain(k, app)).filter((w): w is Why => !!w), at = key ? all.find((w) => w.key === key) : undefined; if (at) { group = at.group; chosen = at.key; }
-  const list = h("div", { "aria-live": "polite" }), pic = (w: Why, size: number) => (w.pic ? art(w.pic, size, w.glyph) : h("span.gic", null, ic(w.glyph, 28)));
+  const list = h("div", { "aria-live": "polite" }), pic = (w: Why, size: number) => whyPic(w, size) ?? h("span.gic", null, ic(w.glyph, 28));
   const line = (w: Why): HTMLElement => { const on = chosen === w.key, el = h("div.gline", { class: on ? "on" : "", "data-key": w.key }, h("button.gname1", { "aria-expanded": String(on), onclick: () => { chosen = on ? "" : w.key; el.replaceWith(line(w)); } }, pic(w, 46), h("div.grow", null, h("h3", null, w.name), h("p", null, w.text)), ic(on ? "up" : "next", 18)), on && whyRows(w.rows)); return el; };
   const box = h("input.field", { id: "guidefind", type: "search", placeholder: "Search, for example bell or bronze", "aria-label": "Search the guide", autocomplete: "off", oninput: () => draw() }) as HTMLInputElement;
   const draw = () => {

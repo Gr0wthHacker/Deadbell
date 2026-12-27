@@ -39,3 +39,4 @@
 .profscr .booktile { display: flex; align-items: center; gap: 12px; width: calc(100% - 24px); margin: 10px 12px 0; text-align: left; } .profscr .booktile img { width: 58px; height: 58px; object-fit: contain; } .profscr .booktile { position: relative; } .profscr .booktile .dot { position: absolute; right: -6px; top: -8px; }
 /* ways in from the depot and from home */
 .scr .tolands, .scr .tobook { position: relative; } .scr .tolands .dot, .scr .tobook .dot { position: absolute; right: -7px; top: -8px; }
+.scr.book .duo { position: relative; display: block; } .scr.book .duo > * { position: absolute; left: 0; top: 0; } .scr.book .duo > :last-child { left: auto; top: auto; right: 0; bottom: 0; } .scr.book .unmet .gunart, .scr.book .unmet .duo { filter: brightness(0); opacity: 0.55; } .scr.book .trk { display: grid; place-items: center; }

@@ -2,7 +2,8 @@
  *  does something: a mouse over it, keyboard focus or a long press then explains it, and a press still does what it did. The words are in explain.ts. */
 import "./look-guide.css";
 import type { HallBonus, Save } from "../core/meta";
-import { explain, nameOf, type Who } from "./explain";
+import { part } from "../play/art";
+import { explain, nameOf, type Who, type Why } from "./explain";
 import { art, h, ic } from "./screens/dom";
 
 export interface TipOwner { save: Save; hall: HallBonus; go?(id: "guide", arg?: unknown): void }
@@ -21,13 +22,15 @@ export function closeTip(back = false): void {
   if (back && c.from.isConnected) { quiet = true; c.from.focus?.({ preventScroll: true }); quiet = false; }
 }
 /** What stands inside an explanation, for the guide page and for the plate. */
+/** What it looks like: junk is drawn, the rest are pictures. Null when it has only a line icon. */
+export const whyPic = (w: Why, size: number): HTMLElement | null => (w.key.startsWith("junk:") ? part(w.key.slice(5), size) : w.pic ? art(w.pic, size, w.glyph) : null);
 export function whyRows(rows: [string, string][]): HTMLElement { return h("dl.whyrows", null, rows.map(([k, v]) => h("div", null, h("dt", null, k), h("dd", null, v)))); }
 /** Shows the explanation for key beside anchor. who gives the player's numbers; menus already know them. Returns false when there is no such explanation. */
 export function openTip(anchor: HTMLElement, key: string, o: { who?: Who; held?: boolean; keyboard?: boolean } = {}): boolean {
   const w = explain(key, o.who ?? owner); if (!w) return false; closeTip();
   const root = anchor.closest<HTMLElement>(".scr") ?? document.body, held = o.held ?? true, guide = !!owner?.go && root !== document.body && !root.classList.contains("guidescr");
   const x = h("button.tipx", { "aria-label": "Close", onclick: () => closeTip(true) }, ic("close", 20));
-  const el = h("div.tip", { role: held ? "dialog" : "tooltip", "aria-label": w.name, "data-tip": key }, h("div.tiphead", null, w.pic ? art(w.pic, 52, w.glyph) : h("span.tipic", null, ic(w.glyph, 30)), h("h3", null, w.name), x), h("p", null, w.text), whyRows(w.rows),
+  const el = h("div.tip", { role: held ? "dialog" : "tooltip", "aria-label": w.name, "data-tip": key }, h("div.tiphead", null, whyPic(w, 52) ?? h("span.tipic", null, ic(w.glyph, 30)), h("h3", null, w.name), x), h("p", null, w.text), whyRows(w.rows),
     guide && h("button.tipmore", { onclick: () => { const go = owner!; closeTip(); go.go!("guide", key); } }, "More in the guide", ic("next", 18)));
   root.append(el); cur = { el, from: anchor, held }; anchor.setAttribute("aria-expanded", "true"); fit(); if (o.keyboard) x.focus?.({ preventScroll: true }); return true;
 }
