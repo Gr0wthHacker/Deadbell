@@ -56,3 +56,20 @@ export const MOODS: Record<MoodId, Mood> = {
   pipes: M("pipes", "Gas leak", "Pipes hiss at every turn", 8),
 };
 export const MOOD_IDS = Object.keys(MOODS) as MoodId[];
+
+/** What makes a street play its own way, on top of its shape. Two easy streets have none. */
+export type TwistId = "full" | "open" | "ends" | "echo" | "rich" | "den";
+export const TWISTS: Record<TwistId, { name: string; line: string }> = {
+  full: { name: "Full house", line: "Far more of them asleep. Few come from outside" },
+  open: { name: "Nowhere to hide", line: "Few asleep. Hordes come sooner and bigger" },
+  ends: { name: "Both ends", line: "Hordes come from two sides at once" },
+  echo: { name: "It echoes", line: "Every sound carries further, bells most of all" },
+  rich: { name: "Untouched", line: "Twice the finds, and more of them guarding it" },
+  den: { name: "A pack lives here", line: "Leaders walk the street, each with a gun to drop" },
+};
+const TWIST: Record<string, TwistId> = {
+  school: "full", cathedral: "full", hotel: "full", cinema: "full", museum: "full", crescent: "open", towers: "open", stacks: "open", clearings: "open", fairground: "open",
+  canal: "ends", ramparts: "ends", ferry: "ends", sheds: "ends", viaduct: "ends", station: "echo", roundhouse: "echo", drydock: "echo", quarry: "echo",
+  market: "rich", fishmarket: "rich", tankfarm: "rich", atrium: "rich", allotments: "den", yard: "den", sawmill: "den", lake: "den", garage: "den",
+};
+export const twistOf = (layout: string | undefined): TwistId | null => (layout && TWIST[layout]) || null;
