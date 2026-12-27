@@ -1,0 +1,30 @@
+import type { App, ScreenId } from "./app";
+import { mountDepot, mountGear, mountItem, mountRingers } from "./depot";
+import { mountBoards, mountFindGuild, mountGuild, mountMembers, mountRaid, mountWar } from "./guild";
+import { mountContracts, mountHome, mountLines, mountPower } from "./play";
+import { mountProfile, mountSettings, mountStore } from "./you";
+
+export { mountHaul, mountRoute } from "./play";
+export type { App, ScreenId } from "./app";
+/** Draws a screen into root. Everything on it is replaced. */
+export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: unknown): void {
+  switch (id) {
+    case "home": return mountHome(root, app);
+    case "lines": return mountLines(root, app);
+    case "gear": return mountGear(root, app);
+    case "item": return mountItem(root, app, arg as number);
+    case "depot": return mountDepot(root, app);
+    case "ringers": return mountRingers(root, app);
+    case "power": return mountPower(root, app);
+    case "guild": return mountGuild(root, app);
+    case "findguild": return void mountFindGuild(root, app);
+    case "members": return mountMembers(root, app);
+    case "war": return mountWar(root, app, arg as number | undefined);
+    case "raid": return mountRaid(root, app);
+    case "boards": return void mountBoards(root, app, arg as any);
+    case "contracts": return mountContracts(root, app);
+    case "store": return mountStore(root, app);
+    case "settings": return mountSettings(root, app);
+    case "profile": return mountProfile(root, app);
+  }
+}

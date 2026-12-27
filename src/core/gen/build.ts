@@ -1,0 +1,249 @@
+/** Turns a ZoneSpec into a finished, checked zone. Same spec, same zone, on every device. */
+import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
+import { Rng } from "../rng";
+import { galleria, oldtown, pinewood, port, rows, switchyard } from "./places";
+import { Draft, LOW, OPEN, S, WALL, type Site, type Zone, type ZoneSpec } from "./zone";
+
+const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
+const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
+
+/** Walking distance from one cell to every other, in tenths of a meter. 65535 = can't get there. */
+export function walk(solid: Uint8Array, w: number, h: number, sx: number, sy: number, out: Uint16Array = new Uint16Array(w * h), skip?: Uint8Array): Uint16Array {
+  out.fill(65535);
+  const s = sy * w + sx;
+  if (solid[s]) return out;
+  // two-cost ring buffer (10 straight, 14 diagonal)
+  const B = 15, q: number[][] = Array.from({ length: B }, () => []);
+  out[s] = 0; q[0].push(s);
+  let left = 1, c = 0;
+  while (left > 0) {
+    const b = q[c % B];
+    for (let k = 0; k < b.length; k++) {
+      const i = b[k]; left--;
+      if (out[i] !== c) continue;
+      const x = i % w, y = (i - x) / w;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oy) continue;
+        const xx = x + ox, yy = y + oy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx;
+        if (solid[j] || (skip && skip[j])) continue;
+        if (ox && oy && (solid[y * w + xx] || solid[yy * w + x])) continue; // no cutting corners
+        const v = c + (ox && oy ? 14 : 10);
+        if (v < out[j] && v < 65000) { out[j] = v; q[v % B].push(j); left++; }
+      }
+    }
+    b.length = 0;
+    c++;
+    if (c > 64000) break;
+  }
+  return out;
+}
+/** How much open floor surrounds each cell, up to 6. */
+export function clearance(solid: Uint8Array, w: number, h: number): Uint8Array {
+  const c = new Uint8Array(w * h).fill(9);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (solid[i]) c[i] = 0; else if (!x || !y || x === w - 1 || y === h - 1) c[i] = 1; else c[i] = Math.min(c[i], c[i - 1] + 1, c[i - w] + 1, c[i - w - 1] + 1, c[i - w + 1] + 1); }
+  for (let y = h - 2; y >= 0; y--) for (let x = w - 2; x > 0; x--) { const i = y * w + x; if (!solid[i]) c[i] = Math.min(c[i], c[i + 1] + 1, c[i + w] + 1, c[i + w - 1] + 1, c[i + w + 1] + 1); }
+  return c;
+}
+
+export interface Report { ok: boolean; why: string; openShare: number; walkLen: number; narrow: boolean; deadEnds: number; nearHazards: number }
+
+export function buildZone(spec: ZoneSpec): Zone {
+  let last: Zone | null = null;
+  for (let t = 0; t < 12; t++) {
+    const { zone, rep } = attempt(spec, t);
+    last = zone;
+    if (rep.ok) return zone;
+  }
+  return last!;
+}
+
+export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } {
+  const g = new Rng((spec.seed + Math.imul(t, 0x9e3779b1)) | 0, spec.biome);
+  const long = spec.job === "endless" ? 4 : 0;
+  const size = spec.size ?? g.int(64, 76) + long + Math.min(8, Math.floor(spec.line / 4) * 2);
+  const w = size + g.int(-4, 6), h = size + g.int(-6, 4);
+  const d = new Draft(w, h, g, GROUND[spec.biome]);
+  GEN[spec.biome](d);
+  const n = w * h;
+  const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
+
+  // keep only the biggest connected floor; seal the rest
+  const comp = new Int32Array(n).fill(-1);
+  let best = -1, bestN = 0, cid = 0;
+  const st: number[] = [];
+  for (let i = 0; i < n; i++) if (!d.solid[i] && comp[i] < 0) {
+    let c = 0; st.push(i); comp[i] = cid;
+    while (st.length) { const j = st.pop()!; c++; const x = j % w; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < n && !d.solid[k] && comp[k] < 0) { comp[k] = cid; st.push(k); } }
+    if (c > bestN) { bestN = c; best = cid; } cid++;
+  }
+  const inMain = (x: number, y: number) => d.inb(x, y) && comp[d.i(x, y)] === best;
+  if (bestN < n * 0.3) return bad("too little floor");
+  const clr = clearance(d.solid, w, h);
+
+  // start and tram stop on open ground, far apart
+  const outdoor = (x: number, y: number) => !d.room[d.i(x, y)];
+  const cand: { x: number; y: number }[] = [];
+  for (let k = 0; k < 2600 && cand.length < 60; k++) { const x = g.int(4, w - 5), y = g.int(4, h - 5); if (inMain(x, y) && outdoor(x, y) && clr[d.i(x, y)] >= 3 && !onRail(d, y)) cand.push({ x, y }); }
+  if (cand.length < 8) return bad("no open ground");
+  const rimD = (p: { x: number; y: number }) => Math.min(p.x, p.y, w - p.x, h - p.y);
+  const starts = [...cand].sort((a, b) => rimD(a) - rimD(b)).slice(0, 12);
+  const start = g.pick(starts);
+  const field = walk(d.solid, w, h, start.x, start.y);
+  const exits = cand.filter((c) => { const v = field[d.i(c.x, c.y)]; return v >= 460 && v < 65535; });
+  if (!exits.length) return bad("no far tram stop");
+  exits.sort((a, b) => field[d.i(b.x, b.y)] - field[d.i(a.x, a.y)]);
+  const exit = g.pick(exits.slice(0, Math.max(3, exits.length >> 1)));
+  // tram post beside the stop
+  for (const [ox, oy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (!d.sol(exit.x + ox, exit.y + oy)) { d.block("tram_post", exit.x + ox, exit.y + oy); break; }
+  d.lamps.push({ x: exit.x + 0.5, y: exit.y - 1.5, c: 0, on: true, ht: 3 });
+
+  // sites
+  const taken: { x: number; y: number; r: number }[] = [{ ...start, r: 13 }, { ...exit, r: 8 }];
+  const spot = (minWalk: number, sep: number, cl: number, inside: boolean | null, tries = 1600): { x: number; y: number } | null => {
+    for (let k = 0; k < tries; k++) {
+      const x = g.int(3, w - 4), y = g.int(3, h - 4), i = d.i(x, y);
+      if (!inMain(x, y) || d.solid[i] || clr[i] < cl || field[i] === 65535 || field[i] < minWalk || onRail(d, y)) continue;
+      if (inside !== null && (d.room[i] > 0) !== inside) continue;
+      if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < Math.max(s.r, sep) ** 2)) continue;
+      return { x, y };
+    }
+    return null;
+  };
+  const sites: Site[] = [], sides: Site[] = [];
+  const addSite = (k: string, sep: number, cl: number, inside: boolean | null, solidAt = LOW, minWalk = 200): boolean => {
+    let p = spot(minWalk, sep, cl, inside) ?? spot(minWalk * 0.6, sep * 0.6, Math.max(2, cl - 1), null);
+    if (!p) return false;
+    if (solidAt) d.set(p.x, p.y, solidAt);
+    sites.push({ k, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 6 });
+    return true;
+  };
+  let ok = true;
+  switch (spec.job) {
+    case "power": for (let k = 0; k < 3; k++) ok = addSite("breaker", 15, 2, k === 1 ? true : null) && ok; break;
+    case "escort": for (let k = 0; k < 2; k++) ok = addSite("survivor", 16, 1, true, OPEN) && ok; break;
+    case "vault": ok = addSite("vault", 14, 3, null, LOW, 300); break;
+    case "cell": ok = addSite("cell", 14, 2, null, OPEN, 420); break;
+    case "nest": for (let k = 0; k < 3; k++) ok = addSite("nest", 14, 3, null) && ok; break;
+    case "still": ok = addSite("bigbell", 14, 4, false, LOW, 420) || addSite("bigbell", 10, 3, null, LOW, 250); break;
+    case "hunt": ok = addSite("marked", 14, 3, null, OPEN, 380); break;
+    case "boss": ok = addSite("boss", 14, 4, false, OPEN, 160) || addSite("boss", 10, 3, null, OPEN, 120); break;
+    default: break;
+  }
+  if (!ok) return bad("no room for the job");
+  const nSide = spec.job === "boss" || spec.job === "endless" ? 1 : g.int(1, 2);
+  for (let k = 0; k < nSide; k++) { const p = spot(90, 11, 2, null); if (p) { const kk = k ? "radio" : "stash"; d.set(p.x, p.y, LOW); sides.push({ k: kk, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 5 }); } }
+
+  // gathering spots: wide floor a crowd can fill
+  const gathers: { x: number; y: number; c: number }[] = [];
+  for (let k = 0; k < 900 && gathers.length < 12; k++) {
+    const x = g.int(6, w - 7), y = g.int(6, h - 7), i = d.i(x, y);
+    if (!inMain(x, y) || d.solid[i] || clr[i] < 3 || field[i] === 65535 || (x - start.x) ** 2 + (y - start.y) ** 2 < 100) continue;
+    if (gathers.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < 130)) continue;
+    gathers.push({ x: x + 0.5, y: y + 0.5, c: clr[i] });
+  }
+  // hazards near them
+  const addHaz = (k: "drum" | "cable" | "oil" | "crane" | "gas", p: { x: number; y: number }): boolean => {
+    for (let q = 0; q < 24; q++) {
+      const x = Math.floor(p.x + g.range(-3.4, 3.4)), y = Math.floor(p.y + g.range(-3.4, 3.4));
+      if (!d.inb(x, y) || !inMain(x, y) || onRail(d, y)) continue;
+      const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
+      if (!d.free(x - 1, y - 1, 3, 3, false) || clr[d.i(x, y)] < Math.min(3, need)) continue;
+      if (d.hazards.some((z) => (z.x - x) ** 2 + (z.y - y) ** 2 < 9) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
+      if (k === "drum" || k === "gas") d.set(x, y, LOW);
+      const r = g.int(0, 3) * (Math.PI / 2);
+      if (k === "cable") { d.set(x, y, LOW); }
+      d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r });
+      return true;
+    }
+    return false;
+  };
+  const menu: Record<BiomeId, [("drum" | "cable" | "oil" | "crane" | "gas"), number][]> = {
+    oldtown: [["drum", 5], ["cable", 2], ["gas", 2], ["oil", 1.4]], rows: [["drum", 5], ["cable", 2.4], ["gas", 1.6], ["oil", 1]], port: [["drum", 4], ["crane", 3], ["oil", 2]],
+    switchyard: [["drum", 5], ["oil", 2], ["cable", 1.6]], pinewood: [["drum", 5], ["oil", 1.6], ["cable", 1.6]], galleria: [["drum", 4], ["cable", 2.6], ["gas", 2.2]],
+  };
+  const want = (spec.job === "gather" ? 16 : 10) + Math.min(4, spec.line >> 2);
+  for (let k = 0, made = 0; k < want * 3 && made < want && gathers.length; k++) if (addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], gathers[k % gathers.length])) made++;
+
+  // caches, mostly indoors
+  const caches: Zone["caches"] = [];
+  const kinds = g.shuffle(["scrap", "scrap", "meds", "scrap", "meds", "scrap", "find", "scrap"] as Zone["caches"][number]["k"][]).slice(0, g.int(6, 8));
+  if (!kinds.includes("find")) kinds[0] = "find";
+  for (const k of kinds) { const p = spot(60, 7, 1, g.chance(0.75) ? true : null) ?? spot(60, 6, 1, null); if (p) { caches.push({ x: p.x + 0.5, y: p.y + 0.5, k }); taken.push({ ...p, r: 4 }); } }
+
+  // where the Hushed come from
+  const edges: { x: number; y: number }[] = [];
+  for (let k = 0; k < 4000 && edges.length < 26; k++) {
+    const s = g.int(0, 3), o = g.int(2, (s < 2 ? w : h) - 3), dep = g.int(1, 3);
+    const x = s < 2 ? o : s === 2 ? dep : w - 1 - dep, y = s < 2 ? (s ? h - 1 - dep : dep) : o;
+    if (inMain(x, y) && !d.solid[d.i(x, y)] && field[d.i(x, y)] < 65535 && !edges.some((e) => (e.x - x) ** 2 + (e.y - y) ** 2 < 25)) edges.push({ x: x + 0.5, y: y + 0.5 });
+  }
+  if (edges.length < 5) return bad("closed off");
+
+  // sleepers and wanderers
+  const foes: Zone["foes"] = [];
+  const mix = MIXES[spec.mix] ?? MIXES[0];
+  const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= spec.line);
+  let budget = 84 + Math.min(80, spec.line * 5) + (spec.job === "endless" ? -30 : 0);
+  for (let k = 0; k < 900 && budget > 0; k++) {
+    const p = spot(0, 0, 1, null, 40); if (!p) continue;
+    if ((p.x - start.x) ** 2 + (p.y - start.y) ** 2 < 14 * 14) continue;
+    let f = g.weighted(ids, (z) => mix.w[z]!);
+    if (spec.rules.includes("runners") && f === "drifter" && g.chance(0.34)) f = "skitter";
+    const pack = f === "drifter" ? g.int(1, 4) : f === "skitter" ? g.int(2, 3) : 1;
+    for (let q = 0; q < pack; q++) {
+      const x = p.x + 0.5 + (q ? g.range(-1.6, 1.6) : 0), y = p.y + 0.5 + (q ? g.range(-1.6, 1.6) : 0);
+      if (!inMain(Math.floor(x), Math.floor(y)) || d.solid[d.i(Math.floor(x), Math.floor(y))]) continue;
+      foes.push({ k: f, x, y, sleep: f === "low" || g.chance(0.5) }); budget -= FOES[f].cost;
+    }
+  }
+  if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))]) foes.push({ k: "drifter", x, y, sleep: true }); }
+
+  // checks
+  const f2 = walk(d.solid, w, h, start.x, start.y);
+  const reach = (x: number, y: number) => { for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const xx = Math.floor(x) + ox, yy = Math.floor(y) + oy; if (d.inb(xx, yy) && f2[d.i(xx, yy)] < 65535) return f2[d.i(xx, yy)]; } return -1; };
+  let open = 0; for (let i = 0; i < n; i++) if (!d.solid[i]) open++;
+  const openShare = open / n;
+  let walkLen = 0, cur = start as { x: number; y: number }, left = sites.map((s) => s), why = "";
+  for (const s of [...sites, ...caches, ...sides, { k: "", ...exit }]) if (reach(s.x, s.y) < 0) why = "something can't be reached";
+  while (left.length) { const fl = walk(d.solid, w, h, ...near(d, cur)); let bi = 0, bv = 1e9; left.forEach((s, i) => { const v = nearVal(d, fl, s); if (v < bv) { bv = v; bi = i; } }); walkLen += bv / 10; cur = left[bi]; left.splice(bi, 1); }
+  { const fl = walk(d.solid, w, h, ...near(d, cur)); walkLen += nearVal(d, fl, exit) / 10; }
+  if (openShare < 0.35 || openShare > 0.78) why = "floor share";
+  if (walkLen > 290) why = "too far";
+  if (walkLen < 70) why = "too close";
+  // a second way round: block the middle of the shortest way and try again
+  const block = new Uint8Array(n);
+  { let x = exit.x, y = exit.y; const tot = f2[d.i(x, y)];
+    for (let k = 0; k < 400; k++) { const v = f2[d.i(x, y)]; if (v === 0) break; if (v > 90 && v < tot - 90) for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) block[d.i(x + ox, y + oy)] = 1; let bx = x, by = y, bv = v; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const xx = x + ox, yy = y + oy; if (d.inb(xx, yy) && f2[d.i(xx, yy)] < bv && !(ox && oy && (d.sol(x + ox, y) || d.sol(x, y + oy)))) { bv = f2[d.i(xx, yy)]; bx = xx; by = yy; } } if (bx === x && by === y) break; x = bx; y = by; } }
+  const alt = walk(d.solid, w, h, start.x, start.y, undefined, block);
+  const narrow = alt[d.i(exit.x, exit.y)] === 65535;
+  let nearHazards = 0; for (const z of d.hazards) if (gathers.some((q) => (q.x - z.x) ** 2 + (q.y - z.y) ** 2 < 144)) nearHazards++;
+  if (nearHazards + d.rails.length * 2 < 3) why = "too few hazards";
+  const deadEnds = countDeadEnds(d);
+  if (deadEnds > 6) why = "dead ends";
+  if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 100)) why = "crowded start";
+  const zone = finish(d, spec, t, { x: start.x + 0.5, y: start.y + 0.5 }, { x: exit.x + 0.5, y: exit.y + 0.5 }, foes, edges, narrow, gathers);
+  zone.sites = sites; zone.sides = sides; zone.caches = caches;
+  return { zone, rep: { ok: !why, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
+}
+function onRail(d: Draft, y: number) { return d.rails.some((r) => Math.abs(r.y - y - 0.5) < 2.6); }
+function near(d: Draft, p: { x: number; y: number }): [number, number] {
+  const x = Math.floor(p.x), y = Math.floor(p.y);
+  for (let r = 0; r < 3; r++) for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) if (d.inb(x + ox, y + oy) && !d.solid[d.i(x + ox, y + oy)]) return [x + ox, y + oy];
+  return [x, y];
+}
+function nearVal(d: Draft, f: Uint16Array, p: { x: number; y: number }): number { const [x, y] = near(d, p); return f[d.i(x, y)]; }
+/** Coarse 4 m map: chains of three or more squares that lead nowhere. */
+function countDeadEnds(d: Draft): number {
+  const W = Math.floor(d.w / 4), H = Math.floor(d.h / 4), node = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let c = 0; for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) if (!d.solid[d.i(x * 4 + a, y * 4 + b)]) c++; node[y * W + x] = c >= 7 ? 1 : 0; }
+  const link = (x: number, y: number, ox: number, oy: number) => { const xx = x + ox, yy = y + oy; if (xx < 0 || yy < 0 || xx >= W || yy >= H || !node[yy * W + xx]) return false; for (let k = 0; k < 4; k++) { const ax = ox ? (ox > 0 ? x * 4 + 3 : x * 4) : x * 4 + k, ay = oy ? (oy > 0 ? y * 4 + 3 : y * 4) : y * 4 + k; if (!d.solid[d.i(ax, ay)] && !d.solid[d.i(ax + ox, ay + oy)]) return true; } return false; };
+  let count = 0;
+  for (let round = 0; round < 3; round++) { const cut: number[] = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (node[y * W + x]) { let c = 0; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (link(x, y, ox, oy)) c++; if (c === 1) cut.push(y * W + x); } if (round === 2) count = cut.length; for (const i of cut) node[i] = 0; }
+  return count;
+}
+function finish(d: Draft, spec: ZoneSpec, tries: number, start: { x: number; y: number }, exit: { x: number; y: number }, foes: Zone["foes"], edges: Zone["edges"], narrow: boolean, gathers: Zone["gathers"]): Zone {
+  return { spec, tries, narrow, w: d.w, h: d.h, solid: d.solid, surf: d.surf, room: d.room, tall: d.tall, lane: d.lane, buildings: d.buildings, props: d.props, hazards: d.hazards, rails: d.rails, caches: d.caches, sites: [], sides: [], lamps: d.lamps, foes, edges, gathers, start, exit };
+}
+void WALL;

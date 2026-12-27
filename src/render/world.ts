@@ -1,0 +1,143 @@
+/** Builds everything in a zone that does not move, merged into 14 m squares so only what is on screen gets drawn. */
+import * as THREE from "three";
+import { LOW, VOID, WALL, type Building, type Zone } from "../core/gen/zone";
+import { kitMaterial, type Pack } from "./pack";
+import { paintGround, type Canvasish } from "./ground";
+
+const Q = Math.PI / 2, CH = 14;
+const SKIN = ["brick", "plaster", "siding", "metal", "shop", "concrete"];
+const TINTS = [0x3d7d8c, 0xb5482f, 0xc89a3a, 0x5d6f7c, 0x7a8a4e, 0x9a5b34, 0x476a9a, 0xb8b0a0];
+const hash = (x: number, y: number, s = 0) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
+/** Collects transformed copies of kit models and turns them into one mesh. */
+export class Merge {
+  pos: number[][] = []; private parts: { g: THREE.BufferGeometry; m: THREE.Matrix4; tint: number | null }[] = []; nv = 0; ni = 0;
+  add(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number | null = null) { this.parts.push({ g, m: m.clone(), tint }); this.nv += g.attributes.position.count; this.ni += g.index!.count; }
+  build(): THREE.BufferGeometry | null {
+    if (!this.parts.length) return null;
+    const P = new Float32Array(this.nv * 3), N = new Int8Array(this.nv * 4), C = new Uint8Array(this.nv * 4), M = new Uint8Array(this.nv * 4), I = new Uint32Array(this.ni);
+    let v = 0, q = 0; const nm = new THREE.Matrix3(), c = new THREE.Color();
+    for (const { g, m, tint } of this.parts) {
+      const e = m.elements, p = g.attributes.position.array as Float32Array, n = g.attributes.normal.array as Int8Array, col = g.attributes.color.array as Uint8Array, mt = g.attributes.mat.array as Uint8Array, ix = g.index!.array, cnt = g.attributes.position.count;
+      nm.getNormalMatrix(m); const k = nm.elements; if (tint !== null) c.setHex(tint, THREE.LinearSRGBColorSpace);
+      for (let i = 0; i < cnt; i++) {
+        const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], o = (v + i) * 3, u = (v + i) * 4;
+        P[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; P[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; P[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        const a = n[i * 4], b = n[i * 4 + 1], d = n[i * 4 + 2]; let X = k[0] * a + k[3] * b + k[6] * d, Y = k[1] * a + k[4] * b + k[7] * d, Z = k[2] * a + k[5] * b + k[8] * d; const L = 127 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); N[u] = X * L; N[u + 1] = Y * L; N[u + 2] = Z * L;
+        const w = tint !== null ? mt[i * 4 + 3] / 255 : 0; C[u] = col[i * 4] * (1 - w + w * c.r); C[u + 1] = col[i * 4 + 1] * (1 - w + w * c.g); C[u + 2] = col[i * 4 + 2] * (1 - w + w * c.b); C[u + 3] = 255;
+        M[u] = mt[i * 4]; M[u + 1] = mt[i * 4 + 1]; M[u + 2] = mt[i * 4 + 2];
+      }
+      for (let i = 0; i < ix.length; i++) I[q + i] = ix[i] + v; v += cnt; q += ix.length;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.BufferAttribute(N, 4, true)); g.setAttribute("color", new THREE.BufferAttribute(C, 4, true)); g.setAttribute("mat", new THREE.BufferAttribute(M, 4, true)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); this.parts = []; return g;
+  }
+}
+/** small colored shapes for roofs, wall tops and floors */
+export function slab(w: number, h: number, d: number, col: number, rough = 0.9, seg = 1): THREE.BufferGeometry { return paint(new THREE.BoxGeometry(w, h, d, seg, 1, seg).translate(0, h / 2, 0), col, rough); }
+export function paint(g: THREE.BufferGeometry, col: number, rough = 0.9, glow = 0, vary = 0.05): THREE.BufferGeometry {
+  const n = g.attributes.position.count, C = new Uint8Array(n * 4), M = new Uint8Array(n * 4), N = new Int8Array(n * 4), no = g.attributes.normal; const r = (col >> 16) & 255, gg = (col >> 8) & 255, b = col & 255;
+  for (let i = 0; i < n; i++) { const k = 1 + (hash(i, n, col) - 0.5) * vary * 2; C[i * 4] = Math.min(255, r * k); C[i * 4 + 1] = Math.min(255, gg * k); C[i * 4 + 2] = Math.min(255, b * k); C[i * 4 + 3] = 255; M[i * 4] = rough * 255; M[i * 4 + 2] = glow * 255; N[i * 4] = no.getX(i) * 127; N[i * 4 + 1] = no.getY(i) * 127; N[i * 4 + 2] = no.getZ(i) * 127; }
+  g.setAttribute("color", new THREE.BufferAttribute(C, 4, true)); g.setAttribute("mat", new THREE.BufferAttribute(M, 4, true)); g.setAttribute("normal", new THREE.BufferAttribute(N, 4, true)); g.deleteAttribute("uv");
+  if (!g.index) { const ix = new Uint16Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); } return g;
+}
+const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+const at = (x: number, y: number, z: number, r = 0, s = 1) => m4.compose(v1.set(x, y, z), qt.setFromAxisAngle(UP, r), v2.set(s, s, s));
+
+/** Shingle or tin roof with two slopes. Ridge runs along the longer side. */
+function gable(w: number, d: number, col: number, rows = 7): THREE.BufferGeometry {
+  const along = w >= d, L = (along ? w : d) + 0.7, S2 = (along ? d : w) / 2 + 0.45, H = S2 * 0.62, pos: number[] = [], cols: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], e: number[], k: number) => { for (const p of [a, b, c, a, c, e]) { pos.push(...(along ? p : [p[2], p[1], -p[0]])); cols.push(k); } };
+  const tiles = Math.max(4, Math.round(L / 0.62));
+  for (const s of [1, -1]) for (let i = 0; i < rows; i++) {
+    const t0 = i / rows, t1 = (i + 1) / rows, z0 = s * S2 * (1 - t0), z1 = s * S2 * (1 - t1), y0 = H * t0 + 0.07, y1 = H * t1;
+    for (let j = 0; j < tiles; j++) { const x0 = -L / 2 + (L * j) / tiles, x1 = -L / 2 + (L * (j + 1)) / tiles, k = 0.78 + hash(j, i, s + rows) * 0.36; const A = [x0, y0, z0], B = [x1, y0, z0], C = [x1, y1, z1], D = [x0, y1, z1]; if (s > 0) quad(A, B, C, D, k); else quad(B, A, D, C, k); const lo = [x0, y0 - 0.1, z0], lo2 = [x1, y0 - 0.1, z0]; if (s > 0) quad(lo, lo2, B, A, k * 0.55); else quad(lo2, lo, A, B, k * 0.55); }
+  }
+  for (const s of [1, -1]) { const X = (s * (L - 0.5)) / 2, a = [X, 0, -S2 + 0.3], b = [X, 0, S2 - 0.3], c = [X, H - 0.1, 0]; const tri = s > 0 ? [b, a, c] : [a, b, c]; for (const p of tri) { pos.push(...(along ? p : [p[2], p[1], -p[0]])); cols.push(0.7); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); paint(g, col, 0.85, 0, 0); const C = g.attributes.color.array as Uint8Array; for (let i = 0; i < cols.length; i++) for (let k = 0; k < 3; k++) C[i * 4 + k] = Math.min(255, C[i * 4 + k] * cols[i]); return g;
+}
+
+export interface World { group: THREE.Group; roofs: Map<number, THREE.Mesh>; mats: THREE.Material[]; ground: THREE.Mesh; tris: number; dispose(): void }
+export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, h: number) => Canvasish; ppm?: number; low?: boolean; toTexture: (c: Canvasish) => THREE.Texture }): World {
+  const group = new THREE.Group(), cells = new Map<number, Merge>(), W = Math.ceil(z.w / CH);
+  const put = (name: string | THREE.BufferGeometry, x: number, y: number, h: number, r = 0, s = 1, tint: number | null = null) => {
+    const g = typeof name === "string" ? (pack.has(name) ? pack.geometry(name) : null) : name; if (!g) return;
+    const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); c.add(g, at(x, h, y, r, s), tint);
+  };
+  const sol = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? WALL : z.solid[y * z.w + x]), room = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? 0 : z.room[y * z.w + x]);
+  const dark = z.spec.time;
+  const lit = (a: number) => a < (dark === 3 ? 0.1 : dark === 1 ? 0.3 : 0.2);
+
+  // ---------------- buildings
+  const capCol = [0x4a3a36, 0x57504a, 0x4c4238, 0x3f474c, 0x4a4038, 0x4b4d4e], roofCol = [0x7c4636, 0x5d6468, 0x6e4a38, 0x4d6068, 0x54585e, 0x66686a];
+  const roofs = new Map<number, THREE.Mesh>(), kit = kitMaterial({ side: THREE.FrontSide }), roofMats: THREE.Material[] = [];
+  const face = (b: Building, x: number, y: number, r: number, along: number, span: number, h: number, level: number, door: boolean) => {
+    const st = b.kind === "house" || b.kind === "home" || b.kind === "cabin" || b.kind === "shed" ? SKIN[b.style] : b.style === 4 && level > 0 ? "brick" : b.style === 4 && r !== 0 ? "plaster" : SKIN[b.style], a = hash(Math.floor(x * 7), Math.floor(y * 7), level + 3);
+    let v = "plain"; const edge = along === 0 || along === span - 1;
+    if (st === "shop") v = edge ? "trim" : a < 0.62 ? (lit(hash(x | 0, y | 0, 9)) ? "lit" : "window") : a < 0.8 ? "plain" : "worn"; else if (edge) v = a < 0.6 ? "trim" : "plain"; else if (!door && along % 2 === 1 && a < 0.72) v = lit(hash(x | 0, y | 0, 5)) ? "lit" : "window"; else v = a > 0.86 ? "worn" : "plain";
+    put(`panel_${st}_${v}`, x, y, h, r);
+  };
+  for (const b of z.buildings) {
+    const { x, y, w, h } = b, cx = x + w / 2, cy = y + h / 2, st = b.style, g0 = hash(x, y, 1);
+    const gab = b.kind === "home" || b.kind === "house" || b.kind === "cabin" || b.kind === "shed" || (z.spec.biome === "oldtown" && g0 < 0.4 && Math.min(w, h) <= 8);
+    const levels = b.open ? 1 : Math.max(1, Math.round(b.ht / 2.7)), ht = levels * 2.7;
+    if (b.open) {
+      for (let q = y; q < y + h; q++) for (let p = x; p < x + w; p++) {
+        if (sol(p, q) !== WALL || room(p, q) !== b.id) { continue; }
+        put(slab(1.001, 2.66, 1.001, 0x6a655c), p + 0.5, q + 0.5, 0); put(slab(1.02, 0.06, 1.02, capCol[st]), p + 0.5, q + 0.5, 2.66);
+        const out = (ox: number, oy: number) => room(p + ox, q + oy) !== b.id && sol(p + ox, q + oy) !== WALL, inn = (ox: number, oy: number) => room(p + ox, q + oy) === b.id && sol(p + ox, q + oy) !== WALL;
+        const edge = p === x || q === y || p === x + w - 1 || q === y + h - 1;
+        if (edge && q === y + h - 1 && out(0, 1)) face(b, p + 0.5, q + 1, 0, p - x, w, 0, 0, false); else if (inn(0, 1)) put("panel_plaster_plain", p + 0.5, q + 1, 0, 0);
+        if (edge && p === x && out(-1, 0)) face(b, p, q + 0.5, -Q, q - y, h, 0, 0, false); else if (inn(-1, 0)) put("panel_plaster_plain", p, q + 0.5, 0, -Q);
+        if (edge && p === x + w - 1 && out(1, 0)) face(b, p + 1, q + 0.5, Q, q - y, h, 0, 0, false); else if (inn(1, 0)) put("panel_plaster_plain", p + 1, q + 0.5, 0, Q);
+      }
+      // roof on its own so it can lift away
+      const mg = new Merge(); if (gab) mg.add(gable(w, h, b.kind === "cabin" ? 0x5b4a3a : [0x7c4636, 0x56656c, 0x6b5144][Math.floor(g0 * 3)]), at(cx, 2.72, cy));
+      else if (z.spec.biome === "galleria") mg.add(slab(w - 0.05, 0.12, h - 0.05, 0x3c4648, 0.8), at(cx, 2.7, cy));
+      else { mg.add(slab(w, 0.16, h, roofCol[st], 0.95), at(cx, 2.7, cy)); const rim = capCol[st]; mg.add(slab(w + 0.1, 0.3, 0.22, rim), at(cx, 2.8, y + 0.1)); mg.add(slab(w + 0.1, 0.3, 0.22, rim), at(cx, 2.8, y + h - 0.1)); mg.add(slab(0.22, 0.3, h, rim), at(x + 0.1, 2.8, cy)); mg.add(slab(0.22, 0.3, h, rim), at(x + w - 0.1, 2.8, cy)); for (let k = 0; k < Math.floor((w * h) / 26); k++) { const n = ["ac", "roofvent", "skylight", "antenna", "roofvent"][Math.floor(hash(k, x, y) * 5)]; if (pack.has(n)) mg.add(pack.geometry(n), at(x + 1.3 + hash(k, 1, x) * (w - 2.6), 2.86, y + 1.2 + hash(k, 2, y) * (h - 2.4), Math.floor(hash(k, 3, x) * 4) * Q)); } }
+      if (gab && pack.has("chimney") && b.kind !== "shed") mg.add(pack.geometry("chimney"), at(cx + w * 0.22, 3.1 + Math.min(w, h) * 0.12, cy - h * 0.14));
+      const rg = mg.build(); if (rg) { const mat = kitMaterial({ transparent: false, key: "roof" }); const mesh = new THREE.Mesh(rg, mat); mesh.castShadow = mesh.receiveShadow = true; roofs.set(b.id, mesh); roofMats.push(mat); group.add(mesh); }
+    } else {
+      put(slab(w - 0.02, ht, h - 0.02, 0x5f5a54), cx, cy, 0);
+      for (let l = 0; l < levels; l++) { for (let p = x; p < x + w; p++) if (sol(p, y + h) !== WALL || l > 0 || room(p, y + h) === 0) face(b, p + 0.5, y + h, 0, p - x, w, l * 2.7, l, false); for (let q = y; q < y + h; q++) { if (sol(x - 1, q) !== WALL || l > 0) face(b, x, q + 0.5, -Q, q - y, h, l * 2.7, l, false); if (sol(x + w, q) !== WALL || l > 0) face(b, x + w, q + 0.5, Q, q - y, h, l * 2.7, l, false); } }
+      if (gab && levels < 3) { put(gable(w, h, b.kind === "shed" ? 0x586066 : [0x7c4636, 0x56656c, 0x6b5144][Math.floor(g0 * 3)]), cx, cy, ht); if (b.kind !== "shed") put("chimney", cx - w * 0.2, cy - h * 0.12, ht + Math.min(w, h) * 0.14); }
+      else {
+        put(slab(w, 0.1, h, roofCol[st], 0.95), cx, cy, ht); const rim = capCol[st]; put(slab(w + 0.16, 0.42, 0.26, rim), cx, y + 0.08, ht); put(slab(w + 0.16, 0.42, 0.26, rim), cx, y + h - 0.08, ht); put(slab(0.26, 0.42, h, rim), x + 0.08, cy, ht); put(slab(0.26, 0.42, h, rim), x + w - 0.08, cy, ht);
+        for (let k = 2.4; k < w - 1; k += 2.4) put(slab(0.09, 0.05, h - 0.4, capCol[st]), x + k, cy, ht + 0.1); for (let k = 0; k < 1 + Math.floor((w * h) / 13); k++) { const n = ["ac", "roofvent", "skylight", "tank", "antenna", "dish", "ac"][Math.floor(hash(k, x + 5, y) * 7)]; put(n, x + 1.2 + hash(k, 1, x) * (w - 2.4), y + 1.2 + hash(k, 2, y) * (h - 2.4), ht + 0.1, Math.floor(hash(k, 3, x) * 4) * Q); }
+      }
+    }
+  }
+  // bare walls with no building of their own (the mall's outer wall)
+  if (z.spec.biome === "galleria") for (let y = 0; y < z.h; y++) for (let x = 0; x < z.w; x++) if (sol(x, y) === WALL && !room(x, y)) { put(slab(1.001, 3, 1.001, 0x5c5a56), x + 0.5, y + 0.5, 0); if (sol(x, y + 1) !== WALL) put("panel_concrete_plain", x + 0.5, y + 1, 0, 0); if (sol(x - 1, y) !== WALL) put("panel_concrete_plain", x, y + 0.5, 0, -Q); if (sol(x + 1, y) !== WALL) put("panel_concrete_plain", x + 1, y + 0.5, 0, Q); }
+
+  // ---------------- props
+  let rimI = 0;
+  for (const p of z.props) {
+    let r = -p.r, k = p.k, tint: number | null = null, h = 0, s = p.s, x = p.x, y = p.y;
+    if (k === "doorway") { const v = Math.abs(p.r) > 0.1; put("door_frame", x, y + (v ? 0 : 0.5), 0, v ? Q : 0); continue; }
+    if (k === "rimhouse") { const L = x < 1 ? Q : x > z.w - 1 ? -Q : y < 1 ? 0 : Math.PI; if (L === Math.PI) { continue; } const n = ["rimhouse_a", "rimhouse_b", "rimhouse_c"][rimI++ % 3]; put(n, x + (L === 0 ? 1.5 : L === Q ? -1.2 : 1.2), y + (L === 0 ? -1.3 : 1.5), 0, L); continue; }
+    if (k === "noisewall") { const v = x < 1 || x > z.w - 1; put(k, x + (v ? 0 : 1.5), y + (v ? 1.5 : 0), 0, v ? (x < 1 ? Q : -Q) : y < 1 ? 0 : Math.PI); continue; }
+    if (k === "container" || k === "container_open") { tint = TINTS[p.v % 8]; if (p.v >= 100) h = 2.62; const edge = x < 1 || y < 1 || x > z.w - 1 || y > z.h - 1; if (edge) { r = x < 1 || x > z.w - 1 ? Q : 0; if (y > z.h - 1) continue; x += r ? 0 : 2.5; y += r ? 2.5 : 0; if (hash(x, y) < 0.6) put(k, x, y, 2.62, r, 1, TINTS[(p.v + 3) % 8]); } }
+    if (k === "tree_oak" && y > z.h - 1) s *= 0.8; if (k === "wagon" || k === "flatwagon") tint = null; if (k === "fence") r = p.r; if (k === "tallgrass") continue;
+    if (opts.low && (k === "fern" || (k.startsWith("pine") && hash(x, y) < 0.3))) continue;
+    if (k.startsWith("pine") || k === "tree_oak" || k === "bush") s *= 0.9 + hash(x, y, 4) * 0.25;
+    put(k, x, y, h, r, s, tint);
+  }
+  for (let y = 0; y < z.h; y++) for (let x = 0; x < z.w; x++) { if (z.tall[y * z.w + x] && !z.solid[y * z.w + x]) for (let k = 0; k < (opts.low ? 1 : 2); k++) put("tallgrass", x + 0.25 + hash(x, y, k) * 0.5, y + 0.25 + hash(y, x, k) * 0.5, 0, hash(x, y, k + 7) * 6.28, 0.8 + hash(x, y, k + 9) * 0.5); }
+  // what lies beyond the near edge, kept low so it never hides the street
+  { const far = z.h + 2.4, rc = [0x7c4636, 0x56656c, 0x6b5144, 0x5b4a3a]; const b = z.spec.biome;
+    if (b === "oldtown" || b === "rows" || b === "galleria") for (let x = -6, i = 0; x < z.w + 6; i++) { const w = 6 + Math.floor(hash(i, 3) * 4), d = 6 + hash(i, 4) * 2; const f = b === "galleria" || (b === "oldtown" && hash(i, 6) < 0.4); put(slab(w - 0.3, 2.1, d, b === "galleria" ? 0x4a5054 : 0x5f5048), x + w / 2, far + d / 2, 0); if (f) { put(slab(w, 0.3, d + 0.2, roofCol[i % 6]), x + w / 2, far + d / 2, 2.1); put(["ac", "skylight", "roofvent", "tank"][i % 4], x + w * 0.4, far + d * 0.5, 2.4, 0); put("roofvent", x + w * 0.75, far + d * 0.35, 2.4); } else { put(gable(w - 0.3, d, rc[i % 4]), x + w / 2, far + d / 2, 2.1); put("chimney", x + w * 0.7, far + d * 0.36, 3.5); } x += w + (b === "rows" ? 2 : 0.2); }
+    else if (b === "pinewood") for (let i = 0; i < z.w; i++) { const n = ["pine_a", "pine_b", "pine_c", "bush", "rock_a"][Math.floor(hash(i, 8) * 5)]; put(n, i + hash(i, 9), z.h + 2.6 + hash(i, 10) * 11, 0, i, n === "bush" ? 1.5 : 0.8); }
+    else if (b === "port") for (let x = -4, i = 0; x < z.w + 4; x += 6.6, i++) { put("container", x + 3, far + 1.8, 0, 0, 1, TINTS[Math.floor(hash(i, 12) * 8)]); put("container", x + 3.4, far + 5, 0, 0, 1, TINTS[Math.floor(hash(i, 13) * 8)]); }
+    else for (let x = -4; x < z.w + 6; x += 4) for (const q of [4, 8]) { put("rail", x, z.h + q, 0); if (hash(x, q) < 0.22) put("flatwagon", x, z.h + q, 0.1); }
+  }
+  let tris = 0;
+  for (const c of cells.values()) { const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; group.add(m); }
+
+  // ---------------- ground
+  const gp = paintGround(z, opts.makeCanvas, opts.ppm ?? 24), tex = opts.toTexture(gp.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const wet = z.spec.rules.includes("downpour"), gm = new THREE.MeshStandardMaterial({ map: tex, roughness: wet ? 0.35 : 0.92, metalness: wet ? 0.12 : 0 });
+  const gg = new THREE.PlaneGeometry(z.w, z.h).rotateX(-Q); const ground = new THREE.Mesh(gg, gm); ground.position.set(z.w / 2, 0, z.h / 2); ground.receiveShadow = true; group.add(ground);
+  const out = new THREE.Mesh(new THREE.PlaneGeometry(z.w + 90, z.h + 90).rotateX(-Q), new THREE.MeshStandardMaterial({ color: z.spec.biome === "pinewood" || z.spec.biome === "rows" ? 0x39422c : z.spec.biome === "galleria" ? 0x15191a : 0x3b3d3e, roughness: 1 })); out.position.set(z.w / 2, -0.06, z.h / 2); out.receiveShadow = true; group.add(out);
+  const mats: THREE.Material[] = [kit, gm, ...roofMats]; void LOW; void VOID;
+  return { group, roofs, mats, ground, tris, dispose() { group.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); for (const m of mats) m.dispose(); tex.dispose(); group.removeFromParent(); } };
+}

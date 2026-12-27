@@ -1,0 +1,267 @@
+/** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
+import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
+import { BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
+import type { ZoneSpec } from "./gen/zone";
+import { Rng, hashStr } from "./rng";
+import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
+import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, healShare, item, levelFromXp, NO_HALL, payFactor, power, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
+
+export type Mode = "line" | "single" | "deep" | "daily" | "weekly" | "night" | "war" | "raid";
+export const MODE_NAME: Record<Mode, string> = { line: "Line", single: "Single stop", deep: "Deep Line", daily: "Daily Bell", weekly: "Weekly Line", night: "Long Night", war: "Bell War", raid: "Guild raid" };
+
+export interface Offer { spec: ZoneSpec; rec: number; reward: SlotId | "core" | null }
+export interface Run {
+  v: 1; id: string; mode: Mode; seed: number;
+  /** line 1-30, or 30 + depth in the Deep Line */
+  level: number;
+  stop: number; stops: number;
+  ringer: RingerId; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
+  /** carried between stops */
+  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number;
+  equal: boolean; board: string | null; key: string;
+  memory: DirectorMemory; offers: Offer[]; picked: number[];
+  /** one entry per zone played: enough to replay the run */
+  played: { offer: Offer; result: ZoneResult; inputs: string }[];
+  current: Offer | null; over: "" | "cleared" | "home" | "down";
+  /** Deep Line: rule the player chose for this depth */
+  extraRule: RuleId | null; routeRerolls: number;
+}
+
+// ------------------------------------------------------------------ calendar, all in UTC
+export function dayKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+export function weekKey(ms: number): string { // ISO week
+  const d = new Date(ms);
+  const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const dow = (d.getUTCDay() + 6) % 7;
+  const thu = t + (3 - dow) * 864e5, y = new Date(thu).getUTCFullYear();
+  const w = 1 + Math.floor((thu - Date.UTC(y, 0, 1)) / (7 * 864e5));
+  return `${y}-W${String(w).padStart(2, "0")}`;
+}
+/** 0 is Monday */
+export function weekday(ms: number): number { return (new Date(ms).getUTCDay() + 6) % 7; }
+export function msToNextDay(ms: number): number { return 864e5 - (ms % 864e5); }
+
+// ------------------------------------------------------------------ variety director
+const jobAt: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4 };
+const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 };
+const mixAt = [1, 1, 2, 2, 3, 2, 3, 5];
+export function emptyMemory(): DirectorMemory { return { last: [], seen: {} }; }
+export function remember(m: DirectorMemory, s: ZoneSpec): void {
+  m.last.push({ biome: s.biome, job: s.job, rules: [...s.rules], mix: s.mix, time: s.time });
+  if (m.last.length > 8) m.last.shift();
+  for (const k of [`b:${s.biome}`, `j:${s.job}`, `m:${s.mix}`, ...s.rules.map((r) => `r:${r}`)]) m.seen[k] = Math.min(999, (m.seen[k] ?? 0) + 1);
+}
+export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSpec[], force?: { job?: JobId; rule?: RuleId | null }): ZoneSpec {
+  const last2 = m.last.slice(-2).map((z) => z.biome), last6 = m.last.slice(-6);
+  const fresh = (k: string) => (m.seen[k] ? 1 / (1 + 0.12 * m.seen[k]) : 3);
+  const recent = (f: (z: DirectorMemory["last"][number]) => boolean) => m.last.reduce((n, z, i) => (f(z) ? n + (i + 1) / m.last.length : n), 0);
+  const inTaken = (b: BiomeId) => taken.some((t) => t.biome === b);
+  let biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && !last2.includes(b.id) && !inTaken(b.id));
+  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && m.last.at(-1)?.biome !== b.id && !inTaken(b.id));
+  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && m.last.at(-1)?.biome !== b.id);
+  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level);
+  const biome = g.weighted(biomes, (b) => fresh(`b:${b.id}`) / (1 + recent((z) => z.biome === b.id))).id;
+  let jobs = ROUTE_JOBS.filter((j) => jobAt[j]! <= level && !last6.some((z) => z.biome === biome && z.job === j) && !taken.some((t) => t.job === j));
+  if (!jobs.length) jobs = ROUTE_JOBS.filter((j) => jobAt[j]! <= level);
+  const job = force?.job ?? g.weighted(jobs, (j) => fresh(`j:${j}`) / (1 + 1.5 * recent((z) => z.job === j)));
+  const mix = g.weighted(MIXES.map((_, i) => i).filter((i) => mixAt[i] <= level), (i) => fresh(`m:${i}`) / (1 + 1.5 * recent((z) => z.mix === i)));
+  const pRule = level <= 1 ? 0 : level < 4 ? 0.35 : level < 9 ? 0.6 : 0.8;
+  const rules: RuleId[] = force?.rule ? [force.rule] : [];
+  const n = (g.chance(pRule) ? 1 : 0) + (level >= 9 && g.chance(0.28) ? 1 : 0);
+  while (rules.length < n) {
+    const ok = RULE_IDS.filter((r) => !rules.includes(r) && !clash(r, rules, biome, job));
+    rules.push(g.weighted(ok, (r) => fresh(`r:${r}`) / (1 + 2 * recent((z) => z.rules.includes(r)))));
+  }
+  const times = [0, 1, 2, 3];
+  const time = rules.includes("blackout") ? 3 : g.weighted(times, (t) => 1 / (1 + 1.5 * recent((z) => z.time === t)));
+  return { seed: g.u32(), biome, job, rules, line: level, mix, time };
+}
+function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
+  const pair = (a: RuleId, b: RuleId) => (r === a && have.includes(b)) || (r === b && have.includes(a));
+  if (pair("downpour", "whiteout") || pair("blackout", "fog") || pair("restless", "lasttram")) return true;
+  if (biome === "galleria" && (r === "downpour" || r === "whiteout" || r === "fog")) return true;
+  if (r === "lasttram" && (job === "boss" || job === "vault" || job === "endless")) return true;
+  return false;
+}
+/** Share of all setups that repeat the one before. Used by the tests. */
+export function makeOffers(run: Run): Offer[] {
+  const g = new Rng(run.seed, `stop${run.stop}.${run.routeRerolls}`);
+  const boss = run.stop === run.stops - 1 && (run.mode === "line" || run.mode === "deep" || run.mode === "weekly");
+  if (run.mode === "raid" || boss) {
+    const z = pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss" });
+    return [{ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : "core" }];
+  }
+  if (run.mode === "night") {
+    const z = pickZone(g, run.memory, run.level, [], { job: "endless" });
+    z.rules = z.rules.filter((r) => r !== "lasttram");
+    return [{ spec: z, rec: recommendedPower(run.level), reward: null }];
+  }
+  if (run.mode === "daily") return [{ spec: pickZone(g, run.memory, run.level, []), rec: 0, reward: null }];
+  const out: Offer[] = [], slots = g.shuffle([...SLOT_IDS]);
+  // the very first stop teaches: breakers, no rule, plain crowds
+  if (run.mode === "line" && run.level === 1 && run.stop === 0 && !run.memory.last.length) { const z = pickZone(g, run.memory, 1, [], { job: "power", rule: null }); z.biome = "oldtown"; z.time = 0; z.mix = 0; return [{ spec: z, rec: recommendedPower(1), reward: slots[0] }]; }
+  for (let i = 0; i < run.cards; i++) {
+    const z = pickZone(g, run.memory, run.level, out.map((o) => o.spec), run.extraRule && i >= 0 ? { rule: run.extraRule } : undefined);
+    out.push({ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : slots[i % slots.length] });
+  }
+  return out;
+}
+/** Later stops in a line press a little harder; the terminus most of all. */
+const STOP_K = [0.88, 0.96, 1.04, 1.1];
+
+// ------------------------------------------------------------------ starting a run
+export interface StartOptions {
+  mode: Mode; level?: number; now: number; seed?: number; hall?: HallBonus;
+  /** Bell War: which stop, and the pairing's key */
+  war?: { stop: WarStop; bracket: BracketId }; raid?: { bracket: BracketId; tier: number };
+  extraRule?: RuleId | null; weapon?: WeaponId;
+}
+export function startRun(save: Save, o: StartOptions): Run {
+  const day = dayKey(o.now), week = weekKey(o.now);
+  const equal = o.mode === "daily" || o.mode === "weekly";
+  let seed = (o.seed ?? hashStr(`${save.id}|${save.stats.runs}|${o.mode}`)) >>> 0;
+  let level = Math.max(1, o.level ?? save.lineOpen), stops = 1, key = "", board: string | null = null, cards = routeCards(save);
+  let stats = computeStats(save, o.hall ?? NO_HALL), pw = powerOf(stats);
+  const br = bracketOf(pw);
+  const t1 = item(save, "tool"), t2 = item(save, "tool2"), b = item(save, "bell");
+  let ringer = save.ringer, weapons = [o.weapon ?? (t1?.kind as WeaponId) ?? RINGERS[ringer].weapon, (t2?.kind as WeaponId) ?? "crossbow"] as WeaponId[];
+  if (weapons[0] === weapons[1]) weapons = [weapons[0], weaponPool(save).find((w) => w !== weapons[0]) ?? "crossbow"];
+  let bell = (b?.kind as BellId) ?? "hand", gadget: GadgetId | null = save.gadget, pool = weaponPool(save), rerolls = findRerolls(save), memory: DirectorMemory = JSON.parse(JSON.stringify(save.director));
+  switch (o.mode) {
+    case "line": stops = 4; level = Math.min(level, 30, save.lineOpen); break;
+    case "deep": stops = 4; level = 30 + Math.max(1, (o.level ?? 31) - 30); board = "deep"; key = br; break;
+    case "single": level = Math.min(level, 30, save.lineOpen); break;
+    case "daily": seed = hashStr("daily|" + day); level = 6 + (seed % 5); key = day; board = "daily"; cards = 1; break;
+    case "weekly": seed = hashStr("weekly|" + week); level = 9 + (seed % 5); stops = 4; key = week; board = "weekly"; cards = 1; break;
+    case "night": seed = hashStr(`night|${week}|${br}`); level = BRACKETS[br].level; key = `${week}|${br}`; board = "night"; memory = emptyMemory(); break;
+    case "war": {
+      const w = o.war!; seed = w.stop.spec.seed; level = BRACKETS[w.bracket].level; board = "war"; key = `${week}|${w.stop.i}`;
+      stats = capStats(stats, BRACKETS[w.bracket].top); pw = powerOf(stats); break;
+    }
+    case "raid": seed = hashStr(`raid|${week}|${o.raid!.tier}`); level = Math.max(1, BRACKETS[o.raid!.bracket].level - 1 + o.raid!.tier); board = "raid"; key = `${week}`; memory = emptyMemory(); break;
+  }
+  if (equal) {
+    const g = new Rng(seed, "kit");
+    memory = emptyMemory();
+    ringer = g.pick(RINGER_IDS); const w = g.shuffle([...WEAPON_IDS]); weapons = [w[0], w[1]]; bell = g.pick(BELL_IDS); gadget = g.pick(GADGET_IDS);
+    stats = { ...FLAT_STATS }; pw = 100; pool = [...WEAPON_IDS]; rerolls = 1;
+  }
+  const run: Run = {
+    v: 1, id: `${o.mode}-${seed.toString(36)}-${save.stats.runs}`, mode: o.mode, seed, level, stop: 0, stops, ringer, stats, power: pw, pool,
+    heal: equal ? 0.35 : healShare(save.depot.infirmary) / 100, cards,
+    weapons, bell, gadget, finds: [], lv: 0, xp: 0, rerolls, hp: 1, equal, board, key, memory, offers: [], picked: [], played: [], current: null, over: "",
+    extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
+  };
+  run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
+  return run;
+}
+/** Swap the route cards for new ones. Returns false when none are left. */
+export function rerollRoute(run: Run, allowed: number): boolean {
+  if (run.equal || run.current || run.routeRerolls >= allowed || run.offers.length < 2) return false;
+  run.routeRerolls++; run.offers = makeOffers(run);
+  return true;
+}
+export function pickOffer(run: Run, i: number): ZoneConfig {
+  const o = run.offers[Math.max(0, Math.min(run.offers.length - 1, i))];
+  run.current = o; run.picked.push(run.offers.indexOf(o));
+  return configFor(run, o);
+}
+export function configFor(run: Run, o: Offer): ZoneConfig {
+  const k = run.stops > 1 ? STOP_K[Math.min(3, run.stop)] : 1;
+  const flat = run.equal ? 1 + 0.12 * run.stop : 0; // equal-kit runs use fixed strength
+  return {
+    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
+    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool],
+  };
+}
+/** Folds a finished zone into the run. Sets run.over when the run ends. */
+export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
+  if (!run.current) throw new Error("no zone in play");
+  run.played.push({ offer: run.current, result: r, inputs });
+  remember(run.memory, run.current.spec);
+  run.current = null;
+  run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; run.bell = r.bell; run.gadget = r.gadget;
+  if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
+  run.stop++;
+  run.hp = Math.min(1, r.hp + run.heal * run.stats.heal);
+  if (run.stop >= run.stops) { run.over = "cleared"; return; }
+  run.offers = makeOffers(run);
+}
+/** Ride home with what has been earned. Allowed between stops, never on equal-kit boards. */
+export function rideHome(run: Run): boolean {
+  if (run.over || run.current || run.stop === 0) return false;
+  run.over = "home";
+  return true;
+}
+export function runScore(run: Run): number { return run.played.reduce((n, p) => n + p.result.score, 0); }
+
+// ------------------------------------------------------------------ coming home
+export interface Haul {
+  power: { before: number; after: number };
+  xp: number; level: { before: number; after: number }; rank: { before: number; after: number };
+  scrap: number; bronze: number; meds: number; cores: number; marks: number; rescued: number;
+  items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number;
+  contracts: ContractDef[]; opened: string[]; score: number; best: boolean;
+}
+/** Pays a finished run into the save. Call once. */
+export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
+  if (!run.over) throw new Error("the run is still going");
+  const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[save.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
+  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, contracts: [], opened: [], score: runScore(run), best: false };
+  // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
+  const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
+  const f = run.equal ? 1 : payFactor(run.power, recommendedPower(run.level));
+  const xpMul = (run.equal ? computeStats(save, hall).xp : run.stats.xp) * f;
+  const lootMul = f * (1 + hall.loot) * (1 + (save.depot.bunkhouse ? 0.04 * save.depot.bunkhouse : 0));
+  const topXp = Math.max(...Object.values(save.ringerXp));
+  const catchUp = !run.equal && save.ringerXp[run.ringer] < topXp * 0.9 ? 2 : 1;
+  run.played.forEach((p, i) => {
+    const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.5;
+    h.xp += zoneXp(level, r) * xpMul;
+    h.scrap += r.scrap * yieldAt(level) * keep * lootMul; h.bronze += r.bronze * bronzeAt(level) * keep * lootMul; h.meds += r.meds * keep;
+    h.rescued += r.cleared ? r.rescued : 0;
+    if (r.cleared) {
+      h.marks += 15;
+      if (p.offer.reward === "core") h.cores += run.level > 30 ? 2 : 1;
+      const slot: SlotId | null = p.offer.reward === "core" ? new Rng(run.seed, "boss" + i).pick(SLOT_IDS) : p.offer.reward;
+      if (slot) {
+        const d = makeDrop(run.seed, `${run.stop}.${i}`, Math.min(30, run.level), slot, save.pity, save.nextItem++, weaponPool(save), bellPool(save));
+        save.pity = d.pity; save.items.push(d.item);
+        h.items.push({ item: d.item, name: itemName(d.item), slot: slotName(slot), lucky: d.lucky });
+      }
+    }
+    save.stats.zones++; save.stats.kills += r.kills; save.stats.hazard += r.hazardKills; save.stats.takedowns += r.takedowns;
+    save.stats.bestPeal = Math.max(save.stats.bestPeal, r.bestPeal); if (r.bestPeal >= 50) save.stats.fullPeals++;
+    if (!run.equal) for (const w of new Set(r.weapons)) save.mastery[w] = (save.mastery[w] ?? 0) + Math.round((r.kills * 0.12 + (r.cleared ? 14 : 0)) * f);
+    h.contracts.push(...workContracts(save, r, configFor({ ...run, stop: i }, p.offer)));
+  });
+  h.xp = Math.round(h.xp); h.scrap = Math.round(h.scrap); h.bronze = Math.round(h.bronze); h.meds = Math.round(h.meds);
+  save.scrap += h.scrap; save.bronze += h.bronze; save.meds += h.meds; save.cores += h.cores; save.marks += h.marks; save.rescued += h.rescued;
+  const who = run.equal ? save.ringer : run.ringer;
+  save.ringerXp[who] += Math.round(h.xp * catchUp); save.totalXp += h.xp;
+  save.stats.runs++;
+  if (h.score > save.stats.bestScore) { save.stats.bestScore = h.score; h.best = true; }
+  if (!run.equal && run.mode !== "war" && run.mode !== "raid") save.director = run.memory;
+  if (run.mode === "line" && run.over === "cleared") {
+    save.linesDone[run.level] = Math.max(save.linesDone[run.level] ?? 0, h.score);
+    if (run.level === save.lineOpen) {
+      save.lineOpen = Math.min(31, save.lineOpen + 1);
+      h.opened.push(save.lineOpen <= 30 ? `Line ${save.lineOpen} is open` : "The Deep Line is open");
+      if (save.lineOpen === 3) h.opened.push("Guilds are open");
+      for (const id of RINGER_IDS) if (!save.ringersOwned.includes(id) && save.lineOpen >= RINGER_AT[id]) { save.ringersOwned.push(id); h.opened.push(`${RINGERS[id].name} joins the depot`); }
+    }
+  }
+  if (run.mode === "deep" && run.over === "cleared") { const d = run.level - 30; if (d > save.deepest) { save.deepest = d; h.opened.push(`Depth ${d} reached`); } }
+  h.level.after = levelFromXp(save.ringerXp[who]).lv; h.rank.after = rankFromXp(save.totalXp).rank; h.pity = save.pity; h.power.after = power(save, hall);
+  return h;
+}
+/** Three rules to choose from before each depth of the Deep Line. */
+export function deepRules(save: Save, depth: number): RuleId[] {
+  const g = new Rng(hashStr(`${save.id}|deep|${depth}|${save.stats.runs}`), "rules");
+  return g.shuffle([...RULE_IDS].filter((r) => r !== "lasttram")).slice(0, 3);
+}
+export { warStops };

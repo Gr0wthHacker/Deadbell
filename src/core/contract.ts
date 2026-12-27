@@ -1,0 +1,42 @@
+/** Shapes shared by the simulation, the lasting progression, the server and the screens. */
+import type { BellId, FoeId, GadgetId, RingerId, WeaponId } from "./data";
+import type { ZoneSpec } from "./gen/zone";
+
+/** Lasting growth, already added up. Everything is 1 (or 0) on equal-kit boards. */
+export interface Stats {
+  dmg: number; hp: number; resist: number; crit: number; critDmg: number;
+  bellCd: number; bellTime: number; bellReach: number; gadget: number; hazard: number; run: number; heal: number; luck: number; xp: number;
+}
+export const FLAT_STATS: Stats = { dmg: 1, hp: 1, resist: 0, crit: 0, critDmg: 1.5, bellCd: 1, bellTime: 1, bellReach: 1, gadget: 0, hazard: 1, run: 1, heal: 1, luck: 0, xp: 1 };
+
+export interface ZoneConfig {
+  spec: ZoneSpec;
+  ringer: RingerId; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
+  /** finds carried in from earlier stops */
+  finds: string[]; level: number; xp: number; rerolls: number;
+  /** health on arrival, 0 to 1 */
+  hp: number;
+  stats: Stats;
+  /** foe health and damage multipliers for this zone level */
+  foeHp: number; foeDmg: number;
+  ranked: boolean;
+  /** weapons the draft may offer */
+  pool: WeaponId[];
+}
+export interface ZoneResult {
+  cleared: boolean; died: boolean; seconds: number;
+  score: number; parts: { kills: number; peals: number; job: number; side: number; caches: number; time: number; health: number; rules: number };
+  kills: number; hazardKills: number; takedowns: number; killsBy: Partial<Record<FoeId, number>>;
+  noise: number; stirMax: number; bestPeal: number;
+  scrap: number; bronze: number; meds: number; rescued: number; drops: number;
+  finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
+}
+/** One tick of player input. dir and aim are 0-63 (64ths of a turn). */
+export interface Input {
+  dir: number; mag: 0 | 1 | 2;
+  /** bit flags, see B */
+  b: number; aim: number; dist: number;
+  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip */
+  pick: number;
+}
+export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, hold: 32, quit: 64 } as const;

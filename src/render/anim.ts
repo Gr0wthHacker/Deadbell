@@ -1,0 +1,440 @@
+/** Character animation. Clips are written as code over a 17-bone body, solved with forward
+ *  kinematics on each mesh's own joints, and stored as bone matrices in one texture. */
+import * as THREE from "three";
+
+export const BONES = 17;
+const TAU = Math.PI * 2;
+const PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15];
+const HIPS = 0, SPINE = 1, CHEST = 2, NECK = 3, HEAD = 4, ARML = 5, FOREL = 6, HANDL = 7, ARMR = 8, FORER = 9, HANDR = 10, THIGHL = 11, SHINL = 12, FOOTL = 13, THIGHR = 14, SHINR = 15, FOOTR = 16;
+
+export type ClipName =
+  | "idle" | "creep" | "run" | "dash" | "aim" | "throw" | "takedown" | "hurt" | "fall" | "fallf" | "walk" | "rush" | "windup" | "strike"
+  | "crawl" | "scream" | "spit" | "sway" | "burn" | "stagger" | "charge" | "carry" | "work" | "sit";
+interface ClipDef { dur: number; fps: number; loop: boolean }
+export const CLIPS: Record<ClipName, ClipDef> = {
+  idle: { dur: 2.4, fps: 15, loop: true }, creep: { dur: 1.0, fps: 30, loop: true }, run: { dur: 0.62, fps: 30, loop: true },
+  dash: { dur: 0.3, fps: 30, loop: false }, aim: { dur: 1.6, fps: 15, loop: true }, throw: { dur: 0.45, fps: 30, loop: false },
+  takedown: { dur: 0.55, fps: 30, loop: false }, hurt: { dur: 0.35, fps: 30, loop: false }, fall: { dur: 0.9, fps: 30, loop: false },
+  fallf: { dur: 0.9, fps: 30, loop: false }, walk: { dur: 1.4, fps: 24, loop: true }, rush: { dur: 0.62, fps: 30, loop: true },
+  windup: { dur: 0.5, fps: 30, loop: false }, strike: { dur: 0.4, fps: 30, loop: false }, crawl: { dur: 0.95, fps: 24, loop: true },
+  scream: { dur: 1.4, fps: 24, loop: false }, spit: { dur: 0.8, fps: 24, loop: false }, sway: { dur: 2.4, fps: 15, loop: true },
+  burn: { dur: 0.7, fps: 24, loop: true }, stagger: { dur: 0.7, fps: 24, loop: false }, charge: { dur: 0.5, fps: 30, loop: true },
+  carry: { dur: 1.6, fps: 15, loop: true }, work: { dur: 1.0, fps: 24, loop: true }, sit: { dur: 3.0, fps: 12, loop: true },
+};
+const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit"];
+const FOE: ClipName[] = ["idle", "walk", "rush", "windup", "strike", "hurt", "fall", "fallf", "sway", "burn", "stagger"];
+const ALIAS: Partial<Record<ClipName, ClipName[]>> = {
+  creep: ["walk"], run: ["rush", "walk"], dash: ["rush"], aim: ["idle"], throw: ["strike"], takedown: ["strike"], carry: ["idle"], work: ["strike", "idle"],
+  sit: ["idle"], walk: ["creep", "crawl"], rush: ["run", "crawl"], windup: ["throw"], strike: ["throw"], crawl: ["walk", "creep"], scream: ["windup", "hurt"], spit: ["windup", "hurt"],
+  sway: ["idle"], burn: ["stagger"], charge: ["rush", "run"], fallf: ["fall"], stagger: ["hurt"],
+};
+
+/** How one body carries itself. Angles in radians. */
+interface Style {
+  kind?: "human" | "foe" | "crawl" | "choir" | "dog";
+  hunch: number; head: number; headRoll: number; armF: [number, number]; armOut: number; elbow: [number, number];
+  limp: number; lurch: number; twitch: number; stride: number; heavy: number; stiff: number; extra?: ClipName[]; pole?: boolean;
+}
+const S = (o: Partial<Style>): Style => ({ hunch: 0.2, head: 0, headRoll: 0, armF: [0.2, 0.2], armOut: -0.25, elbow: [0.4, 0.4], limp: 0, lurch: 0.12, twitch: 0, stride: 1, heavy: 0, stiff: 0, kind: "foe", ...o });
+const H = S({ kind: "human", hunch: 0.04, armF: [0.05, 0.05], elbow: [0.35, 0.35], armOut: -0.3 });
+export const STYLES: Record<string, Style> = {
+  mara: H, wren: S({ ...H, hunch: 0.09, stride: 1.06 }), odell: S({ ...H, hunch: 0.0, heavy: 0.5, stride: 0.9, armOut: -0.14 }), ash: S({ ...H, hunch: 0.05, armOut: -0.2 }),
+  survivor_a: S({ ...H, hunch: 0.12 }), survivor_b: S({ ...H, hunch: 0.16 }),
+  drifter_a: S({ hunch: 0.3, headRoll: 0.35, armF: [1.05, 0.15], elbow: [0.5, 0.25], limp: 0.75, lurch: 0.16 }),
+  drifter_b: S({ hunch: 0.22, head: -0.25, headRoll: -0.15, armF: [1.25, 1.1], elbow: [0.25, 0.4], limp: 0.3, lurch: 0.1 }),
+  drifter_c: S({ hunch: 0.5, head: -0.3, headRoll: -0.5, armF: [0.35, 0.5], elbow: [0.9, 0.2], limp: 0.5, lurch: 0.22, twitch: 0.3 }),
+  skitter: S({ hunch: 0.85, head: -0.75, armF: [0.35, 0.35], armOut: 0.25, elbow: [1.5, 1.5], lurch: 0.08, twitch: 1, stride: 1.35 }),
+  listener: S({ hunch: 0.42, head: -0.2, headRoll: 0.25, armF: [0.75, 0.75], armOut: 0.1, elbow: [1.5, 1.5], lurch: 0.06, twitch: 0.5 }),
+  blister: S({ hunch: -0.05, head: 0.15, armF: [0.2, 0.2], armOut: 0.5, elbow: [0.45, 0.45], lurch: 0.2, heavy: 0.6, stride: 0.65 }),
+  slab: S({ hunch: 0.2, head: 0.1, armF: [0.75, 0.55], armOut: 0.0, elbow: [1.35, 1.0], lurch: 0.12, heavy: 1, stride: 0.75 }),
+  gob: S({ hunch: 0.35, head: -0.35, armF: [0.1, 0.1], armOut: 0.15, elbow: [0.7, 0.7], lurch: 0.12, extra: ["spit"] }),
+  crier: S({ hunch: -0.12, head: -0.45, armF: [-0.1, -0.1], armOut: -0.05, elbow: [0.3, 0.3], lurch: 0.08, twitch: 0.4, extra: ["scream"] }),
+  low: S({ kind: "crawl", hunch: 0.1, twitch: 0.3, extra: ["crawl"] }),
+  echo: S({ hunch: 0.3, headRoll: 0.6, armF: [0.3, 0.7], elbow: [0.6, 1.1], limp: 0.4, twitch: 0.7, extra: ["scream"] }),
+  mender: S({ hunch: 0.75, head: -0.55, armF: [0.55, 0.7], armOut: 0.0, elbow: [1.3, 1.5], limp: 0.3, lurch: 0.08, extra: ["scream"] }),
+  sexton: S({ hunch: 0.32, head: -0.1, armF: [0.3, 0.45], armOut: 0.05, elbow: [0.5, 0.75], limp: 0.15, lurch: 0.14, heavy: 1, stride: 0.95, extra: ["scream"] }),
+  haulback: S({ hunch: 0.55, head: -0.4, armF: [0.35, 0.35], armOut: 0.25, elbow: [0.55, 0.55], lurch: 0.16, heavy: 1, stride: 0.8, extra: ["charge", "scream"] }),
+  choir: S({ kind: "choir", hunch: 0.05, lurch: 0.1, heavy: 0.6, stride: 0.5, extra: ["scream"] }),
+  lamplighter: S({ hunch: 0.3, head: -0.1, armF: [0.15, 0.95], armOut: -0.1, elbow: [0.3, 1.1], limp: 0.1, lurch: 0.08, stride: 0.9, extra: ["scream"], pole: true }),
+  marked: S({ hunch: 0.45, head: -0.3, armF: [0.35, 0.35], armOut: 0.2, elbow: [0.8, 0.8], lurch: 0.14, heavy: 0.5, stride: 1.1, extra: ["scream"] }),
+  dog: S({ kind: "dog", hunch: 0 }),
+};
+const FALLBACK = S({});
+
+/** Joint angles for one frame: x, y, z per bone, plus a root shift. */
+class Pose {
+  r = new Float32Array(BONES * 3); ox = 0; oy = 0; oz = 0;
+  clear() { this.r.fill(0); this.ox = this.oy = this.oz = 0; }
+  a(b: number, x: number, y = 0, z = 0) { const i = b * 3; this.r[i] += x; this.r[i + 1] += y; this.r[i + 2] += z; }
+  mix(o: Pose, t: number) { for (let i = 0; i < this.r.length; i++) this.r[i] += (o.r[i] - this.r[i]) * t; this.ox += (o.ox - this.ox) * t; this.oy += (o.oy - this.oy) * t; this.oz += (o.oz - this.oz) * t; }
+}
+const sin = Math.sin, cos = Math.cos;
+const ease = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const bump = (t: number, a: number, b: number, c: number) => ease((t - a) / (b - a)) * (1 - ease((t - b) / (c - b)));
+const key = (t: number, ks: [number, number][]) => {
+  if (t <= ks[0][0]) return ks[0][1];
+  for (let i = 1; i < ks.length; i++) if (t <= ks[i][0]) return ks[i - 1][1] + (ks[i][1] - ks[i - 1][1]) * ease((t - ks[i - 1][0]) / (ks[i][0] - ks[i - 1][0]));
+  return ks[ks.length - 1][1];
+};
+
+/** relaxed stance shared by every upright clip */
+function stance(p: Pose, s: Style, k = 1) {
+  p.a(SPINE, s.hunch * 0.45 * k); p.a(CHEST, s.hunch * 0.55 * k);
+  p.a(NECK, -s.hunch * 0.35 * k + s.head * 0.4, 0, s.headRoll * 0.4); p.a(HEAD, -s.hunch * 0.35 * k + s.head * 0.6, 0, s.headRoll * 0.6);
+  p.a(ARML, -s.armF[0], 0, s.armOut); p.a(ARMR, -s.armF[1], 0, -s.armOut);
+  p.a(FOREL, -s.elbow[0]); p.a(FORER, -s.elbow[1]);
+}
+/** two legs through one cycle. amp in radians, knee lift, u in [0,1) */
+function legs(p: Pose, u: number, amp: number, knee: number, crouch: number, limp = 0, h = 1) {
+  for (let i = 0; i < 2; i++) {
+    const ph = TAU * (u + i * 0.5), T = i ? THIGHR : THIGHL, K = i ? SHINR : SHINL, F = i ? FOOTR : FOOTL;
+    const drag = i ? 1 - limp * 0.65 : 1, dk = i ? 1 - limp * 0.85 : 1;
+    const sw = sin(ph) * amp * drag;
+    const lift = Math.max(0, cos(ph)); // foot is off the ground while swinging forward
+    const kn = crouch * 1.9 + knee * lift * lift * dk + 0.08;
+    p.a(T, -sw - crouch - knee * 0.28 * lift * dk, i ? -limp * 0.35 : 0, i ? -limp * 0.1 : 0);
+    p.a(K, kn);
+    p.a(F, -kn + crouch + sw * 0.55 + knee * 0.35 * lift);
+  }
+  p.oy -= h * (0.5 * (1 - cos(crouch)) + 0.5 * (1 - cos(crouch * 0.9)) + (1 - cos(amp * 0.8 * Math.abs(sin(TAU * u)))) * 0.42);
+}
+const jit = (u: number, n: number) => sin(TAU * u * n) * 0.6 + sin(TAU * u * (n * 2 + 1) + 1.7) * 0.4;
+
+function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
+  const w = TAU * u, hv = s.heavy;
+  const human = s.kind === "human";
+  switch (c) {
+    case "idle": {
+      stance(p, s); const b = sin(w);
+      p.a(CHEST, b * 0.03); p.a(HEAD, -b * 0.02, sin(w + 1) * (human ? 0.12 : 0.18), human ? 0 : sin(w) * 0.08);
+      p.a(ARML, b * 0.03, 0, b * 0.02); p.a(ARMR, -b * 0.03, 0, -b * 0.02);
+      p.a(HIPS, 0, 0, human ? 0.02 : sin(w) * s.lurch * 0.35); p.a(SPINE, 0, sin(w + .5) * 0.04, human ? -0.02 : -sin(w) * s.lurch * 0.3);
+      p.a(THIGHL, -0.06, 0.12, 0.05); p.a(THIGHR, 0.06, -0.12, -0.05); p.a(SHINL, 0.08); p.a(SHINR, 0.05); p.a(FOOTL, -0.02); p.a(FOOTR, -0.1);
+      p.oy = -0.006 * hip + b * 0.004;
+      if (s.twitch) { const t = bump(u, 0.55, 0.6, 0.72) * s.twitch; p.a(HEAD, 0.1 * t, -0.5 * t, 0.35 * t); p.a(ARMR, -0.3 * t); }
+      break;
+    }
+    case "creep": {
+      stance(p, s); legs(p, u, 0.42, 0.75, 0.42, 0, hip);
+      p.a(SPINE, 0.22); p.a(CHEST, 0.22 + sin(2 * w) * 0.02); p.a(NECK, -0.2); p.a(HEAD, -0.2, sin(w) * 0.12);
+      p.a(HIPS, 0, sin(w) * 0.12, 0); p.a(SPINE, 0, -sin(w) * 0.16);
+      p.a(ARML, -0.35 - sin(w) * -0.18, 0, 0.18); p.a(ARMR, -0.55 - sin(w) * 0.18, 0, -0.18); p.a(FOREL, -0.85); p.a(FORER, -0.95);
+      break;
+    }
+    case "run": {
+      stance(p, s); legs(p, u, 0.82 * s.stride, 1.35, 0.16, 0, hip);
+      p.oy += Math.abs(cos(w)) * 0.05 * hip - 0.01;
+      p.a(SPINE, 0.12 + hv * 0.05); p.a(CHEST, 0.1); p.a(HEAD, -0.12);
+      p.a(HIPS, 0, sin(w) * 0.2, cos(w) * 0.04); p.a(SPINE, 0, -sin(w) * 0.22, -cos(w) * 0.03); p.a(CHEST, 0, -sin(w) * 0.2); p.a(NECK, 0, sin(w) * 0.2);
+      p.a(ARML, sin(w) * 0.85 + 0.1, 0, 0.1); p.a(ARMR, -sin(w) * 0.85 + 0.1, 0, -0.1); p.a(FOREL, -0.95 + sin(w) * 0.25); p.a(FORER, -0.95 - sin(w) * 0.25);
+      break;
+    }
+    case "dash": {
+      const t = u, k = bump(t, 0, 0.45, 1.0) * 0.9 + 0.1;
+      stance(p, s); p.a(SPINE, 0.45 * k); p.a(CHEST, 0.4 * k); p.a(HEAD, -0.55 * k);
+      p.a(THIGHL, -1.15 * k); p.a(SHINL, 1.25 * k); p.a(THIGHR, 0.75 * k); p.a(SHINR, 0.6 * k); p.a(FOOTR, 0.4 * k);
+      p.a(ARML, 1.0 * k, 0, 0.35 * k); p.a(ARMR, 0.8 * k, 0, -0.35 * k); p.a(FOREL, -0.4 * k); p.a(FORER, -0.4 * k); p.oy = -0.22 * k * hip;
+      break;
+    }
+    case "aim": case "carry": {
+      const b = sin(w) * 0.015;
+      stance(p, { ...s, armF: [0, 0], armOut: 0, elbow: [0, 0] });
+      if (c === "aim") { // right hand on the grip, left hand forward under the barrel
+        p.a(CHEST, 0.06 + b, -0.32); p.a(NECK, 0, 0.16); p.a(HEAD, 0, 0.16, 0.05);
+        p.a(ARMR, -0.72 + b, 0.18, 0.2); p.a(FORER, -0.92, 0.42); p.a(HANDR, 0, -0.1);
+        p.a(ARML, -1.22 + b, -0.5, -0.42); p.a(FOREL, -0.42, -0.5); p.a(HANDL, -0.2);
+      } else {
+        p.a(CHEST, -0.12 + b); p.a(ARML, -0.75 + b, -0.35, -0.2); p.a(ARMR, -0.75 + b, 0.35, 0.2); p.a(FOREL, -0.95, -0.35); p.a(FORER, -0.95, 0.35); p.a(HEAD, -0.05);
+      }
+      break;
+    }
+    case "throw": {
+      stance(p, s);
+      const pull = bump(u, 0, 0.35, 0.55), fling = bump(u, 0.35, 0.6, 1);
+      p.a(ARMR, 0.6 * pull - 2.3 * fling - 0.9 * pull, 0, -0.9 * pull - 0.1 * fling); p.a(FORER, -1.5 * pull - 0.1 * fling);
+      p.a(CHEST, -0.12 * pull + 0.3 * fling, -0.55 * pull + 0.6 * fling); p.a(SPINE, 0.12 * fling, -0.2 * pull + 0.25 * fling); p.a(HEAD, 0, 0.35 * pull - 0.4 * fling);
+      p.a(ARML, -0.7 * pull + 0.35 * fling, 0, 0.3 * pull); p.a(THIGHL, -0.3 * fling - 0.2 * pull); p.a(SHINL, 0.3 * fling); p.a(THIGHR, 0.25 * fling); p.oy = -0.03 * fling;
+      break;
+    }
+    case "takedown": {
+      stance(p, s);
+      const g = bump(u, 0, 0.3, 1.0), st = bump(u, 0.25, 0.5, 0.95);
+      legs(p, 0.25, 0.5 * g, 0, 0.35 * g, 0, hip); p.oz = 0.12 * g;
+      p.a(SPINE, 0.25 * g + 0.15 * st); p.a(CHEST, 0.15 * g + 0.2 * st, 0.5 * g - 0.9 * st); p.a(HEAD, -0.3 * g);
+      p.a(ARML, -1.5 * g, -0.7 * g, 0.1); p.a(FOREL, -0.9 * g, -0.4 * g); p.a(ARMR, 0.4 * g - 1.9 * st, 0, -0.35 * g + 0.3 * st); p.a(FORER, -1.7 * g + 1.3 * st);
+      break;
+    }
+    case "hurt": {
+      stance(p, s); const k = bump(u, 0, 0.25, 1);
+      p.a(SPINE, -0.28 * k, 0.25 * k); p.a(CHEST, -0.25 * k, 0.2 * k); p.a(HEAD, -0.35 * k, 0, 0.25 * k); p.a(ARML, 0.4 * k, 0, 0.55 * k); p.a(ARMR, 0.3 * k, 0, -0.55 * k);
+      p.a(THIGHL, 0.2 * k); p.a(THIGHR, -0.2 * k); p.a(SHINR, 0.35 * k); p.oy = -0.03 * k; p.oz = -0.06 * k;
+      break;
+    }
+    case "stagger": {
+      stance(p, s); const k = Math.sin(Math.PI * Math.min(1, u)) , q = sin(u * 9);
+      p.a(HIPS, 0, 0.2 * q * k); p.a(SPINE, -0.3 * k, 0.3 * q * k, 0.2 * q * k); p.a(CHEST, -0.2 * k); p.a(HEAD, 0.3 * k * q, 0.2 * k, 0.3 * k);
+      p.a(ARML, 0.2 * k, 0, 1.0 * k); p.a(ARMR, 0.2 * k, 0, -0.9 * k); legs(p, u * 0.7, 0.42 * k, 0.4 * k, 0.14 * k, 0, hip); p.oz = -0.1 * k;
+      break;
+    }
+    case "walk": {
+      stance(p, s); legs(p, u, 0.42 * s.stride, 0.62 * (1 - hv * 0.35), 0.1 + hv * 0.08, s.limp, hip);
+      const lr = sin(w), step = Math.abs(sin(w));
+      p.a(HIPS, 0, lr * 0.1, -cos(w) * s.lurch * 0.5); p.a(SPINE, step * s.lurch * 0.5, -lr * 0.12, cos(w) * s.lurch * 0.9); p.a(CHEST, step * s.lurch * 0.4, -lr * 0.08, cos(w) * s.lurch * 0.6);
+      p.a(NECK, 0, lr * 0.05, -cos(w) * s.lurch * 0.5); p.a(HEAD, -step * s.lurch * 0.6, lr * 0.08, -cos(w - 0.6) * s.lurch * 0.9);
+      p.ox = -cos(w) * s.lurch * 0.18 * hip; p.oy -= s.limp * 0.035 * Math.max(0, -lr) * hip;
+      const loose = 1 - 0.6 * Math.min(1, s.armF[0]);
+      p.a(ARML, lr * 0.22 * loose + sin(w * 2 + 1) * 0.05, 0, cos(w) * 0.06); p.a(ARMR, -lr * 0.22 * (1 - 0.6 * Math.min(1, s.armF[1])) + sin(w * 2) * 0.05, 0, cos(w) * 0.06);
+      p.a(FOREL, sin(w * 2) * 0.1); p.a(FORER, sin(w * 2 + 2) * 0.1);
+      if (s.twitch) { p.a(HEAD, jit(u, 3) * 0.12 * s.twitch, jit(u, 2) * 0.16 * s.twitch, jit(u, 4) * 0.1 * s.twitch); p.a(HANDL, jit(u, 5) * 0.4 * s.twitch); p.a(HANDR, jit(u, 4) * 0.4 * s.twitch); }
+      break;
+    }
+    case "rush": case "charge": {
+      const ch = c === "charge";
+      stance(p, s, ch ? 1.35 : 1.15); legs(p, u, (ch ? 0.8 : 0.72) * s.stride, 1.15 - hv * 0.3, 0.2 + hv * 0.06, s.limp * 0.4, hip);
+      const lr = sin(w);
+      p.oy += Math.abs(cos(w)) * (0.05 - hv * 0.02) * hip;
+      p.a(SPINE, 0.16 + (ch ? 0.25 : 0), -lr * 0.2); p.a(CHEST, 0.1, -lr * 0.12, cos(w) * s.lurch * 0.5); p.a(HIPS, 0, lr * 0.16, -cos(w) * s.lurch * 0.4); p.a(HEAD, -0.2 - (ch ? 0.15 : 0), lr * 0.14, cos(w) * 0.08);
+      if (ch) { p.a(ARML, -0.35 + lr * 0.12, 0, -0.1); p.a(ARMR, -0.35 - lr * 0.12, 0, 0.1); p.a(FOREL, -0.4); p.a(FORER, -0.4); }
+      else if (s.armF[0] < 0.6 || s.twitch > 0.6) { p.a(ARML, lr * 0.75 - 0.25, 0, 0.1); p.a(ARMR, -lr * 0.75 - 0.25, 0, -0.1); }
+      else { p.a(ARML, -0.35 + lr * 0.2); p.a(ARMR, -0.55 - lr * 0.25); }
+      if (s.twitch) p.a(HEAD, jit(u, 2) * 0.12 * s.twitch, 0, jit(u, 3) * 0.14 * s.twitch);
+      break;
+    }
+    case "windup": {
+      stance(p, s); const k = ease(u / 0.85), q = sin(u * 40) * 0.02 * k;
+      p.a(SPINE, -0.28 * k + q); p.a(CHEST, -0.32 * k, -0.35 * k); p.a(HEAD, -0.1 * k + q, 0.25 * k);
+      p.a(ARMR, -1.55 * k - 0.4 * hv * k, 0, -0.5 * k); p.a(FORER, -0.55 * k); p.a(ARML, -0.7 * k - 0.5 * hv * k, 0, 0.4 * k); p.a(FOREL, -0.5 * k);
+      p.a(THIGHR, 0.25 * k); p.a(SHINR, 0.2 * k); p.a(THIGHL, -0.25 * k); p.a(SHINL, 0.3 * k); p.oy = -0.04 * k * hip; p.oz = -0.06 * k;
+      break;
+    }
+    case "strike": {
+      upright(p, "windup", 1, s, hip); const e = POSE2; e.clear(); stance(e, s);
+      e.a(SPINE, 0.38); e.a(CHEST, 0.42, 0.55); e.a(HEAD, -0.35, -0.3); e.a(ARMR, -0.95, 0, 0.35); e.a(FORER, 0.25); e.a(ARML, -0.75, 0, -0.15); e.a(FOREL, 0.15);
+      e.a(THIGHL, -0.55); e.a(SHINL, 0.45); e.a(THIGHR, 0.45); e.a(SHINR, 0.2); e.oy = -0.1 * hip; e.oz = 0.22 * hip;
+      p.mix(e, ease(u / 0.38)); const r = POSE2; r.clear(); stance(r, s); p.mix(r, ease((u - 0.6) / 0.4));
+      break;
+    }
+    case "scream": {
+      stance(p, s); const k = key(u, [[0, 0], [0.18, -0.5], [0.32, 1], [0.8, 1], [1, 0]]), q = u > 0.28 && u < 0.85 ? sin(u * 110) * 0.03 : 0;
+      p.a(SPINE, -0.25 * k + q); p.a(CHEST, -0.38 * k + q); p.a(NECK, -0.25 * k); p.a(HEAD, -0.45 * k + q * 2, q * 2); p.a(ARML, 0.55 * k, 0, 0.75 * k + q); p.a(ARMR, 0.55 * k, 0, -0.75 * k - q);
+      p.a(FOREL, 0.1 * k); p.a(FORER, 0.1 * k); p.a(THIGHL, -0.15 * k, 0.2 * k, 0.15 * k); p.a(THIGHR, -0.05 * k, -0.2 * k, -0.15 * k); p.a(SHINL, 0.25 * k); p.a(SHINR, 0.2 * k); p.oy = -0.03 * k * hip;
+      break;
+    }
+    case "spit": {
+      stance(p, s); const a = bump(u, 0, 0.45, 0.6), b = bump(u, 0.48, 0.62, 1);
+      p.a(SPINE, -0.35 * a + 0.3 * b); p.a(CHEST, -0.4 * a + 0.4 * b); p.a(NECK, -0.35 * a + 0.3 * b); p.a(HEAD, -0.35 * a + 0.1 * b); p.a(ARML, 0.4 * a + 0.5 * b, 0, 0.5 * a); p.a(ARMR, 0.4 * a + 0.5 * b, 0, -0.5 * a);
+      p.a(THIGHL, -0.25 * b); p.a(SHINL, 0.3 * b); p.oz = -0.05 * a + 0.08 * b; p.oy = -0.03 * b;
+      break;
+    }
+    case "sway": {
+      stance(p, { ...s, armF: [0.05, 0.05], elbow: [0.15, 0.15], hunch: s.hunch * 0.6 }); const a = sin(w), b = cos(w);
+      p.a(HIPS, 0, b * 0.05, a * 0.08); p.a(SPINE, 0, 0, a * 0.1); p.a(CHEST, 0, b * 0.08, a * 0.1); p.a(HEAD, 0.12, b * 0.1, -a * 0.28 + s.headRoll * 0.3);
+      p.a(ARML, a * 0.1, 0, a * 0.12); p.a(ARMR, a * 0.1, 0, a * 0.12); p.ox = -a * 0.06 * hip; p.a(THIGHL, 0, 0.1, -a * 0.1); p.a(THIGHR, 0, -0.1, -a * 0.1); p.a(SHINL, 0.06); p.a(SHINR, 0.06);
+      break;
+    }
+    case "burn": {
+      stance(p, s); legs(p, u, 0.6, 0.9, 0.15, 0, hip); const a = sin(w), b = cos(w * 2);
+      p.a(SPINE, -0.1 + b * 0.12, a * 0.35, a * 0.12); p.a(CHEST, b * 0.1, a * 0.3); p.a(HEAD, -0.3 + b * 0.2, -a * 0.5, a * 0.3);
+      p.a(ARML, -1.7 + s.armF[0] + sin(w * 2 + 1) * 0.7, 0, 0.7 + a * 0.4); p.a(ARMR, -1.7 + s.armF[1] + sin(w * 2 + 3) * 0.7, 0, -0.7 + a * 0.4); p.a(FOREL, -0.5 + b * 0.4); p.a(FORER, -0.5 - b * 0.4);
+      break;
+    }
+    case "work": {
+      stance(p, s); legs(p, 0.25, 0.12, 0, 0.5, 0, hip); const a = sin(w);
+      p.a(SPINE, 0.3); p.a(CHEST, 0.25 + a * 0.05, a * 0.06); p.a(HEAD, -0.05); p.a(ARML, -0.85 + a * 0.2, -0.2, -0.05); p.a(ARMR, -0.85 - a * 0.25, 0.2, 0.05); p.a(FOREL, -0.75 - a * 0.2); p.a(FORER, -0.75 + a * 0.25);
+      break;
+    }
+    case "sit": {
+      const b = sin(w); stance(p, s); p.a(THIGHL, -1.5, 0.15); p.a(THIGHR, -1.5, -0.15); p.a(SHINL, 1.45); p.a(SHINR, 1.35); p.a(SPINE, 0.18 + b * 0.01); p.a(CHEST, 0.12 + b * 0.02);
+      p.a(ARML, -0.5, 0, 0.05); p.a(ARMR, -0.5, 0, -0.05); p.a(FOREL, -0.5); p.a(FORER, -0.5); p.a(HEAD, -0.05, sin(w) * 0.14); p.oy = -hip * 0.52;
+      break;
+    }
+    case "fall": case "fallf": {
+      // knees give, the body tips, then settles flat on the ground
+      const back = c === "fall", dir = back ? -1 : 1;
+      const buckle = bump(u, 0, 0.28, 0.75), tip = key(u, [[0, 0], [0.18, 0.12], [0.62, 1.03], [0.74, 0.96], [0.86, 1], [1, 1]]);
+      stance(p, s, 1 - ease(u * 1.6)); const down = key(u, [[0, 0], [0.62, 1], [0.72, 0.95], [0.85, 1], [1, 1]]);
+      p.a(HIPS, dir * tip * Math.PI * 0.5 * 0.98, 0.15 * tip, 0);
+      p.oy = -(hip - LIE) * down; p.oz = dir * -0.35 * hip * tip * 0.4 + (back ? 0.12 : -0.1);
+      p.a(THIGHL, -buckle * 0.9 - (back ? 0.12 : -0.1) * tip, 0.2 * tip, 0.18 * tip); p.a(SHINL, buckle * 1.3 + (back ? 0.35 : 0.1) * tip); p.a(THIGHR, -buckle * 0.6, -0.2 * tip, -0.16 * tip); p.a(SHINR, buckle * 1.0 + 0.1 * tip);
+      p.a(ARML, s.armF[0] * tip - buckle * 0.6, 0, (0.9 - s.armOut) * tip); p.a(ARMR, s.armF[1] * tip - buckle * 0.4, 0, (-0.6 + s.armOut) * tip); p.a(FOREL, s.elbow[0] * tip * 0.7); p.a(FORER, s.elbow[1] * tip * 0.5);
+      p.a(HEAD, (back ? -0.05 : -0.15) * tip, 0.5 * tip, 0); p.a(SPINE, 0, 0, 0.08 * tip); p.a(FOOTL, 0.4 * tip); p.a(FOOTR, 0.4 * tip);
+      break;
+    }
+    default: stance(p, s);
+  }
+}
+const POSE2 = new Pose();
+let LIE = 0.16;
+
+/** Belly to the ground, dragging itself along. reach 1 = arm stretched ahead, -1 = hand by the ribs */
+function crawler(p: Pose, c: ClipName, u: number, hip: number) {
+  const w = TAU * u;
+  const prone = (lift: number) => { p.a(HIPS, 1.45 - lift * 0.2); p.oy = -(hip - 0.16); p.oz = -0.35; p.a(SPINE, -0.1 - lift * 0.25); p.a(CHEST, -0.15 - lift * 0.4); p.a(NECK, -0.4); p.a(HEAD, -0.5 - lift * 0.1); };
+  const arm = (left: boolean, reach: number, out = 0.35) => { p.a(left ? ARML : ARMR, -1.62 - reach * 0.55, 0, (left ? 1 : -1) * out); p.a(left ? FOREL : FORER, -0.6 + reach * 0.5); };
+  if (c === "fall" || c === "fallf") {
+    prone(0.5 * (1 - ease(u * 1.5))); p.a(HIPS, 0, 0, u * 0.25); arm(true, 0.4 + u * 0.6, 0.5); arm(false, -0.6, 0.3 + u * 0.5); p.a(HEAD, 0.75 * ease(u * 1.4), 0.4 * u); p.a(CHEST, 0.12 * u); return;
+  }
+  if (c === "idle" || c === "sway") {
+    const k = c === "sway" ? 0.22 : 0.35; prone(0.45 + sin(w) * 0.12); arm(true, 0.15); arm(false, 0.05); p.a(HEAD, 0, sin(w) * k, sin(w) * 0.15); p.a(CHEST, 0, sin(w) * 0.08, sin(w) * 0.06); p.a(THIGHL, 0, 0, 0.1); return;
+  }
+  if (c === "windup") { const k = ease(u); prone(0.4 + 0.5 * k); p.oz -= 0.22 * k; arm(true, 0.3 - 0.9 * k, 0.45); arm(false, 0.3 - 0.9 * k, 0.45); p.a(HEAD, 0.1 * k); return; }
+  if (c === "strike") { const k = bump(u, 0, 0.35, 1), b = 1 - ease(u / 0.35); prone(0.4 + 0.5 * b + 0.35 * k); p.oz += 0.5 * k - 0.22 * b; arm(true, 0.2 - 0.8 * b + 1.3 * k, 0.4); arm(false, 0.2 - 0.8 * b + 1.3 * k, 0.4); p.a(HEAD, -0.15 * k); return; }
+  const fast = c === "rush" || c === "burn" ? 1.25 : 1, a = sin(w), hurt = c === "hurt" || c === "stagger" ? bump(u, 0, 0.3, 1) : 0;
+  prone(0.4 + 0.15 * Math.abs(cos(w)) + hurt * 0.5); p.a(HIPS, 0, 0, a * 0.12 * fast); p.a(SPINE, 0, a * 0.12, a * 0.16 * fast); p.a(CHEST, 0, a * 0.14, a * 0.22 * fast); p.a(HEAD, 0, -a * 0.18, -a * 0.3);
+  arm(true, a, 0.35 + cos(w) * 0.15); arm(false, -a, 0.35 - cos(w) * 0.15);
+  p.a(HANDL, 0.5 * Math.max(0, cos(w))); p.a(HANDR, 0.5 * Math.max(0, -cos(w)));
+  p.a(THIGHL, a * 0.12, 0, 0.12); p.a(THIGHR, -a * 0.12, 0, -0.12); p.a(SHINL, 0.12 + a * 0.12); p.a(SHINR, 0.12 - a * 0.12);
+}
+
+/** Three bodies on one skirt. The arm chains are the two outer singers. */
+function choir(p: Pose, c: ClipName, u: number, hip: number) {
+  const w = TAU * u, a = sin(w), b = cos(w);
+  const sing = (k: number, q = 0) => { p.a(CHEST, -0.12 * k + q); p.a(HEAD, -0.5 * k + q * 2); p.a(ARML, -0.1 * k, 0, 0.12 * k); p.a(ARMR, -0.1 * k, 0, -0.12 * k); p.a(HANDL, -0.45 * k - q * 2); p.a(HANDR, -0.45 * k + q * 2); };
+  if (c === "fall" || c === "fallf") { const k = ease(u / 0.8); p.a(HIPS, -1.45 * k); p.oy = -(hip - 0.35) * k; p.a(ARML, 0.2 * k, 0, 0.75 * k); p.a(ARMR, 0.1 * k, 0, -0.7 * k); p.a(HANDL, 0.4 * k); p.a(HANDR, 0.5 * k); p.a(HEAD, -0.3 * k, 0.4 * k); return; }
+  if (c === "scream") { const k = key(u, [[0, 0], [0.2, 0.9], [0.85, 1], [1, 0]]); sing(1.1 * k, u > 0.15 && u < 0.9 ? sin(u * 100) * 0.03 : 0); return; }
+  if (c === "windup") { const k = ease(u); p.a(SPINE, -0.3 * k); p.a(CHEST, -0.25 * k); p.a(ARML, 0.3 * k, 0, 0.35 * k); p.a(ARMR, 0.3 * k, 0, -0.35 * k); sing(0.4 * k); return; }
+  if (c === "strike") { const k = bump(u, 0, 0.35, 1), i = 1 - ease(u / 0.35); p.a(SPINE, 0.4 * k - 0.3 * i); p.a(CHEST, 0.35 * k - 0.25 * i); p.a(ARML, -0.7 * k + 0.3 * i, 0, -0.15 * k + 0.35 * i); p.a(ARMR, -0.7 * k + 0.3 * i, 0, 0.15 * k - 0.35 * i); p.oz = 0.25 * k; return; }
+  const mv = c === "walk" || c === "rush" || c === "burn" || c === "charge" ? 1 : c === "stagger" || c === "hurt" ? 0.5 : 0.25, k = c === "rush" || c === "burn" ? 1.5 : 1;
+  if (mv === 1) { legs(p, u, 0.3, 0.3, 0.08, 0, hip); p.oy += Math.abs(b) * 0.03; }
+  p.a(HIPS, 0, a * 0.06 * mv, b * 0.06 * mv); p.a(SPINE, 0.06 * mv, 0, a * 0.06 * k); p.a(CHEST, sin(w * 2) * 0.03, a * 0.05, a * 0.05); p.a(HEAD, -0.15 + b * 0.06, a * 0.1, a * 0.16);
+  p.a(ARML, sin(w + 1) * 0.1 * k, 0, sin(w + 2) * 0.1 * k); p.a(ARMR, sin(w + 3.5) * 0.1 * k, 0, sin(w + 4.4) * 0.1 * k); p.a(FOREL, sin(w + 0.4) * 0.12, 0, 0); p.a(FORER, sin(w + 2.6) * 0.12, 0, 0);
+  p.a(HANDL, -0.15 + sin(w + 2.5) * 0.14, 0, sin(w + 1) * 0.2); p.a(HANDR, -0.15 + sin(w + 5) * 0.14, 0, sin(w + 4) * 0.2);
+}
+
+/** Four legs: the arm bones are the front pair. */
+function dog(p: Pose, c: ClipName, u: number) {
+  const w = TAU * u, a = sin(w), b = cos(w);
+  if (c === "run" || c === "rush" || c === "dash") { // gallop: spine folds and opens
+    p.a(HIPS, -a * 0.16); p.a(SPINE, a * 0.2); p.a(CHEST, a * 0.14); p.a(NECK, -a * 0.12 + 0.15); p.oy = 0.05 * b;
+    p.a(THIGHL, a * 0.95); p.a(THIGHR, sin(w + 0.35) * 0.95); p.a(SHINL, 0.35 + Math.max(0, -b) * 0.8); p.a(SHINR, 0.35 + Math.max(0, -cos(w + 0.35)) * 0.8);
+    p.a(ARML, -a * 0.95); p.a(ARMR, -sin(w + 0.4) * 0.95); p.a(FOREL, -0.1 - Math.max(0, b) * 1.0); p.a(FORER, -0.1 - Math.max(0, cos(w + 0.4)) * 1.0); return;
+  }
+  if (c === "walk" || c === "creep") {
+    const g = (o: number) => sin(w + o) * 0.42, l = (o: number) => Math.max(0, cos(w + o)) * 0.6;
+    p.a(THIGHL, -g(0)); p.a(SHINL, l(0)); p.a(ARMR, -g(1.57)); p.a(FORER, -l(1.57)); p.a(THIGHR, -g(3.14)); p.a(SHINR, l(3.14)); p.a(ARML, -g(4.71)); p.a(FOREL, -l(4.71));
+    p.a(HEAD, sin(w * 2) * 0.05 + (c === "creep" ? 0.2 : 0)); p.a(NECK, c === "creep" ? 0.45 : 0.05); p.a(HIPS, 0, a * 0.05); p.oy = -0.01 + sin(w * 2) * 0.008; return;
+  }
+  if (c === "fall" || c === "fallf") { const k = ease(u); p.a(HIPS, 0, 0, 1.45 * k); p.oy = -0.36 * k; return; }
+  if (c === "sit" || c === "work" || c === "carry") { p.a(HIPS, -0.62); p.oy = -0.2; p.a(THIGHL, -0.95); p.a(THIGHR, -0.95); p.a(SHINL, 1.5); p.a(SHINR, 1.5); p.a(ARML, 0.62); p.a(ARMR, 0.62); p.a(NECK, 0.4); p.a(HEAD, 0.15 + a * 0.05, sin(w) * 0.2); return; }
+  p.a(HEAD, a * 0.05, sin(w) * 0.25, 0); p.a(CHEST, b * 0.02); p.a(NECK, sin(w) * 0.05);
+  if (c === "hurt" || c === "stagger") { const k = bump(u, 0, 0.3, 1); p.oy = -0.1 * k; p.a(NECK, 0.5 * k); p.a(HIPS, 0, 0.3 * k); }
+}
+
+// ------------------------------------------------------------------ solve and bake
+const G = new Float64Array(BONES * 12);
+function solve(J: number[][], p: Pose, out: Float32Array, at: number) {
+  for (let b = 0; b < BONES; b++) {
+    const x = p.r[b * 3], y = p.r[b * 3 + 1], z = p.r[b * 3 + 2];
+    const cx = cos(x), sx = sin(x), cy = cos(y), sy = sin(y), cz = cos(z), sz = sin(z);
+    // R = Ry * Rx * Rz
+    const r00 = cy * cz + sy * sx * sz, r01 = -cy * sz + sy * sx * cz, r02 = sy * cx;
+    const r10 = cx * sz, r11 = cx * cz, r12 = -sx;
+    const r20 = -sy * cz + cy * sx * sz, r21 = sy * sz + cy * sx * cz, r22 = cy * cx;
+    const P = PARENT[b], o = b * 12;
+    let tx: number, ty: number, tz: number;
+    if (P < 0) {
+      tx = J[0][0] + p.ox; ty = J[0][1] + p.oy; tz = J[0][2] + p.oz;
+      G[o] = r00; G[o + 1] = r01; G[o + 2] = r02; G[o + 4] = r10; G[o + 5] = r11; G[o + 6] = r12; G[o + 8] = r20; G[o + 9] = r21; G[o + 10] = r22;
+    } else {
+      const q = P * 12, lx = J[b][0] - J[P][0], ly = J[b][1] - J[P][1], lz = J[b][2] - J[P][2];
+      tx = G[q] * lx + G[q + 1] * ly + G[q + 2] * lz + G[q + 3]; ty = G[q + 4] * lx + G[q + 5] * ly + G[q + 6] * lz + G[q + 7]; tz = G[q + 8] * lx + G[q + 9] * ly + G[q + 10] * lz + G[q + 11];
+      for (let r = 0; r < 3; r++) {
+        const a = G[q + r * 4], c = G[q + r * 4 + 1], d = G[q + r * 4 + 2];
+        G[o + r * 4] = a * r00 + c * r10 + d * r20; G[o + r * 4 + 1] = a * r01 + c * r11 + d * r21; G[o + r * 4 + 2] = a * r02 + c * r12 + d * r22;
+      }
+    }
+    G[o + 3] = tx; G[o + 7] = ty; G[o + 11] = tz;
+  }
+  for (let b = 0; b < BONES; b++) {
+    const o = b * 12, k = at + o, j = J[b];
+    for (let r = 0; r < 3; r++) {
+      const a = G[o + r * 4], c = G[o + r * 4 + 1], d = G[o + r * 4 + 2];
+      out[k + r * 4] = a; out[k + r * 4 + 1] = c; out[k + r * 4 + 2] = d;
+      out[k + r * 4 + 3] = G[o + r * 4 + 3] - (a * j[0] + c * j[1] + d * j[2]);
+    }
+  }
+}
+
+/** clips where at least one foot is on the ground, with how high the body leaves it mid-stride */
+const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0 };
+/** moves the whole body so its lowest foot rests on the ground */
+function plant(J: number[][], d: Float32Array, at: number, dog: boolean, air: number) {
+  let low = 9;
+  for (const b of dog ? [FOOTL, FOOTR, HANDL, HANDR] : [FOOTL, FOOTR]) {
+    const o = at + b * 12 + 4, x = J[b][0];
+    for (const z of [J[b][2] - 0.04, J[b][2] + J[b][1] * 1.5]) low = Math.min(low, d[o] * x + d[o + 2] * z + d[o + 3]);
+  }
+  for (let b = 0; b < BONES; b++) d[at + b * 12 + 7] += air - low;
+}
+
+/** settles a crawling body on its hands and belly */
+function rest(J: number[][], d: Float32Array, at: number) {
+  let low = 9;
+  const pt = (b: number, x: number, y: number, z: number, r: number) => { const o = at + b * 12 + 4; low = Math.min(low, d[o] * x + d[o + 1] * y + d[o + 2] * z + d[o + 3] - r); };
+  for (const b of [HANDL, HANDR]) pt(b, J[b][0] * 1.08, J[b][1] - 0.13, J[b][2] + 0.02, 0.02);
+  pt(HIPS, 0, J[0][1], 0, 0.11); pt(SPINE, 0, J[1][1], 0.02, 0.1); pt(FOOTL, J[FOOTL][0], J[FOOTL][1], 0, 0.04);
+  for (let b = 0; b < BONES; b++) d[at + b * 12 + 7] -= low;
+}
+
+export interface Track { start: number; n: number; fps: number; dur: number; loop: boolean }
+export interface Baked {
+  tex: THREE.DataTexture; data: Float32Array; perRow: number; frames: number;
+  tracks: Record<string, Partial<Record<ClipName, Track>>>;
+}
+/** animation frames per texture row */
+export const PER_ROW = 20;
+
+export function clipsFor(name: string): ClipName[] {
+  const s = STYLES[name] ?? FALLBACK;
+  if (s.kind === "human") return HUMAN;
+  if (s.kind === "dog") return ["idle", "creep", "run", "sit", "hurt", "fall"];
+  const base = s.kind === "crawl" ? FOE.filter((c) => c !== "walk") : FOE;
+  return s.extra ? [...base, ...s.extra] : base;
+}
+
+export function bake(meshes: Record<string, { joints: number[][]; lie?: number }>, half = true): Baked {
+  const tracks: Baked["tracks"] = {};
+  let total = 0;
+  for (const name in meshes) {
+    const t: Partial<Record<ClipName, Track>> = (tracks[name] = {});
+    for (const c of clipsFor(name)) {
+      const d = CLIPS[c], n = Math.max(2, Math.round(d.dur * d.fps));
+      t[c] = { start: total, n, fps: n / d.dur, dur: d.dur, loop: d.loop }; total += n;
+    }
+  }
+  const rows = Math.ceil(total / PER_ROW), W = PER_ROW * BONES * 3;
+  const data = new Float32Array(W * rows * 4), p = new Pose();
+  for (const name in meshes) {
+    const s = STYLES[name] ?? FALLBACK, J = meshes[name].joints, hip = J[0][1];
+    LIE = meshes[name].lie ?? 0.16;
+    for (const c in tracks[name]) {
+      const t = tracks[name][c as ClipName]!;
+      for (let f = 0; f < t.n; f++) {
+        const u = t.loop ? f / t.n : f / (t.n - 1);
+        p.clear();
+        if (s.kind === "crawl") crawler(p, c as ClipName, u, hip);
+        else if (s.kind === "choir") choir(p, c as ClipName, u, hip);
+        else if (s.kind === "dog") dog(p, c as ClipName, u);
+        else upright(p, c as ClipName, u, s, hip);
+        const at = (t.start + f) * BONES * 12;
+        solve(J, p, data, at);
+        const air = PLANT[c as ClipName] ?? (s.kind === "dog" && c === "sit" ? 0 : undefined);
+        if (s.kind === "crawl") rest(J, data, at);
+        else if (air !== undefined && s.kind !== "choir") plant(J, data, at, s.kind === "dog", air * hip * sin(TAU * u) ** 2);
+      }
+    }
+    // clips a mesh lacks fall back to the nearest one it has
+    for (const c of Object.keys(CLIPS) as ClipName[]) if (!tracks[name][c]) for (const a of ALIAS[c] ?? []) if (tracks[name][a]) { tracks[name][c] = tracks[name][a]; break; }
+    for (const c of Object.keys(CLIPS) as ClipName[]) tracks[name][c] ??= tracks[name].idle;
+  }
+  let arr: Float32Array | Uint16Array = data;
+  if (half) { const h = new Uint16Array(data.length); for (let i = 0; i < h.length; i++) h[i] = THREE.DataUtils.toHalfFloat(data[i]); arr = h; }
+  const tex = new THREE.DataTexture(arr as any, W, rows, THREE.RGBAFormat, half ? THREE.HalfFloatType : THREE.FloatType);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.needsUpdate = true;
+  return { tex, data, perRow: PER_ROW, frames: total, tracks };
+}
+/** frame number inside the texture for a clip at a time */
+export function frameAt(t: Track, time: number): number {
+  const f = Math.floor(time * t.fps);
+  return t.start + (t.loop ? ((f % t.n) + t.n) % t.n : f < 0 ? 0 : f >= t.n ? t.n - 1 : f);
+}

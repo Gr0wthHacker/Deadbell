@@ -1,0 +1,440 @@
+/** Lasting progression: levels, gear, depot, contracts and saves. Pure functions shared by the game and the server. */
+import type { Stats, ZoneConfig, ZoneResult } from "./contract";
+import { FLAT_STATS } from "./contract";
+import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { ipow } from "./dmath";
+import { Rng, hashStr } from "./rng";
+import { attackValue, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
+
+export const SAVE_VERSION = 3;
+
+// ------------------------------------------------------------------ zone levels
+/** Foe health for a line (1-30) or a Deep Line depth past 30. */
+export function foeHp(level: number): number {
+  const a = Math.min(level, 30), d = Math.max(0, level - 30);
+  return ipow(1.11, a - 1) * ipow(1.08, d);
+}
+export function foeDmg(level: number): number {
+  const a = Math.min(level, 30), d = Math.max(0, level - 30);
+  return ipow(1.07, a - 1) * ipow(1.05, d);
+}
+export function recommendedPower(level: number): number {
+  return Math.round(100 * Math.sqrt(foeHp(level) * foeDmg(level)));
+}
+export type Match = "Easy" | "Even" | "Hard" | "Reckless";
+export function matchup(power: number, rec: number): { word: Match; line: string } {
+  const r = power / rec;
+  if (r >= 1.2) return { word: "Easy", line: "You are well above this zone" };
+  if (r >= 0.92) return { word: "Even", line: "A fair fight" };
+  if (r >= 0.75) return { word: "Hard", line: "They hit harder than you. Lead them, don't fight them" };
+  return { word: "Reckless", line: "One mistake ends the run" };
+}
+/** Pay for playing above or below your strength. 0.4 to 1.6. */
+export function payFactor(power: number, rec: number): number {
+  const r = rec / Math.max(1, power);
+  const f = r >= 1 ? 1 + (r - 1) * 1.2 : 1 - (1 - r) * 0.9;
+  return Math.max(0.4, Math.min(1.6, f));
+}
+
+// ------------------------------------------------------------------ levels
+export const MAX_LEVEL = 60;
+export function xpForLevel(lv: number): number { return Math.round(110 + 34 * lv + 8 * lv * lv); }
+export function levelFromXp(xp: number): { lv: number; into: number; need: number } {
+  let lv = 1, left = xp;
+  while (lv < MAX_LEVEL) { const n = xpForLevel(lv); if (left < n) return { lv, into: left, need: n }; left -= n; lv++; }
+  return { lv: MAX_LEVEL, into: 0, need: 0 };
+}
+export function rankFromXp(xp: number): { rank: number; into: number; need: number } {
+  let rank = 1, left = xp;
+  for (;;) { const n = 900 + 900 * rank; if (left < n) return { rank, into: left, need: n }; left -= n; rank++; }
+}
+export const MASTERY_MAX = 20;
+export function masteryFrom(xp: number): { rank: number; into: number; need: number } {
+  let rank = 0, left = xp;
+  while (rank < MASTERY_MAX) { const n = 60 + 70 * rank; if (left < n) return { rank, into: left, need: n }; left -= n; rank++; }
+  return { rank: MASTERY_MAX, into: 0, need: 0 };
+}
+
+// ------------------------------------------------------------------ depot
+export type BuildingId = "workshop" | "foundry" | "infirmary" | "mast" | "greenhouse" | "bunkhouse";
+export const DEPOT_MAX = 10;
+export const DEPOT: { id: BuildingId; name: string; does: string; step: (lv: number) => string }[] = [
+  { id: "workshop", name: "Workshop", does: "New weapons and damage", step: (l) => unlockLine(l, WEAPON_ORDER.map((w) => WEAPONS[w].name), 2, "1% more damage") },
+  { id: "foundry", name: "Bell Foundry", does: "New bells, shorter recharge", step: (l) => unlockLine(l, ["Tin Alarm", "Music Box", "Flare Bell", "Siren"], 0, "Bells recharge 1% faster") },
+  { id: "infirmary", name: "Infirmary", does: "Health, and healing between stops", step: (l) => `1% more health. Heal ${healShare(l)}% between stops` },
+  { id: "mast", name: "Radio Mast", does: "Know more before you ride", step: (l) => (l === 1 ? "Cards show which Hushed to expect" : l === 3 ? "A third route card" : l === 5 ? "Cards show the events ahead" : l === 7 ? "One route reroll a line" : "Better finds in caches") },
+  { id: "greenhouse", name: "Greenhouse", does: "Rerolls and experience", step: (l) => (l === 2 || l === 6 ? "One more free reroll for finds" : "2% more experience") },
+  { id: "bunkhouse", name: "Bunkhouse", does: "Rescued people who help", step: (l) => (l % 3 === 1 ? "Room for one more helper" : "4% more scrap") },
+];
+const WEAPON_ORDER: WeaponId[] = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawcaster", "burner", "thumper"];
+function unlockLine(l: number, names: string[], from: number, other: string): string {
+  const n = names[from + l - 1];
+  return n ? `Adds the ${n}. ${other}` : other;
+}
+export function healShare(infirmary: number): number { return 25 + Math.round(infirmary * 3.5); }
+export interface Cost { scrap: number; bronze: number; meds: number }
+export function depotCost(id: BuildingId, toLv: number): Cost {
+  const k = ipow(1.42, toLv - 1);
+  const m = { workshop: 1.2, foundry: 0.9, infirmary: 1, mast: 0.8, greenhouse: 0.8, bunkhouse: 0.9 }[id];
+  return { scrap: Math.round(60 * k * m), bronze: Math.round(6 * k * m), meds: id === "infirmary" || id === "greenhouse" ? Math.round(5 * k * m) : 0 };
+}
+
+// ------------------------------------------------------------------ helpers from the bunkhouse
+export const HELPERS: { id: string; name: string; line: string; at: number }[] = [
+  { id: "tinker", name: "Bea, tinker", line: "One more gadget use each zone", at: 2 },
+  { id: "medic", name: "Tomas, medic", line: "Heal 12% more", at: 8 },
+  { id: "scout", name: "Ilse, scout", line: "Run 3% faster", at: 18 },
+  { id: "bellman", name: "Old Fenn, bellman", line: "Bells ring 6% longer", at: 34 },
+  { id: "chemist", name: "Priya, chemist", line: "Hazards hit 8% harder", at: 56 },
+  { id: "guard", name: "Rook, guard", line: "Take 4% less damage", at: 85 },
+];
+
+// ------------------------------------------------------------------ save
+export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number }[]; seen: Record<string, number> }
+export interface Contract { id: string; n: number }
+export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string }
+export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
+export interface Save {
+  v: number; id: string; name: string; created: number;
+  ringer: RingerId; ringerXp: Record<RingerId, number>; ringersOwned: RingerId[];
+  totalXp: number; mastery: Partial<Record<WeaponId, number>>;
+  gadget: GadgetId;
+  items: Item[]; equipped: Record<SlotId, number | null>; nextItem: number; pity: number;
+  scrap: number; bronze: number; meds: number; cores: number; marks: number;
+  depot: Record<BuildingId, number>; rescued: number; helpers: string[];
+  lineOpen: number; deepest: number; linesDone: Record<string, number>;
+  director: DirectorMemory;
+  contracts: Contract[]; contractsDone: number;
+  cosmetics: Cosmetics; settings: Settings; tutorial: number;
+  stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
+}
+export function defaultSettings(): Settings {
+  return { music: 0.7, sfx: 0.9, vibrate: true, shake: true, flashes: true, motion: true, left: false, oneThumb: false, buttons: 1, text: 1, slow: false, colors: "standard", quality: "auto", analytics: false };
+}
+export function newSave(seed: number, name: string, now = 0): Save {
+  const mk = (id: number, slot: SlotId, kind: string): Item => ({ id, slot, tier: 0, lv: 1, refine: 0, set: "ironside", kind, spent: 0 });
+  const items = [mk(1, "tool", "nailer"), mk(2, "bell", "hand"), mk(3, "coat", ""), mk(4, "tool2", "crossbow")];
+  items[0].set = "longcase"; items[1].set = "bellwright"; items[3].set = "nightwalk";
+  const s: Save = {
+    v: SAVE_VERSION, id: "p" + (seed >>> 0).toString(36), name, created: now,
+    ringer: "mara", ringerXp: { mara: 0, wren: 0, odell: 0, ash: 0 }, ringersOwned: ["mara"],
+    totalXp: 0, mastery: {}, gadget: "firebomb",
+    items, equipped: { tool: 1, tool2: 4, bell: 2, coat: 3, boots: null, charm: null }, nextItem: 5, pity: 0,
+    scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
+    depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
+    lineOpen: 1, deepest: 0, linesDone: {},
+    director: { last: [], seen: {} }, contracts: [], contractsDone: 0,
+    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0,
+    stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
+  };
+  fillContracts(s);
+  return s;
+}
+/** Loads any older save. Unknown or broken data gives null, never a crash. */
+export function loadSave(text: string): Save | null {
+  let o: any;
+  try { o = JSON.parse(text); } catch { return null; }
+  if (!o || typeof o !== "object" || typeof o.v !== "number" || o.v < 1 || o.v > SAVE_VERSION || typeof o.id !== "string") return null;
+  const base = newSave(hashStr(o.id), typeof o.name === "string" ? o.name : "Ringer");
+  if (o.v < 2) { o.cores = o.cores ?? 0; o.pity = 0; }            // v1 had no tiers above Tin
+  if (o.v < 3) { o.marks = 0; o.settings = { ...base.settings, ...o.settings }; } // v2 had no guilds
+  const s: Save = { ...base, ...o, v: SAVE_VERSION };
+  for (const k of ["ringerXp", "depot", "equipped", "stats", "settings", "cosmetics", "director"] as const) (s as any)[k] = { ...(base as any)[k], ...(o[k] ?? {}) };
+  const num = (v: any, d = 0) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : d);
+  for (const k of ["scrap", "bronze", "meds", "cores", "marks", "totalXp", "rescued", "pity"] as const) s[k] = num(s[k]);
+  s.lineOpen = Math.max(1, Math.min(31, Math.floor(num(s.lineOpen, 1)))); s.deepest = Math.floor(num(s.deepest));
+  s.items = (Array.isArray(o.items) ? o.items : base.items).filter((i: any) => i && SLOT_IDS.includes(i.slot) && i.tier >= 0 && i.tier <= 5 && i.lv >= 1 && i.lv <= 60);
+  const ids = new Set(s.items.map((i) => i.id));
+  for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
+  s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
+  if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
+  if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
+  if (!Array.isArray(s.contracts) || s.contracts.length !== 3 || s.contracts.some((c) => !CONTRACT_BY_ID[c.id])) { s.contracts = []; fillContracts(s); }
+  return s;
+}
+function b64(s: string): string { return btoa(unescape(encodeURIComponent(s))); }
+function unb64(s: string): string { return decodeURIComponent(escape(atob(s))); }
+/** Text a player can copy to another device. Carries a checksum so a cut-off copy is caught. */
+export function exportSave(s: Save): string {
+  const body = b64(JSON.stringify(s));
+  return `DB${SAVE_VERSION}.${hashStr(body).toString(36)}.${body}`;
+}
+export function importSave(text: string): Save | null {
+  const m = /^DB(\d+)\.([0-9a-z]+)\.([A-Za-z0-9+/=]+)$/.exec(text.trim());
+  if (!m || hashStr(m[3]).toString(36) !== m[2]) return null;
+  try { return loadSave(unb64(m[3])); } catch { return null; }
+}
+
+// ------------------------------------------------------------------ strength
+export function item(s: Save, slot: SlotId): Item | null {
+  const id = s.equipped[slot];
+  return id === null ? null : s.items.find((i) => i.id === id) ?? null;
+}
+/** What the guild hall adds. Built by guild.ts so this file does not depend on guilds. */
+export interface HallBonus { dmg: number; hp: number; bellTime: number; bellCd: number; discount: number; xp: number; heal: number; loot: number; hazard: number; rerolls: number }
+export const NO_HALL: HallBonus = { dmg: 0, hp: 0, bellTime: 0, bellCd: 0, discount: 0, xp: 0, heal: 0, loot: 0, hazard: 0, rerolls: 0 };
+
+export function computeStats(s: Save, hall: HallBonus = NO_HALL, ringer: RingerId = s.ringer): Stats {
+  const lv = levelFromXp(s.ringerXp[ringer]).lv, stars = Math.floor(lv / 10);
+  const rank = rankFromXp(s.totalXp).rank - 1;
+  const t1 = item(s, "tool"), t2 = item(s, "tool2"), bell = item(s, "bell"), coat = item(s, "coat"), boots = item(s, "boots"), charm = item(s, "charm");
+  const mast = (it: Item | null) => (it ? masteryFrom(s.mastery[it.kind as WeaponId] ?? 0).rank : 0);
+  const mastery = 1 + 0.01 * (0.6 * mast(t1) + 0.4 * mast(t2));
+  const sets = setCounts(SLOT_IDS.map((x) => item(s, x)));
+  const two = (k: keyof typeof sets) => (sets[k] ?? 0) >= 2, four = (k: keyof typeof sets) => (sets[k] ?? 0) >= 4;
+  const help = (h: string) => s.helpers.includes(h);
+
+  let dmg = (0.6 * attackValue(t1) + 0.4 * attackValue(t2)) * ipow(1.0155, lv - 1) * mastery * (1 + 0.01 * s.depot.workshop) * (1 + 0.003 * rank);
+  let hp = (0.7 * guardValue(coat) + 0.3 * guardValue(boots)) * ipow(1.013, lv - 1) * (1 + 0.01 * s.depot.infirmary) * (1 + 0.003 * rank);
+  let resist = coat ? 0.03 * coat.tier : 0;
+  let crit = 0.03 + 0.17 * fineValue(charm), critDmg = 1.5 + 0.3 * fineValue(charm);
+  let bellCd = 1 - 0.01 * s.depot.foundry, bellTime = 1 + 0.18 * fineValue(bell), bellReach = 1 + 0.1 * fineValue(bell);
+  let hazard = 1 + 0.25 * fineValue(bell), run = 1 + 0.05 * fineValue(boots), heal = 1, luck = 0.02 * Math.max(0, s.depot.mast - 1), gadget = 0, xp = 1 + 0.02 * s.depot.greenhouse;
+
+  if (ringer === "mara") bellCd *= 1 - 0.015 * stars;
+  if (ringer === "wren") crit += 0.012 * stars;
+  if (ringer === "odell") dmg *= 1 + 0.01 * stars;
+  if (ringer === "ash") hazard *= 1 + 0.02 * stars;
+
+  if (two("bellwright")) bellTime *= 1.1;
+  if (four("bellwright")) bellCd *= 0.85;
+  if (two("nightwalk")) run *= 1.05;
+  if (four("nightwalk")) crit += 0.12;
+  if (two("powderhouse")) hazard *= 1.15;
+  if (four("powderhouse")) { hazard *= 1.4 / 1.15; gadget += 2; }
+  if (two("ironside")) hp *= 1.08;
+  if (four("ironside")) resist += 0.12;
+  if (two("longcase")) dmg *= 1.06;
+  if (four("longcase")) critDmg += 0.4;
+  if (two("lamplit")) heal *= 1.15;
+  if (four("lamplit")) { xp *= 1.1; luck += 0.1; }
+
+  if (help("tinker")) gadget += 1;
+  if (help("medic")) heal *= 1.12;
+  if (help("scout")) run *= 1.03;
+  if (help("bellman")) bellTime *= 1.06;
+  if (help("chemist")) hazard *= 1.08;
+  if (help("guard")) resist += 0.04;
+
+  dmg *= 1 + hall.dmg; hp *= 1 + hall.hp; bellTime *= 1 + hall.bellTime; bellCd *= 1 - hall.bellCd; heal *= 1 + hall.heal; xp *= 1 + hall.xp; hazard *= 1 + hall.hazard;
+  // hazards keep pace with tools, so drums and trams matter as much on line 30 as on line 1
+  hazard *= dmg;
+  return { dmg, hp, resist: Math.min(0.45, resist), crit: Math.min(0.6, crit), critDmg, bellCd, bellTime, bellReach, gadget, hazard, run, heal, luck, xp };
+}
+const attack = (t: Stats) => t.dmg * (1 + t.crit * (t.critDmg - 1)) / 1.015;
+const guard = (t: Stats) => t.hp / (1 - t.resist);
+export function powerOf(t: Stats): number { return Math.round(100 * Math.sqrt(attack(t) * guard(t))); }
+export function power(s: Save, hall: HallBonus = NO_HALL, ringer: RingerId = s.ringer): number { return powerOf(computeStats(s, hall, ringer)); }
+/** Lowers stats so that Power is no higher than cap. Used in bracket contests. */
+export function capStats(t: Stats, cap: number): Stats {
+  const p = powerOf(t);
+  if (p <= cap) return t;
+  const f = cap / p;
+  return { ...t, dmg: t.dmg * f, hp: t.hp * f, hazard: t.hazard * f };
+}
+export interface PowerSource { id: string; name: string; detail: string; power: number }
+/** How much Power would be lost without each source. */
+export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] {
+  const now = power(s, hall);
+  const without = (f: (c: Save) => void, h = hall) => { const c: Save = JSON.parse(JSON.stringify(s)); f(c); return Math.max(0, now - power(c, h)); };
+  const lv = levelFromXp(s.ringerXp[s.ringer]).lv;
+  const mast = [item(s, "tool"), item(s, "tool2")].filter(Boolean).map((i) => masteryFrom(s.mastery[i!.kind as WeaponId] ?? 0).rank);
+  return [
+    { id: "gear", name: "Gear", detail: `${SLOT_IDS.filter((x) => item(s, x)).length} of 6 slots filled`, power: without((c) => { SLOT_IDS.forEach((sl, k) => { const i = item(c, sl); if (i) { i.lv = 1; i.tier = 0; i.refine = 0; i.set = SET_IDS[k]; } }); }) },
+    { id: "level", name: `${RINGERS[s.ringer].name}, level ${lv}`, detail: lv < MAX_LEVEL ? "Rises by playing this Ringer" : "At the top level", power: without((c) => { c.ringerXp[c.ringer] = 0; }) },
+    { id: "mastery", name: "Weapon mastery", detail: mast.length ? `Rank ${mast.join(" and ")} with your tools` : "No tools equipped", power: without((c) => { c.mastery = {}; }) },
+    { id: "depot", name: "Depot", detail: `Workshop ${s.depot.workshop}, Infirmary ${s.depot.infirmary}`, power: without((c) => { c.depot.workshop = 0; c.depot.infirmary = 0; }) },
+    { id: "rank", name: `Account rank ${rankFromXp(s.totalXp).rank}`, detail: "Rises with every Ringer", power: without((c) => { c.totalXp = 0; }) },
+    { id: "hall", name: "Guild hall", detail: hall.dmg || hall.hp ? "From the Armory and Infirmary" : "Join a guild from line 3", power: without(() => {}, NO_HALL) },
+  ];
+}
+
+// ------------------------------------------------------------------ unlocks
+export function weaponPool(s: Save): WeaponId[] { return WEAPON_ORDER.slice(0, Math.min(WEAPON_IDS.length, 2 + s.depot.workshop)); }
+export function bellPool(s: Save): BellId[] { return (["hand", "tin", "musicbox", "flare", "siren"] as BellId[]).slice(0, Math.min(BELL_IDS.length, 1 + s.depot.foundry)); }
+export function gadgetPool(s: Save): GadgetId[] { return (["firebomb", "caltrops", "barricade", "smoke", "mine", "medkit"] as GadgetId[]).slice(0, Math.min(GADGET_IDS.length, 2 + Math.floor((s.lineOpen - 1) / 2))); }
+export const RINGER_AT: Record<RingerId, number> = { mara: 1, wren: 3, odell: 6, ash: 10 };
+export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ? 1 : 0) + (s.depot.greenhouse >= 6 ? 1 : 0); }
+export function routeCards(s: Save): number { return s.depot.mast >= 3 ? 3 : 2; }
+/** Times the route cards can be swapped in one run. */
+export function routeSwaps(s: Save, hall: HallBonus = NO_HALL): number { return (s.depot.mast >= 7 ? 1 : 0) + hall.rerolls; }
+export function helperSlots(s: Save): number { return s.depot.bunkhouse >= 7 ? 3 : s.depot.bunkhouse >= 4 ? 2 : s.depot.bunkhouse >= 1 ? 1 : 0; }
+
+// ------------------------------------------------------------------ changes a player makes. Each returns "" or why not.
+export type Outcome = string;
+const need = (n: number, have: number, what: string) => `Needs ${n - have} more ${what}`;
+export const Act = {
+  equip(s: Save, id: number): Outcome {
+    const it = s.items.find((i) => i.id === id);
+    if (!it) return "That item is gone";
+    s.equipped[it.slot] = id;
+    return "";
+  },
+  levelItem(s: Save, id: number, times = 1, hall: HallBonus = NO_HALL): Outcome {
+    const it = s.items.find((i) => i.id === id);
+    if (!it) return "That item is gone";
+    let done = 0;
+    for (let k = 0; k < Math.min(60, Math.max(1, Math.floor(times))); k++) {
+      if (it.lv >= levelCap(it.tier)) return done ? "" : it.tier < 5 ? `${TIERS[it.tier].name} stops at level ${levelCap(it.tier)}. Raise its tier` : "At the top level. Refine it instead";
+      const c = levelCost(it.lv, hall.discount);
+      if (s.scrap < c) return done ? "" : need(c, s.scrap, "scrap");
+      s.scrap -= c; it.spent += c; it.lv++; done++;
+    }
+    return "";
+  },
+  raiseTier(s: Save, id: number, hall: HallBonus = NO_HALL): Outcome {
+    const it = s.items.find((i) => i.id === id);
+    if (!it) return "That item is gone";
+    if (it.tier >= 5) return "Gold is the top tier";
+    if (it.lv < levelCap(it.tier)) return `Reach level ${levelCap(it.tier)} first`;
+    const c = tierCost(it.tier, hall.discount);
+    if (s.bronze < c.bronze) return need(c.bronze, s.bronze, "bronze");
+    if (s.cores < c.cores) return `Needs ${c.cores - s.cores} more boss ${c.cores - s.cores === 1 ? "core" : "cores"}`;
+    s.bronze -= c.bronze; s.cores -= c.cores; it.tier = (it.tier + 1) as Tier;
+    return "";
+  },
+  refine(s: Save, id: number, hall: HallBonus = NO_HALL): Outcome {
+    const it = s.items.find((i) => i.id === id);
+    if (!it) return "That item is gone";
+    if (it.tier < 5 || it.lv < 60) return "Refining starts at Gold level 60";
+    const c = refineCost(it.refine, hall.discount);
+    if (s.scrap < c.scrap) return need(c.scrap, s.scrap, "scrap");
+    if (s.bronze < c.bronze) return need(c.bronze, s.bronze, "bronze");
+    s.scrap -= c.scrap; s.bronze -= c.bronze; it.spent += c.scrap; it.refine++;
+    return "";
+  },
+  /** Moves level, tier and refining from one item to another in the same slot. The old one breaks down. */
+  move(s: Save, from: number, to: number): Outcome {
+    const a = s.items.find((i) => i.id === from), b = s.items.find((i) => i.id === to);
+    if (!a || !b || a === b) return "Pick two different items";
+    if (a.slot !== b.slot) return "Both must fit the same slot";
+    if (a.tier < b.tier) { // the new item keeps its better tier
+      b.lv = Math.max(b.lv, Math.min(a.lv, levelCap(b.tier)));
+    } else { b.tier = a.tier; b.lv = Math.max(a.lv, b.lv); b.refine = Math.max(a.refine, b.refine); }
+    b.spent += a.spent;
+    s.items = s.items.filter((i) => i !== a);
+    if (s.equipped[a.slot] === a.id) s.equipped[a.slot] = b.id;
+    return "";
+  },
+  salvage(s: Save, id: number): Outcome {
+    const it = s.items.find((i) => i.id === id);
+    if (!it) return "That item is gone";
+    if (s.equipped[it.slot] === id) return "Take it off first";
+    s.scrap += salvageValue(it);
+    s.items = s.items.filter((i) => i !== it);
+    return "";
+  },
+  build(s: Save, id: BuildingId): Outcome {
+    if (!(id in s.depot)) return "No such building";
+    const to = s.depot[id] + 1;
+    if (to > DEPOT_MAX) return "Fully built";
+    const c = depotCost(id, to);
+    if (s.scrap < c.scrap) return need(c.scrap, s.scrap, "scrap");
+    if (s.bronze < c.bronze) return need(c.bronze, s.bronze, "bronze");
+    if (s.meds < c.meds) return need(c.meds, s.meds, "medicine");
+    s.scrap -= c.scrap; s.bronze -= c.bronze; s.meds -= c.meds; s.depot[id] = to;
+    return "";
+  },
+  ringer(s: Save, id: RingerId): Outcome {
+    if (!s.ringersOwned.includes(id)) return `Joins at line ${RINGER_AT[id] ?? "?"}`;
+    s.ringer = id;
+    return "";
+  },
+  gadget(s: Save, id: GadgetId): Outcome {
+    if (!gadgetPool(s).includes(id)) return "Not found yet";
+    s.gadget = id;
+    return "";
+  },
+  helper(s: Save, id: string): Outcome {
+    const h = HELPERS.find((x) => x.id === id);
+    if (!h || s.rescued < h.at) return "Not rescued yet";
+    if (s.helpers.includes(id)) { s.helpers = s.helpers.filter((x) => x !== id); return ""; }
+    if (s.helpers.length >= helperSlots(s)) return helperSlots(s) ? "The Bunkhouse is full. Send someone to rest first" : "Build the Bunkhouse first";
+    s.helpers.push(id);
+    return "";
+  },
+};
+
+/** Best next upgrade the player can pay for now, so no screen is a dead end. */
+export function bestUpgrade(s: Save, hall: HallBonus = NO_HALL): { kind: "level" | "tier" | "build" | "refine"; id: number | BuildingId; name: string; gain: number } | null {
+  const now = power(s, hall);
+  let best: ReturnType<typeof bestUpgrade> = null;
+  const tryIt = (kind: "level" | "tier" | "build" | "refine", id: number | BuildingId, name: string, f: (c: Save) => Outcome) => {
+    const c: Save = JSON.parse(JSON.stringify(s));
+    if (f(c)) return;
+    const gain = power(c, hall) - now;
+    if (!best || gain > best.gain) best = { kind, id, name, gain };
+  };
+  for (const sl of SLOT_IDS) {
+    const it = item(s, sl);
+    if (!it) continue;
+    tryIt("level", it.id, itemName(it), (c) => Act.levelItem(c, it.id, 1, hall));
+    tryIt("tier", it.id, itemName(it), (c) => Act.raiseTier(c, it.id, hall));
+    tryIt("refine", it.id, itemName(it), (c) => Act.refine(c, it.id, hall));
+  }
+  for (const d of DEPOT) tryIt("build", d.id, d.name, (c) => Act.build(c, d.id));
+  return best;
+}
+
+// ------------------------------------------------------------------ contracts: a pool of 60
+export interface ContractDef { id: string; text: string; goal: number; pay: Cost & { marks: number }; test: (r: ZoneResult, c: ZoneConfig) => number }
+export const CONTRACTS: ContractDef[] = [];
+export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
+{
+  const add = (id: string, text: string, goal: number, test: ContractDef["test"], size = 1) => {
+    const d: ContractDef = { id, text, goal, test, pay: { scrap: Math.round(70 * size), bronze: Math.round(6 * size), meds: Math.round(2 * size), marks: Math.round(10 * size) } };
+    CONTRACTS.push(d); CONTRACT_BY_ID[id] = d;
+  };
+  for (const n of [1, 2, 3]) add(`quiet${n}`, `Clear a zone without passing ${n} ${n === 1 ? "bell" : "bells"} of Stir`, 1, (r) => (r.cleared && r.stirMax <= n ? 1 : 0), 1.6 - n * 0.2);
+  for (const [n, sz] of [[10, 0.8], [18, 1], [25, 1.3], [35, 1.7], [50, 2.4]]) add(`peal${n}`, `Score a peal of ${n}`, 1, (r) => (r.bestPeal >= n ? 1 : 0), sz);
+  for (const n of [8, 15, 25]) add(`take${n}`, `Take down ${n} Hushed from behind`, n, (r) => r.takedowns, 0.7 + n / 25);
+  for (const n of [60, 120, 200, 320]) add(`hazard${n}`, `Drop ${n} Hushed with hazards`, n, (r) => r.hazardKills, 0.6 + n / 200);
+  for (const n of [240, 200, 165]) add(`fast${n}`, `Clear a zone in ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} or less`, 1, (r) => (r.cleared && r.seconds <= n ? 1 : 0), 1 + (240 - n) / 90);
+  for (const b of BIOMES) add(`place_${b.id}`, `Clear two zones in ${b.name.startsWith("The") ? b.name : "the " + b.name}`, 2, (r, c) => (r.cleared && c.spec.biome === b.id ? 1 : 0));
+  for (const r of RULE_IDS) add(`rule_${r}`, `Clear a zone under ${RULES[r].name}`, 1, (z, c) => (z.cleared && c.spec.rules.includes(r) ? 1 : 0), 1.1);
+  for (const w of WEAPON_IDS) add(`tool_${w}`, `Clear two zones carrying the ${WEAPONS[w].name}`, 2, (z) => (z.cleared && z.weapons.includes(w) ? 1 : 0));
+  for (const n of [2, 5, 9]) add(`rescue${n}`, `Bring ${n} survivors home`, n, (r) => r.rescued, 0.8 + n / 6);
+  for (const n of [4000, 9000, 16000]) add(`score${n}`, `Score ${n.toLocaleString("en-US")} in one zone`, 1, (r) => (r.score >= n ? 1 : 0), 0.7 + n / 12000);
+  for (const n of [4, 5]) add(`loud${n}`, `Clear a zone after reaching ${n} bells of Stir`, 1, (r) => (r.cleared && r.stirMax >= n ? 1 : 0), 1.2 + (n - 4) * 0.5);
+  for (const n of [0.5, 0.8]) add(`whole${n}`, `Board the tram with ${Math.round(n * 100)}% health or more`, 1, (r) => (r.cleared && r.hp >= n ? 1 : 0), 0.6 + n);
+  for (const f of ["listener", "slab", "crier", "gob", "mender", "echo"] as const) add(`foe_${f}`, `Drop ${f === "mender" || f === "echo" ? 4 : 8} ${f === "gob" ? "Gobs" : f[0].toUpperCase() + f.slice(1) + "s"}`, f === "mender" || f === "echo" ? 4 : 8, (r) => r.killsBy[f] ?? 0, 1.2);
+  add("sexton", "Bring down the Sexton", 1, (r) => r.killsBy.sexton ?? 0, 2.6);
+  add("crowd300", "Drop 300 Hushed in one zone", 1, (r) => (r.kills >= 300 ? 1 : 0), 1.8);
+}
+export function fillContracts(s: Save): void {
+  const g = new Rng(hashStr(s.id) ^ Math.imul(s.contractsDone + 1, 0x9e3779b1), "contract" + s.contracts.length);
+  const foeAt: Record<string, number> = { foe_listener: 2, foe_gob: 2, foe_crier: 3, foe_slab: 3, foe_echo: 4, foe_mender: 5, sexton: 2 };
+  while (s.contracts.length < 3) {
+    const kinds = new Set(s.contracts.map((c) => c.id.replace(/[0-9._].*$/, "")));
+    const pool = CONTRACTS.filter((c) => !kinds.has(c.id.replace(/[0-9._].*$/, "")) && (foeAt[c.id] ?? 0) <= s.lineOpen
+      && (!c.id.startsWith("tool_") || weaponPool(s).includes(c.id.slice(5) as WeaponId)));
+    s.contracts.push({ id: g.pick(pool).id, n: 0 });
+  }
+}
+/** Adds one zone's result to open contracts and pays the finished ones. */
+export function workContracts(s: Save, r: ZoneResult, c: ZoneConfig): ContractDef[] {
+  const done: ContractDef[] = [];
+  const y = yieldAt(s.lineOpen);
+  for (const k of [...s.contracts]) {
+    const d = CONTRACT_BY_ID[k.id];
+    k.n = Math.min(d.goal, k.n + d.test(r, c));
+    if (k.n >= d.goal) {
+      done.push(d);
+      s.scrap += Math.round(d.pay.scrap * y); s.bronze += Math.round(d.pay.bronze * bronzeAt(s.lineOpen)); s.meds += d.pay.meds; s.marks += d.pay.marks;
+      s.contracts = s.contracts.filter((q) => q !== k); s.contractsDone++;
+    }
+  }
+  fillContracts(s);
+  return done;
+}
+
+// ------------------------------------------------------------------ yields
+export function yieldAt(level: number): number { return ipow(1.072, Math.min(level, 30) - 1) * ipow(1.03, Math.max(0, level - 30)); }
+export function bronzeAt(level: number): number { return 1 + 0.12 * (Math.min(level, 45) - 1); }
+export const STOP_XP = 130;
+export function zoneXp(level: number, r: ZoneResult): number {
+  const base = STOP_XP * (1 + 0.11 * (level - 1));
+  const share = r.cleared ? 1 : Math.min(0.55, r.kills / 260);
+  return Math.round(base * share * (1 + Math.min(0.5, r.score / 40000)));
+}
+export const FLAT = FLAT_STATS;

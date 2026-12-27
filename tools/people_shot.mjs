@@ -1,0 +1,68 @@
+// Contact sheets of the cast, drawn by the game's own code.
+// Usage: xvfb-run -a -s "-ac -screen 0 1280x1024x24" node tools/people_shot.mjs OUT.png MODE [names|clips...]
+//   MODE close: big, front and back. game: camera height used in play. clip NAME clip...: frames through clips. crowd: a mixed crowd
+import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module"; import { pathToFileURL } from "node:url";
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const T = createRequire("/home/user/tools/gl/package.json");
+const createGL = T("gl"), { PNG } = T("pngjs");
+const R = createRequire(path.join(ROOT, "package.json"));
+const esbuild = R("esbuild");
+const tmp = path.join(ROOT, "node_modules/.cache"); fs.mkdirSync(tmp, { recursive: true });
+const outJs = path.join(tmp, `crowd_shot_${process.pid}.mjs`);
+await esbuild.build({ entryPoints: [path.join(ROOT, "src/render/crowd.ts")], bundle: true, format: "esm", external: ["three"], outfile: outJs, logLevel: "error" });
+const THREE = await import("three"); const { Crowd } = await import(pathToFileURL(outJs)); fs.unlinkSync(outJs);
+const base = path.join(ROOT, "public/assets/people");
+const json = JSON.parse(fs.readFileSync(base + ".json")); const b = fs.readFileSync(base + ".bin");
+const pack = { json, bin: b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
+const [out, mode, ...rest] = process.argv.slice(2);
+const all = Object.keys(json.meshes).filter((k) => !k.endsWith("_lo"));
+
+// a stand-in rifle to check the grip
+const rifle = new THREE.Group(); { const m = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.5, metalness: 0.4 }); const a = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.5), m); a.position.z = 0.15; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 8), m); b.rotation.x = Math.PI / 2; b.position.set(0, 0.02, 0.55); rifle.add(a, b); rifle.traverse((o) => (o.castShadow = true)); rifle.matrixAutoUpdate = false; }
+const gun = (c, n, clip, t, tw) => { rifle.visible = clip === "aim"; if (rifle.visible) { c.handMatrix(n, clip, t, 10, rifle.matrix, tw); rifle.matrixWorldNeedsUpdate = true; } };
+let W = 1500, H = 1000;
+let cells = []; // {draw(crowd), cam, x,y,w,h}
+const persp = (d, h, look, fov = 26, yaw = 0) => (asp) => { const c = new THREE.PerspectiveCamera(fov, asp, 0.1, 100); c.position.set(Math.sin(yaw) * d, h, Math.cos(yaw) * d); c.lookAt(0, look, 0); return c; };
+if (mode === "close") {
+  const n = rest.length ? rest : all, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = Math.floor(cw * 0.82);
+  W = cw * cols; H = ch * rows;
+  n.forEach((k, i) => { const m = json.meshes[k], h = Math.max(m.max[1], (m.max[0] - m.min[0]) * 0.8), sp = Math.max(0.55, (m.max[0] - m.min[0]) * 0.55); cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(h * 2.75, h * 0.95, h * 0.47), draw: (c) => { c.add(k, -sp, 0, 0, 0.45, "idle", 0.4, { tint: 0x9aa7b0 }); c.add(k, sp, 0, 0, Math.PI + 0.45, "idle", 0.4, { tint: 0xb09a86 }); } }); });
+} else if (mode === "rest" || mode === "face") {
+  const n = rest, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = cw; W = cw * cols; H = ch * rows;
+  n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, 0.35, "idle", 0, {}) }); });
+} else if (mode === "clip") {
+  const [name, ...cl] = rest, F = 8, rows = cl.length, cw = 190, ch = 210; W = cw * F; H = ch * rows;
+  const h = Math.max(1.1, json.meshes[name].max[1]);
+  cl.forEach((q, r) => { for (let f = 0; f < F; f++) cells.push({ x: f * cw, y: r * ch, w: cw, h: ch, cam: persp(h * 3.3, h * 1.1, h * 0.45, 26, 1.0), draw: (c) => { const [a, u] = q.split("+"); const d = c.dur(name, a); c.add(name, 0, 0, 0, 0, a, d * f / (F - 0.99), u ? { upper: u, timeU: 0.3, twist: 0.4 } : {}); gun(c, name, u ?? a, u ? 0.3 : d * f / (F - 0.99), u ? 0.4 : 0); } }); });
+} else if (mode === "game" || mode === "crowd") {
+  const cam = (asp) => { const c = new THREE.PerspectiveCamera(32, asp, 0.1, 100), a = 55 * Math.PI / 180; c.position.set(0, Math.sin(a) * 15, Math.cos(a) * 15); c.lookAt(0, 0.6, 0); return c; };
+  W = mode === "game" ? 1500 : 1000; H = mode === "game" ? 900 : 1100;
+  cells.push({ x: 0, y: 0, w: W, h: H, cam, draw: (c) => {
+    if (mode === "game") { const n = rest.length ? rest : all, cols = 8; n.forEach((k, i) => { const r = Math.floor(i / cols); c.add(k, (i % cols - 3.5) * 1.85, 0, (r - 1) * 2.5, 0.5, json.meshes[k].joints && k === "low" ? "crawl" : ["mara", "wren", "odell", "ash"].includes(k) ? "run" : "walk", 0.2 + i * 0.13, { tint: [0x8fa0a8, 0xa89a86, 0x7f8f7a, 0x9a8088][i % 4] }); }); }
+    else { let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; const pool = rest.length ? rest : ["drifter_a", "drifter_b", "drifter_c", "drifter_a", "drifter_b", "drifter_c", "skitter", "blister", "listener", "slab", "gob", "crier"].filter((k) => k in json.meshes);
+      for (let i = 0; i < 70; i++) { const a = rnd() * 6.28, r = 1.7 + rnd() * 4.4, x = Math.cos(a) * r, z = Math.sin(a) * r; const k = pool[Math.floor(rnd() * pool.length)]; c.add(k, x, 0, z, Math.atan2(-x, -z), i % 9 === 0 ? "fall" : i % 5 === 0 ? "strike" : "walk", rnd() * 2, { tint: [0x8fa0a8, 0xa89a86, 0x7f8f7a, 0x9a8088, 0x76818c][i % 5], burn: i % 13 === 0 ? 1 : 0, flash: i % 17 === 0 ? 1 : 0, scale: 0.94 + rnd() * 0.14 }); }
+      c.add("mara", 0, 0, 0, 0.6, "run", 0.2, { upper: "aim", timeU: 0, twist: 0.4 }); }
+  } });
+}
+const SS = 2; // draw large, then shrink
+const gl = createGL(W * SS, H * SS, { preserveDrawingBuffer: true, antialias: true, createWebGL2Context: true });
+const canvas = { width: W * SS, height: H * SS, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => gl };
+const r = new THREE.WebGLRenderer({ canvas, context: gl }); r.setSize(W * SS, H * SS, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25; r.autoClear = false;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x26343a);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x4a5350, roughness: 0.95 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+scene.add(new THREE.HemisphereLight(0x9fc4d0, 0x3a3a34, 1.5));
+const sun = new THREE.DirectionalLight(0xffd0a0, 2.6); sun.position.set(-5, 8, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 }); sun.shadow.normalBias = 0.03; scene.add(sun);
+const rim = new THREE.DirectionalLight(0x7fb8d0, 1.4); rim.position.set(6, 5, -7); scene.add(rim);
+rifle.visible = false; scene.add(rifle);
+const crowd = new Crowd(scene, pack, 220); if (process.env.LOD) crowd.lodDist = +process.env.LOD; if (process.env.LO) crowd.lodDist = 0;
+r.setScissorTest(true); r.clear();
+for (const c of cells) {
+  crowd.begin(1.3); c.draw(crowd); crowd.end();
+  const cam = c.cam(c.w / c.h); r.setViewport(c.x * SS, (H - c.y - c.h) * SS, c.w * SS, c.h * SS); r.setScissor(c.x * SS, (H - c.y - c.h) * SS, c.w * SS, c.h * SS); r.render(scene, cam);
+}
+const e = gl.getError(); if (e) console.log("gl error", e);
+const buf = new Uint8Array(W * SS * H * SS * 4); gl.readPixels(0, 0, W * SS, H * SS, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+const png = new PNG({ width: W, height: H });
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 4; k++) { let s = 0; for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) s += buf[((H * SS - 1 - (y * SS + j)) * W * SS + x * SS + i) * 4 + k]; png.data[(y * W + x) * 4 + k] = k === 3 ? 255 : s / (SS * SS); }
+fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true }); fs.writeFileSync(out, PNG.sync.write(png)); console.log(out, W, H, "calls", r.info.render.calls);
+process.exit(0);

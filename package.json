@@ -1,0 +1,29 @@
+{
+  "name": "deadbell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node tools/pack64.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sim": "vite-node tools/sim.ts",
+    "zones": "vite-node tools/zones.ts"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^6.0.0",
+    "@fontsource/bitter": "^6.0.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "three": "^0.185.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.185.4",
+    "jsdom": "^26.1.0",
+    "typescript": "5.9",
+    "vite": "^7.3.8",
+    "vite-node": "^3.2.4",
+    "vitest": "^3.2.7"
+  }
+}
