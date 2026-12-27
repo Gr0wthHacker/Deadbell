@@ -11,6 +11,7 @@ import { FAMILIES, familyCount, FINDS, FIND_BY_ID, modsFrom, type Family, type M
 import { buildZone, walk } from "./gen/build";
 import { LOW, OPEN, WALL, type Zone } from "./gen/zone";
 import { Rng } from "./rng";
+import { Street } from "./street";
 
 export const enum St { sleep, idle, lure, hunt, wind, stun, march }
 export interface FoeE {
@@ -55,12 +56,13 @@ export class Sim {
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false;
   hint: { i: number; n: number; label: string } | null = null; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean } | null = null;
   marker: { x: number; y: number } | null = null; supply: { x: number; y: number; at: number } | null = null;
+  /** the surprises of this zone, see street.ts */ street: Street;
 
   constructor(public cfg: ZoneConfig, zone?: Zone) {
     const z = (this.zone = zone ?? buildZone(cfg.spec));
     this.w = z.w; this.h = z.h; this.solid = z.solid.slice(); this.rng = new Rng(cfg.spec.seed ^ 0x5bd1e995, "play");
     for (const r of cfg.spec.rules) this.hasRule[r] = true;
-    this.odds = this.outmatch();
+    this.odds = this.outmatch(); this.mercy = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1 ? 0 : 0.42 * clamp((cfg.spec.line - 10) / 16, 0, 1);
     this.x = this.px = z.start.x; this.y = this.py = z.start.y;
     this.weapons = cfg.weapons.slice(0, 2); this.bell = cfg.bell; this.gadget = cfg.gadget; this.finds = [...cfg.finds]; this.level = cfg.level; this.xp = cfg.xp; this.rerolls = cfg.rerolls;
     this.mods = modsFrom(this.finds); this.setChimes(true);
@@ -82,17 +84,19 @@ export class Sim {
     }
     for (const s of z.sides) this.sites.push({ k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: true, need: s.k === "stash" ? 3.2 : 2.4 });
     this.nextTram = z.rails.map((r) => r.first); this.horned = z.rails.map(() => false);
-    if (this.job === "gather") this.gatherGoal = 72 + Math.min(20, cfg.spec.line);
+    if (this.job === "gather") this.gatherGoal = 106 + Math.min(20, cfg.spec.line);
     if (this.on("spores")) for (let i = 0; i < 6; i++) { const a = this.rng.f() * TAU; this.spores.push({ x: this.rng.range(8, this.w - 8), y: this.rng.range(8, this.h - 8), vx: dcos(a) * 0.7, vy: dsin(a) * 0.7 }); }
     if (this.job !== "boss") {
       const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop"]); const n = this.job === "endless" ? 5 : this.rng.int(1, 2);
       for (let i = 0; i < n; i++) this.events.push({ at: 50 + i * 75 + this.rng.range(0, 30), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.refreshField(true);
+    this.street = new Street(z, this.solid); this.refreshField(true);
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it softer. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1;
+  /** Far lines hit so hard that one slip used to end the run. Below 40% health, hits there do this much less, so there is time to get away. 0 up to line 10 and on equal-kit boards. */
+  private mercy = 0;
   private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? r * Math.sqrt(Math.sqrt(r)) : r, 0.75, 1.6); }
   get job() { return this.cfg.spec.job; }
   get mult() { return STIR_MULT[Math.min(5, Math.floor(this.stir))]; }
@@ -127,7 +131,7 @@ export class Sim {
     this.stepHazards();
     this.stepTraps();
     this.stepSites();
-    this.stepEvents();
+    this.stepEvents(); this.street.step(this);
     this.stepStir();
     this.stepPicks();
     this.stepPeal();
@@ -391,6 +395,7 @@ export class Sim {
     if (by && this.iT > 0) { this.emit({ t: "dodge", x: this.x, y: this.y }); return; }
     if (how === "fire" && (this.mods.fireProof || this.cfg.ringer === "ash")) return;
     let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * this.odds * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
+    if (by && this.mercy && this.hp < this.maxHp * 0.4) v *= 1 - this.mercy;
     v *= (1 - Math.min(0.6, this.mods.resist)) * (1 - this.cfg.stats.resist) * (this.stillT > 0.5 ? 1 - this.mods.armorStill : 1);
     this.hp -= v; if (how !== "cold" && v > 0.015 * this.maxHp) { this.hurtT = 0; this.iT = Math.max(this.iT, by ? 0.5 : 0); this.emit({ t: "hurt", x: this.x, y: this.y, n: v, k: how, a: by ? datan2(by.y - this.y, by.x - this.x) : undefined }); }
     if (this.hp < this.maxHp * 0.3 && this.hp > 0 && this.chimes.has("grit") && !this.standUsed) { this.standUsed = true; this.near(this.x, this.y, 6, (f) => { f.stun = Math.max(f.stun, 3); }); this.emit({ t: "laststand", x: this.x, y: this.y, r: 6 }); }
@@ -929,8 +934,8 @@ export class Sim {
           if (s.p >= s.need) { s.done = true; const a = this.attrs.find((q) => q.kind === "machine"); if (a) a.until = this.t; this.beat(10); this.emit({ t: "stilled", x: s.x, y: s.y }); } break;
         }
         case "cell": {
-          if (this.carry) { s.x = this.x; s.y = this.y; if (inside(this.x - this.zone.exit.x, this.y - this.zone.exit.y, 3)) { this.carry = false; s.done = true; this.emit({ t: "cellhome", x: this.x, y: this.y }); } else if (this.tick % 30 === 0) this.noise(this.x, this.y, 9, "gun", 1.6, 1.4, 0.006, {}); }
-          else if (d2 < 1.3 * 1.3 && this.t > s.on) { this.carry = true; if (!this.gatherN++) this.beat(8); /* only the first lift draws a crowd, so putting it down to fight is never punished */ this.emit({ t: "carry", x: this.x, y: this.y }); } break;
+          if (this.carry) { s.x = this.x; s.y = this.y; if (inside(this.x - this.zone.exit.x, this.y - this.zone.exit.y, 3)) { this.carry = false; s.done = true; this.emit({ t: "cellhome", x: this.x, y: this.y }); } else if (this.tick % 30 === 0) this.noise(this.x, this.y, 7, "gun", 1.6, 1.4, 0.005, {}); }
+          else if (d2 < 1.3 * 1.3 && this.t > s.on) { this.carry = true; if (!this.gatherN++) this.beat(3); /* only the first lift draws a crowd, so putting it down to fight is never punished */ this.emit({ t: "carry", x: this.x, y: this.y }); } break;
         }
         case "survivor": { const i = this.sites.filter((q) => q.k === "survivor").indexOf(s), a = this.allies.filter((q) => q.k.startsWith("survivor"))[i]; if (!a || a.dead) { s.done = true; } else if (a.found && inside(a.x - this.zone.exit.x, a.y - this.zone.exit.y, 5.2)) { s.done = true; a.safe = true; this.rescued++; this.sc.job += 200 * this.mult; this.emit({ t: "safe", x: a.x, y: a.y }); } break; }
         case "nest": case "marked": case "boss": { const f = this.foes.find((q) => q.id === s.foe); if (!f || f.dead) { s.done = true; if (s.k === "nest") this.emit({ t: "nestdown", x: s.x, y: s.y }); } else { s.x = f.x; s.y = f.y; } break; }
@@ -949,7 +954,7 @@ export class Sim {
     // the tram home
     if (this.exitOpen && this.job !== "endless") {
       const e = this.zone.exit, at = inside(e.x - this.x, e.y - this.y, 3);
-      if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 18 : 32); this.noise(e.x, e.y, 34, "tram", 2.55, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
+      if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 18 : this.job === "cell" ? 21 : 32) /* a fresh cell brings the tram sooner */; this.noise(e.x, e.y, 34, "tram", 2.55, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
       else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 14; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at) { this.over = "cleared"; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.emit({ t: "tramgone" }); } }
     }
     if (this.on("lasttram") && this.t > LAST_TRAM_S && this.over === "" && !(this.tramAt > 0)) { this.over = "down"; this.emit({ t: "missed" }); }

@@ -19,17 +19,17 @@ export const WARES: Ware[] = [
   { id: "hall_lamps", name: "Lamplit armory", what: "A look for one guild room. Everyone in the guild sees it", usd: "$2.99", kind: "hall", tint: "#d9b64e", icon: "armory" },
 ];
 /** Which picture stands for each thing in the store. */
-const LOOK: Record<string, string> = { supporter: "ringer_odell", season1: "tab_ride", mara_harbor: "ringer_mara", wren_frost: "ringer_wren", odell_gala: "ringer_odell", ash_forge: "ringer_ash", bell_ship: "hand", bell_glass: "tin", tram_night: "mode_line", hall_lamps: "room_armory" };
+const LOOK: Record<string, string> = { supporter: "ringer_odell", season1: "tab_ride", mara_harbor: "ringer_mara_harbor", wren_frost: "ringer_wren_frost", odell_gala: "ringer_odell_gala", ash_forge: "ringer_ash_forge", bell_ship: "bell_ship", bell_glass: "bell_glass", tram_night: "tram_night", hall_lamps: "room_armory" };
 export function mountStore(root: HTMLElement, app: App): void {
   const s = app.save, shop = app.shop;
   const card = (w: Ware) => {
     const own = s.cosmetics.owned.includes(w.id) || (w.kind === "outfit" && s.cosmetics.owned.includes("supporter")), big = w.kind === "pack" || w.kind === "season", cost = shop?.price(w.id) ?? w.usd;
     const buy = async () => { const here = still(root), why = await shop!.buy(w.id); app.toast(why || `${w.name} is yours`); if (!why) { app.persist(); if (here()) mountStore(root, app); } };
-    return h("div.ware", { class: big ? "fr-ticket-gold wbig" : "fr-ticket" }, h("div.shelf", { style: `background-color:${w.tint}` }, big && w.kind === "pack" ? ["mara", "wren", "odell", "ash"].map((r) => art(`ringer_${r}`, 92, "person")) : art(LOOK[w.id], big ? 104 : 112, w.icon)), h("div.wtext", null, h("h3", null, w.name), h("p.small.muted", null, w.what)),
+    return h("div.ware", { class: big ? "fr-ticket-gold wbig" : "fr-ticket" }, h("div.shelf", { style: `background-color:${w.tint}` }, big && w.kind === "pack" ? ["mara_harbor", "wren_frost", "odell_gala", "ash_forge"].map((r) => art(`ringer_${r}`, 92, "person")) : art(LOOK[w.id], big ? 104 : 112, w.icon)), h("div.wtext", null, h("h3", null, w.name), h("p.small.muted", null, w.what)),
       own ? h("p.owned", null, ic("check", 20), "Yours") : h("button.side", { disabled: !shop, "aria-label": shop ? `Buy ${w.name} for ${cost}` : `${w.name}, ${cost}, not on sale yet`, onclick: () => void buy() }, cost));
   };
   screen(root, app, { title: "Store", sub: "Looks only, never Power", back: "home", tab: "home", cls: "storescr" },
-    !shop && h("div.panel.fr-dark.opens", null, ic("lock", 28), h("div.grow", null, h("h3", null, "Opens with the store version"), h("p.small.muted", null, "Nothing can be bought yet. Pictures show the usual looks."))),
+    !shop && h("div.panel.fr-dark.opens", null, ic("lock", 28), h("div.grow", null, h("h3", null, "Opens with the store version"), h("p.small.muted", null, "Nothing can be bought yet."))),
     h("div.wares", null, WARES.map(card)),
     h("div.panel.fr-screws.never", null, h("h2", null, "Never sold"), h("div.nevers", null, ([["power", "Power"], ["nailer", "Gear"], ["scrap", "Materials"], ["xp", "Experience"], ["marks", "Marks"], ["chest", "Mystery boxes"]] as const).map(([p, t]) => h("div", null, h("span.gshut", null, art(p, 44, p === "power" ? "damage" : p === "xp" ? "up" : p === "chest" ? "vault" : p)), h("span", null, t)))), h("p.small.muted", null, "No extra tries and no paid revives either.")));
 }

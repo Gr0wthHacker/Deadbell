@@ -9,23 +9,23 @@
 <meta name="description" content="The dead hunt by sound. Throw the bell, move the crowd, let the city do the killing.">
 <style>
 html,body{margin:0;height:100%;background:#0e1718;color:#f2e8d8;overflow:hidden;overscroll-behavior:none}
+html{color-scheme:dark;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#ui{position:fixed;inset:0;overflow:auto;background:#0e1718;-webkit-overflow-scrolling:touch}
+#ui{position:fixed;inset:0;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px);background:#0e1718;touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;scrollbar-width:thin;scrollbar-color:#4c6064 transparent}
 #ui.clear{background:none;touch-action:pan-y}
-#ui.clear .scr:not(.home)::before{display:none}
-#ui.clear .scr{-webkit-user-select:none;user-select:none}
 #play{position:fixed;inset:0;overflow:hidden;touch-action:none}
 #play .pad{position:absolute;inset:0;touch-action:none}
 [hidden]{display:none!important}
-#toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,12px);max-width:min(88vw,420px);padding:11px 16px;background:#24403f;border-radius:6px;font:600 16px/1.3 Barlow,Roboto,sans-serif;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:30}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translate(-50%,12px);max-width:min(88vw,420px);padding:11px 16px;background:#24403f;border-radius:6px;font:600 16px/1.3 Barlow,Roboto,sans-serif;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:30}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0e1718;z-index:20;font:600 17px/1.4 Barlow,Roboto,sans-serif;text-align:center;padding:24px}
+#load::after{content:"0";position:absolute;opacity:0;font:600 1px "Barlow Condensed"}#load::before{content:"0";position:absolute;opacity:0;font:700 1px "Barlow Condensed"}
 #load h1{margin:0;font:700 48px/1 Bitter,Rockwell,Georgia,serif;color:#d99a4e}
 #load div{width:220px;height:8px;background:#1f3439;border-radius:3px;overflow:hidden}#load i{display:block;height:8px;width:4%;background:#d99a4e;transition:width .3s}
 #load button{min-height:48px;padding:0 22px;border:0;border-radius:6px;background:#d99a4e;color:#1d1206;font:700 18px Bitter,Georgia,serif}
 </style>
 </head>
-<body>
+<body ontouchstart="">
 <canvas id="view"></canvas>
 <div id="ui" hidden></div>
 <div id="play" hidden></div>

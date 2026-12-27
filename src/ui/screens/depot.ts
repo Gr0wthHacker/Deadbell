@@ -58,7 +58,7 @@ export function mountGear(root: HTMLElement, app: App): void {
   const num = h("b.pownum", null, n(now)), from = shown || now; shown = now;
   const goBest = () => void many(root, app, `${signed(swapGain)} Power`, () => { redo(); app.stage?.play("equip"); }, swaps.map((w) => ["equip", w!.it.id]));
   const goAll = () => void many(root, app, `${signed(p.gain)} Power`, () => { redo(); app.stage?.play("levelup"); }, p.steps.map(([id, k]) => ["levelItem", id, k]));
-  const weak = spare.filter((q) => q.g <= 0 && q.it.tier <= (item(s, q.it.slot)?.tier ?? -1)).map((q) => q.it), back = weak.reduce((a, i) => a + salvageValue(i), 0), cap = wholeBag ? spare.length : 25;
+  const weak = spare.filter((q) => q.g <= 0 && q.it.tier <= (item(s, q.it.slot)?.tier ?? -1)).map((q) => q.it).slice(0, 400) /* as many as one change takes */, back = weak.reduce((a, i) => a + salvageValue(i), 0), cap = wholeBag ? spare.length : 25;
   const pool = gadgetPool(s), all = gadgetPool({ ...s, lineOpen: 31 } as Save);
   screen(root, app, { title: "Gear", tab: "gear", purse: true, cls: `see gearscr ${again(root, "gear")}` },
     h("div.doll", null, h("div.gcol", null, (["tool", "bell", "coat"] as SlotId[]).map(slot)),
@@ -128,7 +128,7 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
     under.replaceChildren(...([
       kind === "level" && it.tier < 5 && h("div.panel.fr-dark.nexttier", null, h("div.grow", null, h("h3", null, `${TIERS[it.tier + 1].name} at level ${cap}`), costs(app, tc), h("p.small.muted", null, "It always works. Boss cores come from the terminus")), h("button.side", { disabled: true, "aria-label": `Raise tier. Reach level ${cap} first` }, "Raise tier")),
       kind === "tier" && h("p.note", null, "It always works. Boss cores come from the terminus boss"),
-      !on && worn && worn.lv > 1 && h("div.panel.fr-dark.nexttier", null, h("div.grow", null, h("h3", null, "Move your levels here"), h("p.small.muted", null, `Uses up your ${itemName(worn)}, level ${worn.lv}. No scrap is lost`)), h("button.side", { onclick: () => void change(root, app, "Levels moved across", redo, "move", worn.id, it.id) }, "Move")),
+      !on && worn && (worn.tier > it.tier || Math.min(worn.lv, cap) > it.lv || worn.refine > it.refine) && h("div.panel.fr-dark.nexttier", null, h("div.grow", null, h("h3", null, "Move your levels here"), h("p.small.muted", null, `Uses up your ${itemName(worn)}, level ${worn.lv}. No scrap is lost`)), h("button.side", { onclick: () => void change(root, app, "Levels moved across", redo, "move", worn.id, it.id) }, "Move")),
       !on && (ask ? h("div.panel.fr-red", null, sure(`Scrap this for ${n(salvageValue(it))} scrap? It is gone for good.`, "Scrap it", () => { scrapAsk = 0; void change(root, app, `${n(salvageValue(it))} scrap back`, () => app.go("gear"), "salvage", it.id); }, () => { scrapAsk = 0; paint(); })) : h("div.act", null, h("button.side", { class: "wide1", onclick: () => { scrapAsk = it.id; paint(); } }, `Scrap it and get ${n(salvageValue(it))}`))),
       h("div.panel.fr-dark.setbox", null, h("div.sethead", null, h("h3", null, `${set.name} set`), h("span.pips", { role: "img", "aria-label": `${c} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < c ? "y" : "" })))), h("p", { class: c >= 2 ? "good" : "muted" }, `Two: ${set.two}`), h("p", { class: c >= 4 ? "good" : "muted" }, `Four: ${set.four}`)),
     ].filter(Boolean) as Node[]));

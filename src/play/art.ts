@@ -1,12 +1,14 @@
 /** Small drawn pictures the play screen needs beside the rendered ones: bells, hazards, a hand, keys. */
 import { h, ic } from "../ui/screens/dom";
-import { pic } from "../ui/pics";
+import { hasPic, pic } from "../ui/pics";
 
 const svg = (body: string, vb = "0 0 48 48", cls = "") => { const t = document.createElement("span"); t.className = `art ${cls}`; t.innerHTML = `<svg viewBox="${vb}" width="100%" height="100%" aria-hidden="true">${body}</svg>`; return t; };
 /** A rendered picture. Until it is there, or if it can't load, the line icon stands in. */
 export function thing(name: string, size: number, icon: string): HTMLElement {
   const i = pic(name, size); i.style.width = i.style.height = `${size}px`; const t = h("span.th", null, i, ic(icon, Math.round(size * 0.72))); i.onerror = () => t.classList.add("nopic"); return t;
 }
+/** The emblem of a find: its rendered picture, or the family's line icon when there is none. */
+export const findArt = (id: string, fam: string, size: number): HTMLElement => (hasPic(`find_${id}`) ? thing(`find_${id}`, size, fam) : ic(fam, Math.round(size * 0.6)));
 const BELL = "M14 3.2a2 2 0 0 1 4 0c4.200 1 6.600 4.600 6.900 9.400.3 5 1.100 7.400 3.600 9.900H3.500c2.500-2.500 3.300-4.900 3.600-9.900C7.400 7.800 9.800 4.200 14 3.200z";
 const bell = (a: string, b: string, line: string, shine: string) => `<circle cx="16" cy="25" r="3.400" fill="${b}" stroke="${line}" stroke-width="1.300"/><path d="${BELL}" fill="${a}" stroke="${line}" stroke-width="1.600"/><path d="M4.800 20.500h22.400" stroke="${b}" stroke-width="2"/><path d="M11.500 8c-1.600 2-1.600 5-1.800 9" stroke="${shine}" stroke-width="2.200" fill="none" stroke-linecap="round"/>`;
 /** One of the five Stir bells: a dark one with a bright one rising inside it. */

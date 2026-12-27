@@ -5,7 +5,7 @@ import { FAMILIES, FIND_BY_ID, familyCount, type Family } from "../core/finds";
 import type { Settings } from "../core/meta";
 import type { Sim } from "../core/sim";
 import { h, ic, n } from "../ui/screens/dom";
-import { thing } from "./art";
+import { findArt, thing } from "./art";
 import { gems, numbers } from "./draft";
 
 const fams = Object.keys(FAMILIES) as Family[];
@@ -13,7 +13,7 @@ export interface PauseDeps { set: Settings; touch: boolean; hold: boolean; ranke
 export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)]; let sure = false;
   const show = (id: string, b: HTMLElement) => { for (const q of grid.querySelectorAll(".sel")) q.classList.remove("sel"); b.classList.add("sel"); const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length; info.replaceChildren(h("b", null, f.name), " ", ...numbers(f.line), c > 1 ? `. Held ${c} times` : ""); };
-  const grid = h("div.fgrid", null, have.sort((a, b) => fams.indexOf(FIND_BY_ID[a].fam) - fams.indexOf(FIND_BY_ID[b].fam)).map((id) => { const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length, b: HTMLElement = h("button.gem", { class: `f-${f.fam}`, "aria-label": f.name, onclick: () => show(id, b) }, ic(f.fam, 26), c > 1 && h("b", null, String(c))); return b; }));
+  const grid = h("div.fgrid", null, have.sort((a, b) => fams.indexOf(FIND_BY_ID[a].fam) - fams.indexOf(FIND_BY_ID[b].fam)).map((id) => { const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length, b: HTMLElement = h("button.gem", { class: `f-${f.fam}`, "aria-label": f.name, onclick: () => show(id, b) }, findArt(f.id, f.fam, 44), c > 1 && h("b", null, String(c))); return b; }));
   const sets = fams.filter((f) => familyCount(s.finds, f) > 0).map((f) => h("div.fset", { class: `f-${f}${s.chimes.has(f) ? " lit" : ""}` }, gems(Math.min(3, familyCount(s.finds, f))), h("b", null, FAMILIES[f].chime), h("span", null, s.chimes.has(f) ? FAMILIES[f].chimeLine : `${3 - familyCount(s.finds, f)} more ${FAMILIES[f].name}`)));
   const vol = (k: "music" | "sfx", t: string) => h("label", null, h("span.vl", null, t), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(d.set[k]), oninput: (e: Event) => d.volume(k, Number((e.target as HTMLInputElement).value)) }));
   const lose = d.ranked ? "This try is used up and won't be ranked" : "This zone counts as lost. You keep gear from cleared stops, and most of the materials", warn = h("p.lose", null, lose); warn.hidden = true;
@@ -45,5 +45,5 @@ export function resultSheet(s: Sim, r: ZoneResult, f: Feats, go: () => void): HT
   const paint = () => { const t = shut ? 99 : (performance.now() - t0) / 1000; let sum = 0; vals.forEach((q, i) => { const k = Math.max(0, Math.min(1, (t - 0.25 - i * step) / 0.35)); q.e.textContent = n(q.v * k); sum += q.v * k; }); total.textContent = n(t >= end ? r.score : Math.min(sum, r.score)); if (t < end + 0.3 && (el.isConnected || t < 0.2)) requestAnimationFrame(paint); };
   if (shut) el.classList.add("skip"); el.addEventListener("pointerdown", () => { if (!shut) { shut = true; el.classList.add("skip"); paint(); } }); paint(); return el;
 }
-const OTHER: Record<string, string> = { fire: "Fire", shock: "A live cable", crush: "A falling crane load", tram: "A passing tram", boom: "A blast you stood too near", acid: "Acid from a Blister", spit: "Spit", spores: "Spores", cold: "The cold", slam: "A ground slam" };
+const OTHER: Record<string, string> = { fire: "Fire", shock: "A live cable", crush: "A falling crane load", tram: "A passing tram", runaway: "A runaway", boom: "A blast you stood too near", acid: "Acid from a Blister", spit: "Spit", spores: "Spores", cold: "The cold", slam: "A ground slam" };
 export const why = (k: string) => FOES[k as keyof typeof FOES]?.name ?? OTHER[k] ?? "";

@@ -4,6 +4,8 @@ import { BELL_IDS, RINGER_IDS, WEAPON_IDS, type WeaponId } from "../src/core/dat
 import { levelCap, levelCost, refineCost, SET_IDS, SLOT_IDS, tierCost, tierOfLine, type Item, type Tier } from "../src/core/gear";
 import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, RINGER_AT, STOP_XP, yieldAt, type Save } from "../src/core/meta";
 
+import { rankPay, RANKS } from "../src/core/ranks";
+
 const DAY = 864e5, FIRST_DAY = Date.UTC(2026, 11, 26), RUNS_A_DAY = 40, HALL_OFF = 0.2;
 /** What a zone pays when every run of a whole career goes well. Bots bring home 26 scrap in a middling zone and 56 in a good one.
  *  EXTRA covers pay for hard lines, helpers and the hall. */
@@ -47,6 +49,8 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
     most.meds += 4 * ZONE.meds + 8; most.cores += l > 30 ? 2 : 1; most.marks += 60 + 60;
     most.xp += 4 * STOP_XP * (1 + 0.11 * (l - 1)) * ZONE.xp * EXTRA;
   }
+  s.ranked = c.ranked; // a rank the save claims was paid is never paid again
+  if (runs) { const k = rankPay(RANKS.slice(0, c.ranked).filter((q) => q.at <= 2 * recommendedPower(Math.max(1, top)))); most.scrap += k.scrap; most.bronze += k.bronze; most.cores += k.cores; most.marks += k.marks; }
   s.totalXp = cap(c.totalXp, most.xp);
   s.ringersOwned = RINGER_IDS.filter((id) => s.lineOpen >= RINGER_AT[id]);
   { // each Ringer may earn double while catching up, and all of them share the same runs

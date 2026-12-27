@@ -55,7 +55,7 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
   let lineSince = 0, last = 1;
   for (let day = 1; day <= days; day++) {
     const now = day * 864e5;
-    if (!guild && s.lineOpen >= 3 && guildSize) guild = newGuild("g", "Test", { id: s.id, name: kind, power: 100, joined: now, seen: now, bot: false }, now, "w");
+    if (!guild && s.lineOpen >= 3 && guildSize) guild = newGuild("g", "Test", { id: s.id, name: kind, power: 1000, joined: now, seen: now, bot: false }, now, "w");
     if (guild && day % 7 === 0) {
       startWeek(guild, "w" + day, now);
       // the rest of the guild gives as much as an ordinary member would
@@ -93,7 +93,8 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
 if (process.argv.includes("run")) {
   for (const [k, m, sk, gs] of [["casual", 15, -0.2, 12], ["regular", 45, 0, 18], ["heavy", 120, 0.35, 28], ["solo", 45, 0, 0]] as const) {
     const r = simulate(k, m, sk, gs);
-    console.log(`\n${k}, ${m} min a day, guild of ${gs || "none"}: clear rate ${(r.winRate * 100).toFixed(0)}%, at even Power ${(r.even * 100).toFixed(0)}%, runs ending with an upgrade in 60 days ${(r.upgradeShare * 100).toFixed(0)}%, long waits at days ${r.stuck.join(",") || "none"}`);
+    const many = Array.from({ length: 10 }, (_, i) => simulate(k, m, sk, gs, 60, 11 + i * 37).upgradeShare); // one player is a noisy measure
+    console.log(`\n${k}, ${m} min a day, guild of ${gs || "none"}: clear rate ${(r.winRate * 100).toFixed(0)}%, at even Power ${(r.even * 100).toFixed(0)}%, runs ending with an upgrade in 60 days ${(r.upgradeShare * 100).toFixed(0)}%, ten such players ${(many.reduce((a, b) => a + b, 0) * 10).toFixed(1)}%, long waits at days ${r.stuck.join(",") || "none"}`);
     console.log("day  line      power  needed  ringer  hall  runs");
     for (const x of r.rows) console.log(`${String(x.day).padEnd(4)} ${(x.line > 30 ? `depth ${x.line - 30}` : `line ${x.line}`).padEnd(9)} ${String(x.power).padEnd(6)} ${String(x.rec).padEnd(7)} ${String(x.lv).padEnd(7)} ${String(x.hall).padEnd(5)} ${x.runs}`);
     if (k === "regular") console.log(powerSources(r.save, r.guild ? hallBonus(r.guild, r.guild.members[0], 1e13) : NO_HALL).map((p) => `${p.name} ${p.power}`).join(" | "), JSON.stringify(r.save.depot), r.save.items.length, Object.values(r.save.equipped).map((i) => { const it = r.save.items.find((q) => q.id === i); return it ? `${it.tier}/${it.lv}+${it.refine}` : "-"; }).join(" "), `scrap ${r.save.scrap} bronze ${r.save.bronze} cores ${r.save.cores}`);

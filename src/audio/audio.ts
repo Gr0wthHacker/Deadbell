@@ -20,6 +20,7 @@ const RULES: [RegExp, Partial<Rule>][] = [
   [/^(rush|strike)/, { max: 4, gap: 0.09, near: 3, far: 18, vary: 0.1 }],
   [/^hit/, { max: 5, gap: 0.035, near: 4, far: 24, vary: 0.12 }],
   [/^fall/, { max: 4, gap: 0.05, near: 4, far: 22, vary: 0.12 }],
+  [/^(sexton_|slab|lowrise)/, { max: 3, gap: 0.12, near: 6, far: 34, vary: 0.06 }],
   [/^step/, { max: 3, gap: 0.08, near: 3, far: 12, vary: 0.08 }],
   [/^pickup/, { max: 3, gap: 0.05, vary: 0.04 }],
   [/^(ui|buy|upgrade|powerup|dashready|countdown)/, { max: 3, vary: 0 }],
@@ -95,7 +96,7 @@ export class GameAudio {
 
   /** Call from a tap or key press. Safe to call every time. */
   unlock(): void {
-    this.open();
+    this.open(); this.away = false;
     const c = this.ctx;
     if (!c || c.state === "running") return;
     c.resume().then(() => { this.restart(); }).catch(() => {});
@@ -114,9 +115,19 @@ export class GameAudio {
     comp.connect(c.destination);
     const master = mk(comp), duck = mk(master);
     this.out = { master, duck, music: mk(duck), amb: mk(duck), sfx: mk(master) };
+    // music and place sound pass through this on the way out, so they can go dull when the player is badly hurt
+    if (typeof c.createBiquadFilter === "function") { const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 20000; f.Q.value = 0.3; duck.disconnect(); duck.connect(f); f.connect(master); this.dull = f; }
     this.ctx = c;
+    // a phone call or another app can stop and start sound without asking, so follow what the browser says
+    c.onstatechange = () => { if (c.state === "running") { if (this.away) c.suspend().catch(() => {}); else this.restart(); } };
+    // on an iPhone: keep to the mute switch, and leave the player's own music on
+    try { const n = (globalThis.navigator as unknown as { audioSession?: { type: string } } | undefined)?.audioSession; if (n) n.type = "ambient"; } catch { /* not there */ }
     this.applyVolumes();
   }
+
+  private dull: BiquadFilterNode | null = null; private hurt = false; private away = false; private ends: number[] = [];
+  /** badly hurt: music and place sound go dull, so the heartbeat and the dead stand out */
+  setHurt(on: boolean): void { if (on === this.hurt) return; this.hurt = on; if (this.ctx && this.dull) this.dull.frequency.setTargetAtTime(on ? 750 : 20000, this.ctx.currentTime, on ? 0.25 : 0.5); }
 
   private applyVolumes(): void {
     const c = this.ctx;
@@ -237,6 +248,8 @@ export class GameAudio {
     const level = (o.vol ?? 1) * lv;
     if (level < 0.012) return;
     if (now - (this.lastAt.get(name) ?? -9) < rule.gap) return;
+    // in a thick fight the faint ones are left out, so the loud ones stay clear
+    let busy = 0; for (const t of this.ends) if (t > now) this.ends[busy++] = t; this.ends.length = busy; if (busy >= 40 ? level < 0.7 : busy >= 24 && level < 0.28) return;
     const act = (this.voices.get(name) ?? []).filter((v) => v.end > now);
     if (act.length >= rule.max) {
       // the quietest gives way, unless the new one is quieter still
@@ -264,7 +277,7 @@ export class GameAudio {
     src.start(at, Math.max(0, start + (this.shift.get(file) ?? 0)), dur + 0.02);
     const v: Voice = { src, gain, end: at + dur / rate, level };
     src.onended = () => { gain.disconnect(); p?.disconnect(); };
-    act.push(v); this.voices.set(name, act);
+    act.push(v); this.voices.set(name, act); this.ends.push(v.end);
   }
 
   /** Starts a named loop under an id, or moves and re-levels it if that id is already running. */
@@ -451,6 +464,6 @@ export class GameAudio {
     for (const [id, w] of [...this.wanted]) if (!this.loops.has(id)) { this.wanted.delete(id); this.loop(w.name, id, w.o); }
   }
 
-  suspend(): void { if (this.ctx?.state === "running") this.ctx.suspend().catch(() => {}); }
-  resume(): void { if (this.ctx && this.ctx.state !== "running") this.ctx.resume().then(() => this.restart()).catch(() => {}); }
+  suspend(): void { this.away = true; if (this.ctx?.state === "running") this.ctx.suspend().catch(() => {}); }
+  resume(): void { this.away = false; const c = this.ctx; if (c) c.resume().then(() => this.restart()).catch(() => {}); }
 }

@@ -1,5 +1,6 @@
 import { neon } from "@neondatabase/serverless";
-import type { Guild } from "../src/core/guild";
+import { liftGuild, type Guild } from "../src/core/guild";
+import { liftRun, type Run } from "../src/core/route";
 import { Conflict, type Player, type Report, type ScoreRow, type Store, type Ticket } from "./store";
 
 type Row = Record<string, any>;
@@ -18,7 +19,7 @@ export class NeonStore implements Store {
   }
   async deletePlayer(id: string) { await this.q("delete from players where id = $1", [id]); }
   async addTicket(t: Ticket) { await this.q("insert into tickets (id, player, run, version, made, guild) values ($1,$2,$3,$4,$5,$6)", [t.id, t.player, JSON.stringify(t.run), t.version, t.made, t.guild]); }
-  async takeTicket(id: string) { const [r] = await this.q("delete from tickets where id = $1 returning *", [id]); return r ? { id: r.id, player: r.player, run: r.run, version: r.version, made: Number(r.made), guild: r.guild } : null; }
+  async takeTicket(id: string) { const [r] = await this.q("delete from tickets where id = $1 returning *", [id]); return r ? { id: r.id, player: r.player, run: liftRun(r.run as Run), version: r.version, made: Number(r.made), guild: r.guild } : null; }
   async countTry(p: string, k: string) { const [r] = await this.q("insert into tries (player, key, n) values ($1,$2,1) on conflict (player, key) do update set n = tries.n + 1 returning n", [p, k]); return r.n as number; }
   async tries(p: string, k: string) { const [r] = await this.q("select n from tries where player=$1 and key=$2", [p, k]); return (r?.n as number) ?? 0; }
   async putScore(s: ScoreRow, low: boolean) {
@@ -35,11 +36,11 @@ export class NeonStore implements Store {
   async rank(b: string, k: string, br: string, v: number, low: boolean) { const [r] = await this.q(`select count(*)::int as n from scores s join players p on p.id = s.player where s.board=$1 and s.key=$2 and s.bracket=$3 and not p.hidden and s.value ${low ? "<" : ">"} $4`, [b, k, br, v]); return 1 + (r.n as number); }
   async countScores(b: string, k: string, br: string) { const [r] = await this.q("select count(*)::int as n from scores s join players p on p.id = s.player where s.board=$1 and s.key=$2 and s.bracket=$3 and not p.hidden", [b, k, br]); return r.n as number; }
   async addGuild(g: Guild) { await this.q("insert into guilds (id, name, data) values ($1,$2,$3)", [g.id, g.name, JSON.stringify(g)]); }
-  async guild(id: string) { const [r] = await this.q("select data, version from guilds where id=$1", [id]); return r ? { g: r.data as Guild, version: r.version as number } : null; }
-  async guildByCode(code: string) { const [r] = await this.q("select data, version from guilds where data->>'code' = $1", [code]); return r ? { g: r.data as Guild, version: r.version as number } : null; }
+  async guild(id: string) { const [r] = await this.q("select data, version from guilds where id=$1", [id]); return r ? { g: liftGuild(r.data as Guild), version: r.version as number } : null; }
+  async guildByCode(code: string) { const [r] = await this.q("select data, version from guilds where data->>'code' = $1", [code]); return r ? { g: liftGuild(r.data as Guild), version: r.version as number } : null; }
   async putGuild(g: Guild, version: number) { const r = await this.q("update guilds set name=$2, data=$3, version=version+1 where id=$1 and version=$4 returning id", [g.id, g.name, JSON.stringify(g), version]); if (!r.length) throw new Conflict(); }
   async deleteGuild(id: string) { await this.q("delete from guilds where id=$1", [id]); }
-  async guilds() { return (await this.q("select data from guilds")).map((r) => r.data as Guild); }
+  async guilds() { return (await this.q("select data from guilds")).map((r) => liftGuild(r.data as Guild)); }
   async guildNameTaken(n: string) { return (await this.q("select 1 from guilds where lower(name) = lower($1)", [n])).length > 0; }
   async addReport(r: Report) { await this.q("insert into reports (target, by_player, why, at) values ($1,$2,$3,$4) on conflict do nothing", [r.target, r.by, r.why, r.at]); const [n] = await this.q("select count(*)::int as n from reports where target=$1 and not done", [r.target]); return n.n as number; }
   async hit(k: string, w: number, now: number) { const [r] = await this.q("insert into hits (key, slot, n) values ($1,$2,1) on conflict (key, slot) do update set n = hits.n + 1 returning n", [`${k}|${w}`, Math.floor(now / 1000 / w)]); return r.n as number; }

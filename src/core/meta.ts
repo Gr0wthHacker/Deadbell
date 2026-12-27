@@ -3,10 +3,14 @@ import type { Stats, ZoneConfig, ZoneResult } from "./contract";
 import { FLAT_STATS } from "./contract";
 import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
 import { ipow } from "./dmath";
+import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { attackValue, early, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
 
 export const SAVE_VERSION = 3;
+
+/** Power of a new player with starting gear, and what line 1 asks for. Every Power number in the game hangs on this one. */
+export const POWER_ONE = 1000;
 
 // ------------------------------------------------------------------ zone levels
 /** The first lines step up faster than the rest, because the first gear levels do too (see early in gear.ts). */
@@ -21,7 +25,7 @@ export function foeDmg(level: number): number {
   return early(a - 1, 0.26, 0.5) * ipow(DMG_STEP, a - 1) * ipow(1.05, d);
 }
 export function recommendedPower(level: number): number {
-  return Math.round(100 * Math.sqrt(foeHp(level) * foeDmg(level)));
+  return Math.round(POWER_ONE * Math.sqrt(foeHp(level) * foeDmg(level)));
 }
 export type Match = "Easy" | "Even" | "Hard" | "Reckless";
 export function matchup(power: number, rec: number): { word: Match; line: string } {
@@ -104,6 +108,7 @@ export interface Save {
   items: Item[]; equipped: Record<SlotId, number | null>; nextItem: number; pity: number;
   scrap: number; bronze: number; meds: number; cores: number; marks: number;
   depot: Record<BuildingId, number>; rescued: number; helpers: string[];
+  /** Power ranks paid so far, see ranks.ts */ ranked: number;
   lineOpen: number; deepest: number; linesDone: Record<string, number>;
   director: DirectorMemory;
   contracts: Contract[]; contractsDone: number;
@@ -124,7 +129,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     items, equipped: { tool: 1, tool2: 4, bell: 2, coat: 3, boots: null, charm: null }, nextItem: 5, pity: 0,
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
-    lineOpen: 1, deepest: 0, linesDone: {},
+    ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0,
     cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0,
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
@@ -145,6 +150,7 @@ export function loadSave(text: string): Save | null {
   const num = (v: any, d = 0) => (typeof v === "number" && isFinite(v) && v >= 0 ? v : d);
   for (const k of ["scrap", "bronze", "meds", "cores", "marks", "totalXp", "rescued", "pity"] as const) s[k] = num(s[k]);
   s.lineOpen = Math.max(1, Math.min(31, Math.floor(num(s.lineOpen, 1)))); s.deepest = Math.floor(num(s.deepest));
+  s.ranked = Math.min(RANKS.length, Math.floor(num(s.ranked)));
   s.items = (Array.isArray(o.items) ? o.items : base.items).filter((i: any) => i && SLOT_IDS.includes(i.slot) && i.tier >= 0 && i.tier <= 5 && i.lv >= 1 && i.lv <= 60);
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
@@ -224,8 +230,8 @@ export function computeStats(s: Save, hall: HallBonus = NO_HALL, ringer: RingerI
   return { dmg, hp, resist: Math.min(0.45, resist), crit: Math.min(0.6, crit), critDmg, bellCd, bellTime, bellReach, gadget, hazard, run, heal, luck, xp };
 }
 const attack = (t: Stats) => t.dmg * (1 + t.crit * (t.critDmg - 1)) / 1.015;
-const guard = (t: Stats) => t.hp / (1 - t.resist);
-export function powerOf(t: Stats): number { return Math.round(100 * Math.sqrt(attack(t) * guard(t))); }
+const guard = (t: Stats) => t.hp / (1 - t.resist) / 0.991; // both are 1 for a new player in starting gear
+export function powerOf(t: Stats): number { return Math.round(POWER_ONE * Math.sqrt(attack(t) * guard(t))); }
 export function power(s: Save, hall: HallBonus = NO_HALL, ringer: RingerId = s.ringer): number { return powerOf(computeStats(s, hall, ringer)); }
 /** Lowers stats so that Power is no higher than cap. Used in bracket contests. */
 export function capStats(t: Stats, cap: number): Stats {

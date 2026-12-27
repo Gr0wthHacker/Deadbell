@@ -3,7 +3,7 @@ import { BELLS, GADGETS, WEAPONS } from "../core/data";
 import { FAMILIES, FIND_BY_ID, familyCount } from "../core/finds";
 import type { Sim } from "../core/sim";
 import { h, ic } from "../ui/screens/dom";
-import { thing } from "./art";
+import { findArt, thing } from "./art";
 
 /** the numbers in a line stand out */
 export const numbers = (t: string): (Node | string)[] => t.split(/((?:\d+(?:\.\d+)?%?)|\b(?:one|two|twice|three times|half)\b)/i).map((q, i) => (i % 2 ? h("strong", null, q) : q)).filter((q) => q !== "");
@@ -23,7 +23,7 @@ export class Draft {
       return (el = h("button.dc", { class: "f-iron", style: at, onclick: go }, h("div.di", null, thing(o.id, 64, o.id)), h("div.dt", null, h("div.dh", null, h("em", null, w ? "Weapon" : o.kind === "bell" ? "Bell" : "Gadget"), h("mark", null, "New")), h("b", null, b?.name ?? o.id), h("p", null, b?.line ?? ""), h("small", null, was ? `Replaces your ${was}` : "Replaces the one you carry")), k));
     }
     const f = FIND_BY_ID[o.id], F = FAMILIES[f.fam], c = familyCount(s.finds, f.fam), have = s.finds.filter((q) => q === f.id).length, full = c === 2;
-    return (el = h("button.dc", { class: `f-${f.fam}${full ? " set" : ""}`, style: at, onclick: go }, h("div.di", null, ic(f.fam, 44)), h("div.dt", null, h("div.dh", null, h("em", null, F.name), h("mark", { class: have ? "up" : "" }, have ? `Level ${have + 1}` : "New")), h("b", null, f.name), h("p", null, numbers(f.line)),
+    return (el = h("button.dc", { class: `f-${f.fam}${full ? " set" : ""}`, style: at, onclick: go }, h("div.di", null, findArt(f.id, f.fam, 64)), h("div.dt", null, h("div.dh", null, h("em", null, F.name), h("mark", { class: have ? "up" : "" }, have ? `Level ${have + 1}` : "New")), h("b", null, f.name), h("p", null, numbers(f.line)),
       h("small", null, gems(Math.min(3, c), c < 3 ? 1 : 0), h("span", null, c >= 3 ? `${F.chime} is ringing` : full ? `Rings ${F.chime}` : `${2 - c} more for ${F.chime}`)), full && h("small.ch", null, F.chimeLine)), k));
   }
   /** lets the chosen card fly before the street comes back */

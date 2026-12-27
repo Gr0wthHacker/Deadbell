@@ -2,12 +2,13 @@
  *  HttpProvider talks to the server in /server and is a drop-in replacement. */
 import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
-import { Act, capStats, computeStats, levelFromXp, power, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
-import { applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
-import { award, collect, hasTitle, isSolo, titleOf, type Prize } from "./events";
+import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
+import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
+import { payRanks } from "./ranks";
+import { award, collect, hasTitle, isSolo, prizeSteps, titleOf, type Prize } from "./events";
 import { parScores } from "./par";
 import { replayZone } from "./replay";
-import { accept, addProgress, botDay, botWarScores, botWeek, BRACKETS, bracketOf, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, practiceCaller, practiceGuild, practicePoints, raidHit, remove, seasonAt, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warSubmit, type Banner, type BracketId, type Guild, type GuildPatch, type Member, type Role, type RoomId } from "./guild";
+import { accept, addProgress, botDay, botWarScores, botWeek, BRACKETS, bracketOf, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, liftGuild, newGuild, practiceCaller, practiceGuild, practicePoints, raidHit, remove, seasonAt, setRole, setSettings, SIGNALS, startWar, startWeek, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warSubmit, type Banner, type BracketId, type Guild, type GuildPatch, type Member, type Role, type RoomId } from "./guild";
 import { checkName } from "./names";
 
 export type BoardId = "daily" | "hush" | "weekly" | "night" | "deep" | "ladder" | "raid" | "season";
@@ -36,7 +37,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "rank";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -74,6 +75,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "gadget": return Act.gadget(s, String(x) as never);
     case "helper": return Act.helper(s, String(x));
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
+    case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
     default: return "No such change";
   }
 }
@@ -119,7 +121,12 @@ interface LocalState { v: 1; best: Record<string, { value: number; at: number }>
   /** last day practice members played, as week|day, and the last day some asked to join */ botDay?: string; calls?: string }
 /** Best runs kept for watching. rows: board key to run id. Kept small, because phones allow a page about five million letters. */
 interface Shelf { runs: Record<string, Playback & { at: number }>; rows: Record<string, string> }
-const SHELF_MAX = 600_000, ONE_MAX = 400_000;
+const SHELF_MAX = 600_000, ONE_MAX = 400_000, RAID_SHUT = "The raid runs Monday to Wednesday";
+/** The Long Night has one board a bracket, but pays each target once a week. Turns what was reached in any bracket into a score on this one. */
+export function wonBefore(b: "night", key: string, had: { key: string; value: number }[]): number | null {
+  const at = prizeSteps(b, parFor(b, key)); let most = -1; for (const q of had) most = Math.max(most, prizeSteps(b, parFor(b, q.key)).filter((s) => q.value >= s.target).length - 1);
+  return most < 0 ? null : at[Math.min(most, at.length - 1)].target;
+}
 
 export class LocalProvider implements Provider {
   readonly online = false;
@@ -127,14 +134,22 @@ export class LocalProvider implements Provider {
   constructor(private kv: KV, private key = "deadbell.boards") {
     let s: LocalState | null = null;
     try { s = JSON.parse(kv.get(key) ?? "null"); } catch { s = null; }
-    this.st = s && s.v === 1 ? s : { v: 1, best: {}, tries: {}, guild: null, rival: null, left: 0 };
+    const rec = <T,>(x: T): T => (x && typeof x === "object" && !Array.isArray(x) ? x : ({} as T)), whole = (g: Guild | null | undefined) => (g && Array.isArray(g.members) && Array.isArray(g.goals) && g.rooms && g.banner ? g : null);
+    this.st = s && s.v === 1 ? { ...s, best: rec(s.best), tries: rec(s.tries), guild: whole(s.guild), rival: whole(s.rival) } : { v: 1, best: {}, tries: {}, guild: null, rival: null, left: 0 };
+    liftGuild(this.st.guild); liftGuild(this.st.rival);
   }
+  /** Drops results and tries that no screen can show any more, so a year of play stays small. */
+  private tidy(now: number) {
+    const day = dayKey(now - 60 * 864e5), week = weekKey(now - 60 * 864e5), old = (k: string) => { const [b, at] = k.split("|"); return b === "daily" || b === "hush" ? at < day : (b === "weekly" || b === "night") && at < week; };
+    for (const o of [this.st.best, this.st.tries]) for (const k of Object.keys(o)) if (old(k)) delete o[k];
+  }
+  /** The state a ranked run started from. Kept on the device too, so a run that was resumed can still be watched. */
+  private started(id: string): Run | null { if (this.first?.id === id) return this.first; try { const r = JSON.parse(this.kv.get(this.key + ".first") || "null") as Run | null; return r?.id === id ? liftRun(r) : null; } catch { return null; } }
   private put() { this.kv.set(this.key, JSON.stringify(this.st)); }
   private shelf(): Shelf { try { const s = JSON.parse(this.kv.get(this.key + ".runs") ?? "null"); if (s?.runs && s.rows) return s; } catch { /* start again */ } return { runs: {}, rows: {} }; }
   private keep(run: Run, rows: string[], now: number) {
-    const p = this.first?.id === run.id ? retrace(this.first, run) : null;
-    if (!p) return;
-    const s = this.shelf(), one = { configs: p.configs, inputs: p.inputs, at: now }, size = JSON.stringify(one).length;
+    const first = this.started(run.id); let p: ReturnType<typeof retrace> = null; try { p = first && retrace(first, run); } catch { /* can't be shown */ }
+    const s = this.shelf(), one = { configs: p?.configs ?? [], inputs: p?.inputs ?? [], at: now }, size = p ? JSON.stringify(one).length : Infinity; // without a record the older run goes too: it is not the best one now
     for (const k of rows) delete s.rows[k];
     if (size <= ONE_MAX) { s.runs[run.id] = one; for (const k of rows) s.rows[k] = run.id; }
     const used = () => new Set(Object.values(s.rows));
@@ -160,7 +175,12 @@ export class LocalProvider implements Provider {
       if ((this.st.tries[k] ?? 0) >= max) return run.mode === "daily" ? "Your ranked try is used. Practice does not count" : "All three tries are used";
       this.st.tries[k] = (this.st.tries[k] ?? 0) + 1; this.put();
     }
-    if (run.board) this.first = JSON.parse(JSON.stringify(run));
+    if (run.mode === "war" || run.mode === "raid") { // the try is taken here, when the ride really starts
+      const g = await this.guild(save, now); if (!g) return "Join a guild first";
+      const why = run.mode === "war" ? (g.war && g.war.key !== run.key.split("|")[0] ? "That war is over" : takeWarTry(g, save.id)) : weekday(now) > 2 ? RAID_SHUT : takeRaidTry(g, save.id, dayKey(now));
+      if (why) return why; this.put();
+    }
+    if (run.board) { const t = JSON.stringify(run); this.first = JSON.parse(t); this.kv.set(this.key + ".first", t); }
     return "";
   }
   async submit(run: Run, save: Save, now: number, practice = false): Promise<Submitted> {
@@ -168,22 +188,23 @@ export class LocalProvider implements Provider {
     const g = await this.guild(save, now);
     if (g && !practice) {
       run.played.forEach((p, i) => addProgress(g, save.id, p.result, i === run.played.length - 1 && run.over === "cleared" && run.stops > 1, now));
-      if (run.mode === "war" && g.war) warSubmit(g, this.st.rival, save.id, Number(run.key.split("|")[1]), runScore(run), now);
-      if (run.mode === "raid") raidHit(g, save.id, runScore(run), now);
+      if (run.mode === "war" && g.war?.key === run.key.split("|")[0]) warSubmit(g, this.st.rival, save.id, Number(run.key.split("|")[1]), runScore(run), now);
+      if (run.mode === "raid" && g.raid?.key === run.key) raidHit(g, save.id, runScore(run), now);
     }
     if (!practice) for (const b of ({ daily: ["daily", "hush"], weekly: ["weekly"], night: ["night"], deep: ["deep"] } as Partial<Record<Run["mode"], BoardId[]>>)[run.mode] ?? []) {
       const v = boardValue(b, run);
       if (v === null) continue;
       const k = `${b}|${run.key}`, old = this.st.best[k];
-      if (!old || (LOWER_WINS[b] ? v < old.value : v > old.value)) { this.st.best[k] = { value: v, at: now }; best = true; kept.push(k); if (isSolo(b)) prize = award(save, b, v, old?.value ?? null, parFor(b, k)) ?? undefined; }
+      if (!old || (LOWER_WINS[b] ? v < old.value : v > old.value)) { this.st.best[k] = { value: v, at: now }; best = true; kept.push(k); if (isSolo(b)) prize = award(save, b, v, b === "night" ? wonBefore(b, k, Object.entries(this.st.best).filter(([q]) => q.startsWith(k.slice(0, k.lastIndexOf("|") + 1)) && (q !== k || old)).map(([key, q]) => ({ key, value: key === k ? old!.value : q.value }))) : old?.value ?? null, parFor(b, k)) ?? undefined; }
       if (b !== "hush") rank = (await this.board(b, save, now)).you?.rank ?? null;
     }
     if (kept.length) this.keep(run, kept, now);
-    this.put();
+    this.tidy(now); this.put();
     return { ok: true, why: "", best, rank, prize };
   }
   async board(b: BoardId, save: Save, now: number, back: 0 | 1 = 0): Promise<BoardView> {
-    const def = BOARDS.find((x) => x.id === b)!, key = this.slot(b, save, now - back * (b === "daily" || b === "hush" ? 1 : 7) * 864e5), season = seasonAt(now);
+    const def = BOARDS.find((x) => x.id === b)!, season = seasonAt(now); let key = this.slot(b, save, now - back * (b === "daily" || b === "hush" ? 1 : 7) * 864e5);
+    if (b === "night" && back && !this.st.best[key]) { const lead = key.slice(0, key.lastIndexOf("|") + 1); key = Object.keys(this.st.best).filter((k) => k.startsWith(lead)).sort((x, y) => this.st.best[y].at - this.st.best[x].at)[0] ?? key; } // last week may have been played in another bracket
     const rows: Omit<Row, "rank">[] = [];
     if (def.kind === "guild") {
       const g = await this.guild(save, now), all = [...(g ? [g] : []), ...(await this.guilds(save, now))].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
@@ -198,10 +219,10 @@ export class LocalProvider implements Provider {
     }
     rows.sort((x, y) => (LOWER_WINS[b] ? x.value - y.value : y.value - x.value) || (x.you ? -1 : 1));
     const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
-    return { board: b, key, bracket: def.kind === "equal" ? null : bracketOf(power(save)), rows: ranked, you: ranked.find((r) => r.you) ?? null, total: ranked.length, left: back ? null : await this.triesLeft(b, save, now), note: def.kind === "guild" ? "Practice guilds are run by the game, not by people" : back ? "" : "Par scores are targets set by the game" };
+    return { board: b, key, bracket: def.kind === "equal" ? null : def.kind === "power" ? (key.split("|").pop() as BracketId) : bracketOf(power(save)), rows: ranked, you: ranked.find((r) => r.you) ?? null, total: ranked.length, left: back ? null : await this.triesLeft(b, save, now), note: def.kind === "guild" ? "Practice guilds are run by the game, not by people" : back ? "" : "Par scores are targets set by the game" };
   }
   // ---- guilds: your own, or a practice one with bots, plus practice rivals
-  private near(save: Save): number { return Math.max(100, power(save)); }
+  private near(save: Save): number { return Math.max(POWER_ONE, power(save)); }
   async guilds(save: Save, now: number): Promise<Guild[]> {
     const week = weekKey(now), share = (weekday(now) * 864e5 + (now % 864e5)) / (7 * 864e5), out: Guild[] = [];
     for (let i = 0; i < 6; i++) { const g = practiceGuild(i, this.near(save) * [0.8, 1.05, 0.95, 1.1, 1, 0.9][i], now, week, [9, 14, 18, 24, 12, 20][i]); botWeek(g, share, weekday(now) + 1); out.push(g); }
@@ -209,10 +230,15 @@ export class LocalProvider implements Provider {
   }
   async guild(save: Save, now: number): Promise<Guild | null> {
     const g = this.st.guild;
-    if (!g) return null;
-    const week = weekKey(now), day = weekday(now), me = g.members.find((m) => m.id === save.id);
-    if (me) { me.power = power(save, hallBonus(g, me, now)); me.name = save.name; me.seen = now; me.title = titleOf(save) || undefined; }
-    if (g.week !== week) {
+    const me = g?.members.find((m) => m.id === save.id);
+    if (!g || !me) return null; // a save loaded from another device does not bring its guild, and must not walk into this one
+    const week = weekKey(now), day = weekday(now); if (me.joined > now) me.joined = now;
+    { me.power = power(save, hallBonus(g, me, now)); me.name = save.name; me.seen = now; me.title = titleOf(save) || undefined; }
+    if (week < g.week) { // the clock was set back: open that week again, but close nothing and pay nothing
+      g.war = null; this.st.rival = null; g.season = Math.min(g.season, seasonAt(now).n); startWeek(g, week, now); this.st.botDay = `${week}|${day}`; this.put();
+    } else if (g.week !== week) {
+      const [ow, od] = (this.st.botDay ?? "").split("|"); if (ow === g.week) for (let d = Number(od) + 1; d <= 6; d++) botDay(g, d); // the rest of the old week went on without the player
+      if (g.war && !g.war.closed && this.st.rival) { botWarScores(this.st.rival, g.war, "theirs", 1); if (g.practice) botWarScores(g, g.war, "ours", 1); }
       for (const m of g.members) if (m.bot) m.seen = now;
       turnWeek(g, week, now); this.st.rival = null; this.st.botDay = `${week}|-1`;
       const s = seasonAt(now);
@@ -278,7 +304,7 @@ export class LocalProvider implements Provider {
       case "newCode": return online;
       case "claim": { const o = claim(g, save.id); if (!o) return "Nothing to collect"; collect(save, o); break; }
       case "warTry": why = takeWarTry(g, save.id); break;
-      case "raidTry": why = weekday(now) > 2 ? "The raid runs Monday to Wednesday" : takeRaidTry(g, save.id, dayKey(now)); break;
+      case "raidTry": why = weekday(now) > 2 ? RAID_SHUT : takeRaidTry(g, save.id, dayKey(now)); break;
     }
     this.put();
     return why;

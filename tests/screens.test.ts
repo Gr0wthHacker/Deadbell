@@ -38,7 +38,7 @@ describe("guild screens", () => {
 });
 describe("contests and boards", () => {
   it("each contest starts from the hub", async () => {
-    await found(); app.go("events"); await wait(); for (const [n, m] of [["Daily Bell", "daily"], ["Weekly Line", "weekly"], ["Long Night", "night"], ["Guild raid", "raid"]]) { await press(`Play: ${n}`); expect(app.played.at(-1)).toEqual([m, false]); } expect(app.guild!.raid!.tries).toEqual({ [`${app.save.id}|2026-12-28`]: 1 }); await press("See the ladder: Season ladder"); expect(text()).toContain("Practice guild, run by the game");
+    await found(); app.go("events"); await wait(); for (const [n, m] of [["Daily Bell", "daily"], ["Weekly Line", "weekly"], ["Long Night", "night"], ["Guild raid", "raid"]]) { await press(`Play: ${n}`); expect(app.played.at(-1)).toEqual([m, false]); } expect(app.guild!.raid!.tries).toEqual({}); /* the ride takes the try when it starts, see flow.test.ts */ await press("See the ladder: Season ladder"); expect(text()).toContain("Practice guild, run by the game");
     now = MON + 3 * DAY; await app.reload(); app.go("events"); await wait(); expect(text()).toContain("run by the game"); await press("Play: Bell War"); expect(app.at).toBe("war"); expect(text()).toContain("practice guild, run by the game");
     const r = startRun(app.save, { mode: "daily", now }); await app.provider.begin(r, app.save, now); app.go("events"); await wait(); await press("Practice: Daily Bell"); expect(app.played.at(-1)).toEqual(["daily", true]);
   });

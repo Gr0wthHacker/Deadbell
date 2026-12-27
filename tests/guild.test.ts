@@ -7,8 +7,8 @@ import { applyResult, bank, pickOffer, rerollRoute, startRun } from "../src/core
 import { fakeZone } from "./meta_fake";
 
 const MON = Date.UTC(2026, 11, 28, 12), THU = MON + 3 * 864e5, SUN = MON + 6 * 864e5;
-const person = (id: string, p = 300) => ({ id, name: id, power: p, joined: MON - 9 * 864e5, seen: MON, bot: false });
-const guild = (id: string, n: number, p = 300) => { const g = G.newGuild(id, id, person(id + 0, p), MON, "2026-W53"); for (let i = 1; i < n; i++) G.join(g, { id: id + i, name: id + i, power: p, line: 9 }, MON - 9 * 864e5); G.startWeek(g, "2026-W53", MON); return g; };
+const person = (id: string, p = 3000) => ({ id, name: id, power: p, joined: MON - 9 * 864e5, seen: MON, bot: false });
+const guild = (id: string, n: number, p = 3000) => { const g = G.newGuild(id, id, person(id + 0, p), MON, "2026-W53"); for (let i = 1; i < n; i++) G.join(g, { id: id + i, name: id + i, power: p, line: 9 }, MON - 9 * 864e5); G.startWeek(g, "2026-W53", MON); return g; };
 const mem = (): KV => { const m = new Map<string, string>(); return { get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v) }; };
 
 describe("members", () => {
@@ -45,13 +45,13 @@ describe("Bell War", () => {
     G.warSubmit(a, b, "a4", 4, 9000, MON); t = G.warTally(a.war!); expect(t.held[4]).toBe("ours"); expect(t.ours).toBe(3); expect(t.held[0]).toBeNull();
     const ra = G.closeWar(a, SUN)!, rb = G.closeWar(b, SUN)!; expect(ra.result).toBe(1); expect(rb.result).toBe(0); expect(ra.change + rb.change).toBe(0); expect(G.closeWar(a, SUN)).toBeNull(); expect(G.warSubmit(a, b, "a1", 4, 99999, SUN)).not.toBe("");
   });
-  it("pairs inside brackets and gives leftovers a practice rival", () => { const gs = [guild("a", 4, 120), guild("b", 4, 900), guild("c", 4, 150), guild("d", 4, 180), guild("e", 2, 180)]; const p = G.pairGuilds(gs); for (const [x, y] of p) if (y) expect(G.guildBracket(x)).toBe(G.guildBracket(y)); expect(p.filter(([, y]) => !y).length).toBe(2); expect(p.flat().some((g) => g?.id === "e")).toBe(false); });
+  it("pairs inside brackets and gives leftovers a practice rival", () => { const gs = [guild("a", 4, 1200), guild("b", 4, 9000), guild("c", 4, 1500), guild("d", 4, 1800), guild("e", 2, 1800)]; const p = G.pairGuilds(gs); for (const [x, y] of p) if (y) expect(G.guildBracket(x)).toBe(G.guildBracket(y)); expect(p.filter(([, y]) => !y).length).toBe(2); expect(p.flat().some((g) => g?.id === "e")).toBe(false); });
   it("rating favors upsets", () => { expect(G.ratingChange(1000, 1000, 1)).toBe(16); expect(G.ratingChange(1000, 1400, 1)).toBeGreaterThan(25); expect(G.ratingChange(1400, 1000, 1)).toBeLessThan(6); });
 });
 describe("raid, goals and season", () => {
   it("shared health falls and the tier rises", () => { const g = guild("a", 5), r = g.raid!; expect(G.takeRaidTry(g, "a1", "d")).toBe(""); expect(G.takeRaidTry(g, "a1", "d")).toBe(""); expect(G.takeRaidTry(g, "a1", "d")).not.toBe(""); expect(G.takeRaidTry(g, "a1", "e")).toBe(""); G.raidHit(g, "a1", 1000, MON); expect(r.left).toBe(r.pool - 1000); expect(G.raidHit(g, "a2", r.pool, MON)).toBe(true); expect(g.raidTier).toBe(2); G.turnWeek(g, "2027-W01", MON); expect(g.raid!.tier).toBe(2); expect(g.members[1].weeks).toBe(1); });
   it("goals fit the guild and pay once", () => { const s = guild("a", 3), l = guild("b", 30); expect(l.goals[0].goal).toBeGreaterThan(s.goals[0].goal * 5); const c = { finds: [], level: 0, rerolls: 0, weapons: [], bell: "hand", gadget: null } as any; let done = 0; for (let i = 0; i < 400; i++) done += G.addProgress(s, "a1", fakeZone(c), true, MON).length; expect(done).toBe(5); });
-  it("a season crowns each bracket and resets ladders, never halls", () => { const gs = [guild("a", 4, 120), guild("c", 4, 150), guild("b", 4, 900)]; gs.forEach((g, i) => { g.seasonPoints = 100 + i; g.rating = 1300; g.rooms.armory = 7; }); const o = G.closeSeason(gs, 1); expect(o.tin[0].id).toBe("c"); expect(gs[1].trophies[0].place).toBe(1); expect(gs[0].rating).toBe(1150); expect(gs[0].seasonPoints).toBe(0); expect(gs[0].rooms.armory).toBe(7); });
+  it("a season crowns each bracket and resets ladders, never halls", () => { const gs = [guild("a", 4, 1200), guild("c", 4, 1500), guild("b", 4, 9000)]; gs.forEach((g, i) => { g.seasonPoints = 100 + i; g.rating = 1300; g.rooms.armory = 7; }); const o = G.closeSeason(gs, 1); expect(o.tin[0].id).toBe("c"); expect(gs[1].trophies[0].place).toBe(1); expect(gs[0].rating).toBe(1150); expect(gs[0].seasonPoints).toBe(0); expect(gs[0].rooms.armory).toBe(7); });
 });
 describe("on-device boards and practice guilds", () => {
   it("labels every par score and bot", async () => {
@@ -75,11 +75,11 @@ describe("on-device boards and practice guilds", () => {
 });
 describe("running a guild", () => {
   it("settings are the Keeper's, and stay inside the lists", () => {
-    const g = guild("a", 3); G.setRole(g, "a0", "a1", "warden", MON); expect(G.setSettings(g, "a1", { motto: 1 })).toMatch(/Keeper/); expect(G.setSettings(g, "a0", { join: "request", minPower: 350, motto: 2 })).toBe(""); expect(g).toMatchObject({ join: "request", minPower: 350, motto: 2 }); expect(G.setSettings(g, "a0", { motto: -1 })).toBe(""); expect(G.MOTTOS[g.motto!]).toBeUndefined();
-    for (const bad of [{ join: "x" }, { minPower: -1 }, { minPower: NaN }, { motto: 99 }, { motto: 1.5 }, { banner: { shape: 0, ink: 0, ground: 9, mark: 0 } }, { banner: null }]) expect(G.setSettings(g, "a0", bad as any)).not.toBe(""); expect(g.minPower).toBe(350);
+    const g = guild("a", 3); G.setRole(g, "a0", "a1", "warden", MON); expect(G.setSettings(g, "a1", { motto: 1 })).toMatch(/Keeper/); expect(G.setSettings(g, "a0", { join: "request", minPower: 3500, motto: 2 })).toBe(""); expect(g).toMatchObject({ join: "request", minPower: 3500, motto: 2 }); expect(G.setSettings(g, "a0", { motto: -1 })).toBe(""); expect(G.MOTTOS[g.motto!]).toBeUndefined();
+    for (const bad of [{ join: "x" }, { minPower: -1 }, { minPower: NaN }, { motto: 99 }, { motto: 1.5 }, { banner: { shape: 0, ink: 0, ground: 9, mark: 0 } }, { banner: null }]) expect(G.setSettings(g, "a0", bad as any)).not.toBe(""); expect(g.minPower).toBe(3500);
   });
   it("handing over leaves one Keeper, and never a practice player", () => { const g = guild("a", 3); g.members[2].bot = true; expect(G.setRole(g, "a0", "a2", "keeper", MON)).toMatch(/practice/); expect(G.setRole(g, "a0", "a1", "keeper", MON)).toBe(""); expect(g.members.map((m) => m.role)).toEqual(["warden", "keeper", "ringer"]); });
-  it("a code opens a closed door but not a full or early one", () => { const g = guild("a", 2); g.join = "closed"; g.minPower = 900; expect(G.join(g, { ...person("q"), line: 5 }, MON)).not.toBe(""); expect(G.join(g, { ...person("q"), line: 2 }, MON, true)).toMatch(/line 3/); expect(G.join(g, { ...person("q"), line: 5 }, MON, true)).toBe(""); expect(G.join(guild("f", 30), { ...person("q"), line: 5 }, MON, true)).toMatch(/full/); expect(G.readCode(" ab-cd 2345x")).toBe("ABCD2345"); });
+  it("a code opens a closed door but not a full or early one", () => { const g = guild("a", 2); g.join = "closed"; g.minPower = 9000; expect(G.join(g, { ...person("q"), line: 5 }, MON)).not.toBe(""); expect(G.join(g, { ...person("q"), line: 2 }, MON, true)).toMatch(/line 3/); expect(G.join(g, { ...person("q"), line: 5 }, MON, true)).toBe(""); expect(G.join(guild("f", 30), { ...person("q"), line: 5 }, MON, true)).toMatch(/full/); expect(G.readCode(" ab-cd 2345x")).toBe("ABCD2345"); });
   it("room text says what the numbers do", () => {
     const g = guild("a", 1); g.rooms.armory = 7; g.rooms.maproom = 9; const m = { ...g.members[0], joined: MON - 864e5 }, t = G.tenure(m.joined, MON), b = G.hallBonus(g, m, MON);
     expect(G.roomGives("armory", 7, t)).toBe(`${Math.round(b.dmg * 1e4) / 100}% more damage`); expect(G.roomGives("maproom", 9, t)).toBe("1 route reroll a run"); expect(G.roomGives("maproom", 4, 1)).toBe(""); expect(G.roomGives("library", 0, 1)).toBe(""); expect(G.roomNext("maproom", 9)).toBe("One more route reroll"); expect(G.roomNext("maproom", 0)).toMatch(/^5 levels/);

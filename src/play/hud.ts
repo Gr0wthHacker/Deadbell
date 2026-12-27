@@ -10,6 +10,7 @@ import { hazard, stirBell, thing } from "./art";
 import { Draft } from "./draft";
 import { Floats } from "./floats";
 import type { Controls } from "./input";
+import { StreetPointer, streetDots, streetSay, streetWork } from "./eventsui";
 import { Teacher, type Memo } from "./lessons";
 
 const STIR_LINE = ["", "They are listening", "They are gathering", "Every street hears you", "The dead are pouring in", "Something old has woken"];
@@ -25,7 +26,7 @@ const PEAL_AT = [10, 25, 50];
 export class Hud {
   el: HTMLElement; private q: Record<string, HTMLElement> = {}; private memo: Memo = { walked: 0, crept: 0, bells: 0, dashes: 0, sets: 0, hurts: 0, time: 0 }; private calls: { t: string; s: string; k: string }[] = []; private callUntil = 0; private draft: Draft | null = null; private draftKey: unknown = null;
   private map: HTMLCanvasElement; private mapBase: HTMLCanvasElement | null = null; private mapT = 0; private lastHp = 1; private was: Record<string, string> = {}; private big = false; private met = new Set<string>(); private metT = 0; private lx = 0; private ly = 0; private shown = 0; private chip = ""; private vigAt = -9; private harmAt: Record<string, number> = {}; private clock = 0; private threats: { e: HTMLElement; p: HTMLElement; k: string }[] = []; private threatT = 0; private introT = -1; private digits: HTMLElement[] = []; private pealTop = -9; private exits = false; private sayAt = 0;
-  floats = new Floats(); teach: Teacher; hurts = 0; readonly still = document.documentElement.classList.contains("still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private street = new StreetPointer(); floats = new Floats(); teach: Teacher; hurts = 0; readonly still = document.documentElement.classList.contains("still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   onPause: () => void = () => {}; onMet: (id: string) => void = () => {}; onLesson: (done: boolean) => void = () => {};
   constructor(root: HTMLElement, private c: Controls, private o: { left: boolean; teach: boolean; met: string[]; buttons: number }) {
     const q = this.q; for (const m of o.met) this.met.add(m); this.floats.still = this.still;
@@ -40,7 +41,7 @@ export class Hud {
       (q.tip = div("tip", (q.tipp = h("span.gp")), (q.tipt = h("span.tt")))), (q.work = div("work", (q.workt = h("span")), div("wb", (q.workb = h("i"))))), (q.hear = div("hear", ic("noise", 22), (q.hearn = h("b")), (q.heart = h("span")))),
       (q.stick = div("stick", h("i.zone"), (q.knob = h("i.knob")))),
       (q.pad = h("div.btns", { style: `--b:${o.buttons}` }, token("trig", "trig", "Set off", "G", (q.trigi = h("span.i")), (q.trign = h("b.n")), (q.trigt = h("span.tl2"))), token("gad", "gad", "Gadget", "F", (q.gadi = h("span.i")), (q.gadn = h("b.n"))), token("swap", "swap", "Swap weapon", "X", (q.swi = h("span.i")), sweep("scd"), (q.ammo = h("b.n")), (q.hold = h("em", null, "Hold"))), token("dash", "dash", "Dash", "Space", h("span.i", null, ic("dash", 40)), sweep("dcd")), token("bell", "bell", "Throw bell", "E", (q.belli = h("span.i")), sweep("bcd"), (q.belln = h("b.n"))))));
-    this.teach = new Teacher(o.teach, () => c.touch, (id) => (id === "stick" ? q.stick : id === "job" ? q.job : q[id] ?? null)); this.teach.onDone = () => this.onLesson(true); this.el.append(this.teach.el); root.append(this.el);
+    this.teach = new Teacher(o.teach, () => c.touch, (id) => (id === "stick" ? q.stick : id === "job" ? q.job : q[id] ?? null)); this.teach.onDone = () => this.onLesson(true); this.el.append(this.teach.el, this.street.el); root.append(this.el);
     for (let i = 0; i < 7; i++) { const d = h("i.dg", null, h("em", null, "0123456789".split("").map((x) => h("u", null, x)))); this.digits.push(d); q.score.append(d); if (i === 0 || i === 3) q.score.append(h("s", null, ",")); }
     c.bindAim(q.bell, "bell"); c.bindAim(q.gad, "gadget"); c.bindTap(q.dash, () => c.tap(B.dash)); c.bindTap(q.trig, () => { this.memo.sets++; c.tap(B.trigger); }); c.bindTap(q.pause, () => this.onPause()); c.bindTap(q.mapbox, () => { this.big = !this.big; q.mapbox.classList.toggle("big", this.big); });
     c.bindHold(q.swap, () => c.tap(B.swap), () => { c.holdFire = !c.holdFire; this.say(c.holdFire ? "Holding fire" : "Shooting again", c.holdFire ? "Press and hold the weapon to shoot again" : "", ""); });
@@ -51,6 +52,10 @@ export class Hud {
   private cls(k: string, c: string, on: boolean) { const id = k + "." + c, v = on ? "1" : ""; if ((this.was[id] ?? "") !== v) { this.was[id] = v; this.q[k].classList.toggle(c, on); } }
   /** plays a one-off animation again from its start */
   private kick(k: string, c: string) { const e = this.q[k]; e.classList.remove(c); void e.offsetWidth; e.classList.add(c); }
+  /** a press that could not work: the button shakes its head */
+  deny(k: string) { if (this.clock - this.denyAt < 0.25) return; this.denyAt = this.clock; this.q[k].animate?.(this.still ? [{ opacity: 0.4 }, { opacity: 1 }] : [{ transform: "translateX(-5px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "none" }], { duration: 170 }); }
+  private denyAt = -9;
+  private turn(e: HTMLElement, k: string, a: number) { const v = `rotate(${a.toFixed(2)}rad)`; if (this.was[k + "r"] !== v) { this.was[k + "r"] = v; (e.firstElementChild as HTMLElement).style.transform = v; } }
   private put(k: string, name: string, make: () => HTMLElement) { const id = k + "#"; if (this.was[id] !== name) { this.was[id] = name; this.q[k].replaceChildren(make()); } }
   private sweep(k: string, left: number) { const v = `${(Math.max(0, Math.min(1, left)) * PIE).toFixed(1)} ${PIE.toFixed(1)}`; if (this.was[k] !== v) { this.was[k] = v; (this.q[k].firstElementChild as SVGElement).setAttribute("stroke-dasharray", v); } }
   say(t: string, s = "", k = "") { if (this.calls.length > 2) this.calls.splice(1, 1); this.calls.push({ t, s, k }); }
@@ -65,6 +70,7 @@ export class Hud {
 
   events(evs: Ev[], s: Sim) {
     this.floats.events(evs, s, this.clock);
+    for (const e of evs) streetSay(e, (t, sub, k) => this.say(t, sub, k));
     for (const e of evs) switch (e.t) {
       case "stir": this.say(STIR_LINE[e.n!], `Score ×${STIR_MULT[e.n!]}`, "stir"); this.kick("stir", "pop"); break;
       case "event": this.say(...(EVENTS[e.k!] ?? ["", ""]), "event"); break; case "peal": this.pealSlam(e.k === "Ring" ? "Ring" : e.k!, (PEALS.find((p) => p.n === e.r)?.score ?? 0) * s.mult); break;
@@ -123,7 +129,7 @@ export class Hud {
     const hn = s.hint && (s.hint.n > 0 || s.hint.label === "alarm") && !s.over ? s.hint : null; this.cls("trig", "show", !!hn); if (hn) { this.put("trigi", hn.label, () => hazard(hn.label)); this.set("trigt", HINT[hn.label] ?? "Set off"); this.set("trign", hn.n ? String(hn.n) : ""); this.cls("trig", "hot", hn.n >= 4); }
   }
   private work(s: Sim, view: View) {
-    let w: { p: number; t: string } | null = null; for (const x of s.sites) if (!x.done && x.p > 0.05 && (x.x - s.x) ** 2 + (x.y - s.y) ** 2 < 7.5) { if (x.k === "breaker") w = { p: x.p / x.need, t: "Restarting" }; if (x.k === "stash") w = { p: x.p / x.need, t: "Opening the stash" }; if (x.k === "radio") w = { p: x.p / x.need, t: "Tuning the radio" }; if (x.k === "bigbell") w = { p: x.p / x.need, t: "Holding the bell still" }; if (x.k === "vault" && !x.on) w = { p: x.p / 1.2, t: "Starting the drill" }; } if (!w && s.exitP > 0.05 && s.tramAt < 0) w = { p: s.exitP, t: "Ringing for the tram" }; if (s.trader && s.trader.p > 0 && !s.trader.used) w = { p: s.trader.p / 1.2, t: "Trading 12 scrap" };
+    let w: { p: number; t: string } | null = null; for (const x of s.sites) if (!x.done && x.p > 0.05 && (x.x - s.x) ** 2 + (x.y - s.y) ** 2 < 7.5) { if (x.k === "breaker") w = { p: x.p / x.need, t: "Restarting" }; if (x.k === "stash") w = { p: x.p / x.need, t: "Opening the stash" }; if (x.k === "radio") w = { p: x.p / x.need, t: "Tuning the radio" }; if (x.k === "bigbell") w = { p: x.p / x.need, t: "Holding the bell still" }; if (x.k === "vault" && !x.on) w = { p: x.p / 1.2, t: "Starting the drill" }; } w ??= streetWork(s); if (!w && s.exitP > 0.05 && s.tramAt < 0) w = { p: s.exitP, t: "Ringing for the tram" }; if (s.trader && s.trader.p > 0 && !s.trader.used) w = { p: s.trader.p / 1.2, t: "Trading 12 scrap" };
     this.cls("work", "show", !!w); if (w) { const p = view.project(s.x, s.y, 0); this.sty("work", "top", `${(p.y + 26).toFixed(0)}px`); this.sty("work", "left", `${p.x.toFixed(0)}px`); this.set("workt", w.t); this.sty("workb", "width", `${Math.min(100, w.p * 100).toFixed(0)}%`); }
   }
   /** where a mark for something out of the picture sits: on the edge, clear of the plates and the buttons */
@@ -135,7 +141,8 @@ export class Hud {
   private edges(s: Sim, dt: number, view: View, tgt: { x: number; y: number; d: number } | null) {
     const W = view.width, H = view.height, me = view.project(s.x, s.y, 0.8), out = (p: { x: number; y: number }, m = -4) => p.x < m || p.x > W - m || p.y < m || p.y > H - m, g = this.q.goal;
     const gp = tgt && !s.over && !s.draft ? view.project(tgt.x, tgt.y, 0.5) : null, on = !!gp && tgt!.d > 5 && out(gp, 26); this.cls("goal", "show", on);
-    if (on) { const e = this.rim(view, me, gp!.x, gp!.y, 34), name = s.exitOpen || s.carry ? "tab_ride" : "job_" + s.job; this.put("goalp", name, () => thing(name, 36, s.exitOpen || s.carry ? "tram" : s.job)); this.set("goald", `${Math.round(tgt!.d)} m`); this.cls("goal", "up", e.y > H * 0.6); g.style.transform = `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`; (g.firstElementChild as HTMLElement).style.transform = `rotate(${e.a.toFixed(2)}rad)`; }
+    if (on) { const e = this.rim(view, me, gp!.x, gp!.y, 34), name = s.exitOpen || s.carry ? "tab_ride" : "job_" + s.job; this.put("goalp", name, () => thing(name, 36, s.exitOpen || s.carry ? "tram" : s.job)); this.set("goald", `${Math.round(tgt!.d)} m`); this.cls("goal", "up", e.y > H * 0.6); this.sty("goal", "transform", `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`); this.turn(g, "goal", e.a); }
+    this.street.frame(s, view, (x, y) => this.rim(view, me, x, y, 34), on ? gp : null);
     this.threatT -= dt; if (this.threatT > 0) return; this.threatT = 0.1; const by = new Map<number, { w: number; k: string; kw: number; x: number; y: number; d: number }>();
     if (!s.over && !s.draft) for (const f of s.foes) {
       const heavy = f.d.boss ? 40 : f.k === "marked" ? 20 : f.k === "slab" ? 6 : f.k === "crier" || f.k === "gob" ? 3 : f.d.speed > 4 ? 2 : 1; if (f.st !== St.hunt && f.st !== St.wind && !(f.d.boss && f.st !== St.sleep)) continue; const d = Math.hypot(f.x - s.x, f.y - s.y); if (d > (f.d.boss ? 60 : 22)) continue; const p = view.project(f.x, f.y, 0.9); if (!out(p, -6)) continue;
@@ -144,13 +151,13 @@ export class Hud {
     const top = [...by.values()].filter((q) => q.w >= 3).sort((a, b) => b.w / b.d - a.w / a.d); let last = on ? this.rim(view, me, gp!.x, gp!.y, 34) : null;
     this.threats.forEach((t, i) => {
       const q = top[i], c = q ? `threat show${q.kw >= 6 ? " big" : ""}` : "threat"; if (t.e.className !== c) t.e.className = c; if (!q) return; const e = this.rim(view, me, q.x, q.y); if (last && Math.hypot(e.x - last.x, e.y - last.y) < 52) { if (e.y > H / 2) e.y -= 56; else e.y += 56; } last = e;
-      if (t.k !== q.k) { t.k = q.k; t.p.replaceChildren(thing("foe_" + q.k, 30, "boss")); } t.e.style.transform = `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`; (t.e.firstElementChild as HTMLElement).style.transform = `rotate(${e.a.toFixed(2)}rad)`; t.e.style.opacity = String(Math.max(0.6, Math.min(1, 1.6 - q.d / 22)));
+      if (t.k !== q.k) { t.k = q.k; t.p.replaceChildren(thing("foe_" + q.k, 30, "boss")); } const at = `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`, o = Math.max(0.6, Math.min(1, 1.6 - q.d / 22)).toFixed(1); if (this.was["t" + i] !== at) { this.was["t" + i] = at; t.e.style.transform = at; } this.turn(t.e, "t" + i, e.a); if (this.was["o" + i] !== o) { this.was["o" + i] = o; t.e.style.opacity = o; }
     });
   }
   private drawMap(s: Sim, tgt: { x: number; y: number } | null) {
     const g = this.map.getContext("2d"); if (!g || !this.mapBase) return; const z = s.zone, k = 176 / Math.max(z.w, z.h), ox = (176 - z.w * k) / 2, oy = (176 - z.h * k) / 2; g.clearRect(0, 0, 176, 176); g.drawImage(this.mapBase, 0, 0); const dot = (x: number, y: number, r: number, c: string) => { g.fillStyle = c; g.beginPath(); g.arc(ox + x * k, oy + y * k, r, 0, 7); g.fill(); };
     const heat = new Map<number, number>(); for (const f of s.foes) if (f.st >= 2) { const c = Math.floor(f.x / 4) + Math.floor(f.y / 4) * 99; heat.set(c, (heat.get(c) ?? 0) + 1); } for (const [c, v] of heat) if (v > 1) { g.globalAlpha = Math.min(0.8, 0.3 + v * 0.06); dot((c % 99) * 4 + 2, Math.floor(c / 99) * 4 + 2, 5 + Math.min(9, v), "#f0563a"); } g.globalAlpha = 1;
-    if (s.revealed) for (const c of s.caches) if (!c.open) dot(c.x, c.y, 4, "#57d0b8"); for (const b of s.bells) dot(b.x, b.y, 7, "#ffc46a"); if (s.marker) dot(s.marker.x, s.marker.y, 7, "#8fe0d0"); if (tgt) { g.strokeStyle = "rgba(255,212,138,.65)"; g.lineWidth = 2.5; g.setLineDash?.([5, 5]); g.beginPath(); g.moveTo(ox + s.x * k, oy + s.y * k); g.lineTo(ox + tgt.x * k, oy + tgt.y * k); g.stroke(); g.setLineDash?.([]); }
+    if (s.revealed) for (const c of s.caches) if (!c.open) dot(c.x, c.y, 4, "#57d0b8"); for (const b of s.bells) dot(b.x, b.y, 7, "#ffc46a"); if (s.marker) dot(s.marker.x, s.marker.y, 7, "#8fe0d0"); streetDots(s, dot); if (tgt) { g.strokeStyle = "rgba(255,212,138,.65)"; g.lineWidth = 2.5; g.setLineDash?.([5, 5]); g.beginPath(); g.moveTo(ox + s.x * k, oy + s.y * k); g.lineTo(ox + tgt.x * k, oy + tgt.y * k); g.stroke(); g.setLineDash?.([]); }
     for (const q of s.sites) if (!q.done && !q.side) { dot(q.x, q.y, 9, "#3a1d03"); dot(q.x, q.y, 7, "#ffc04a"); } const e = z.exit; g.fillStyle = s.exitOpen ? "#ffd48a" : "#93a59f"; g.fillRect(ox + e.x * k - 6, oy + e.y * k - 6, 12, 12); g.fillStyle = "#0f1b1b"; g.fillRect(ox + e.x * k - 3, oy + e.y * k - 3, 6, 6);
     const x = ox + s.x * k, y = oy + s.y * k, a = s.face; g.fillStyle = "#fff"; g.strokeStyle = "#0b1213"; g.lineWidth = 3; g.beginPath(); g.moveTo(x + Math.cos(a) * 12, y + Math.sin(a) * 12); g.lineTo(x + Math.cos(a + 2.4) * 9, y + Math.sin(a + 2.4) * 9); g.lineTo(x + Math.cos(a - 2.4) * 9, y + Math.sin(a - 2.4) * 9); g.closePath(); g.stroke(); g.fill();
   }

@@ -1,7 +1,7 @@
 /** The online rules. Every number that matters is computed here from the server's own record; the phone only sends choices. */
 import { createHash, randomBytes } from "node:crypto";
 import type { ZoneConfig, ZoneResult } from "../src/core/contract";
-import { applyChange, BOARDS, boardValue, LOWER_WINS, parFor, showValue, type BoardId, type BoardView, type GuildAct, type Row } from "../src/core/boards";
+import { applyChange, BOARDS, boardValue, LOWER_WINS, parFor, showValue, wonBefore, type BoardId, type BoardView, type GuildAct, type Row } from "../src/core/boards";
 import { award, collect, isSolo, titleOf, type Prize } from "../src/core/events";
 import { accept, addProgress, bracketOf, BRACKET_IDS, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, pairGuilds, practiceGuild, raidHit, readCode, makeCode, remove, seasonAt, seasonOrder, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warStops, warSubmit, botWarScores, type BracketId, type Guild } from "../src/core/guild";
 import { newSave, NO_HALL, power, routeSwaps, type HallBonus, type Save } from "../src/core/meta";
@@ -175,19 +175,22 @@ async function submit(c: Ctx, p: Player, b: any, now: number): Promise<unknown> 
   if (played > (now - t.made) * 1.1 + 5000) honest = false;
   if (typeof b.claim === "number" && Math.abs(b.claim - score) > 0) honest = false;
   if (!honest) { p.strikes++; if (p.strikes >= 5) p.hidden = true; await c.store.putPlayer(p); return no(400, "This run did not match when played back"); }
-  const bracket = run.equal ? "all" : bracketOf(run.power), haul = bank(p.save, run, m.hall);
+  const bracket = run.equal ? "all" : bracketOf(run.power); let haul = bank(p.save, run, m.hall), won: Parameters<typeof award> | null = null;
   let best = false, rank: number | null = null, prize: Prize | null = null;
   const boards = ({ daily: ["daily", "hush"], weekly: ["weekly"], night: ["night"], deep: ["deep"] } as Partial<Record<Mode, BoardId[]>>)[run.mode] ?? [];
   for (const id of boards) {
     const v = boardValue(id, run); if (v === null) continue;
-    const key = id === "deep" ? "all" : run.mode === "night" ? run.key.split("|")[0] : run.key, low = !!LOWER_WINS[id], old = isSolo(id) ? (await c.store.score(id, key, bracket, p.id))?.value ?? null : null;
+    const key = id === "deep" ? "all" : run.mode === "night" ? run.key.split("|")[0] : run.key, low = !!LOWER_WINS[id], had = id === "night" ? await Promise.all(BRACKET_IDS.map(async (q) => ({ key: `night|${key}|${q}`, value: (await c.store.score(id, key, q, p.id))?.value ?? -1 }))) : [], old = id === "night" ? wonBefore(id, `night|${key}|${bracket}`, had) : isSolo(id) ? (await c.store.score(id, key, bracket, p.id))?.value ?? null : null;
     const nb = await c.store.putScore({ board: id, key, bracket, player: p.id, name: p.name, value: v, at: now, run: { start: t.run, picked, inputs, swaps, version: c.version } }, low);
     if (nb) best = true;
-    if (nb && isSolo(id)) prize = award(p.save, id, v, old, parFor(id, id === "night" ? `night|${key}|${bracket}` : `${id}|${key}`));
+    if (nb && isSolo(id)) { won = [p.save, id, v, old, parFor(id, id === "night" ? `night|${key}|${bracket}` : `${id}|${key}`)]; prize = award(...won); }
     if (id !== "hush") rank = await c.store.rank(id, key, bracket, v, low);
   }
   if (m.g && t.guild === m.g.id) await guildCredit(c, m.g.id, p, run, now);
-  p.seen = now; await c.store.putPlayer(p);
+  for (let i = 0; ; i++) { // the ticket is spent, so a clash with another change must not lose the run: pay it into the newer record
+    p.seen = now; try { await c.store.putPlayer(p); break; } catch (e) { if (!(e instanceof Conflict) || i > 6) throw e; }
+    const n = await c.store.player(p.id); if (!n) return no(404, "That record is gone"); p = n; haul = bank(p.save, run, m.hall); if (won) prize = award(p.save, ...(won.slice(1) as [Parameters<typeof award>[1], number, number | null, { value: number }[]]));
+  }
   return { ok: true, why: "", best, rank, prize: prize ?? undefined, save: p.save, haul };
 }
 async function guildCredit(c: Ctx, id: string, p: Player, run: Run, now: number) {
@@ -254,6 +257,7 @@ async function guildAct(c: Ctx, p: Player, a: GuildAct, now: number): Promise<un
   if (a.a === "join") {
     if (m.g) no(400, "Leave your guild first");
     const r = await c.store.guild(String(a.id)); if (!r) return no(404, "That guild is gone");
+    if (r.g.members.some((q) => q.id === p.id)) { p.guild = r.g.id; await c.store.putPlayer(p); return { ok: true, note: "" }; } // an earlier try got only half way
     const why = join(r.g, { id: p.id, name: p.name, power: pw, line: p.save.lineOpen }, now);
     if (why && why !== "Request sent") no(400, why);
     await c.store.putGuild(r.g, r.version);
@@ -264,6 +268,7 @@ async function guildAct(c: Ctx, p: Player, a: GuildAct, now: number): Promise<un
     if (m.g) no(400, "Leave your guild first");
     if ((await c.store.hit(`code|${p.id}`, 3600, now)) > 20) no(429, "Too many codes tried. Wait an hour");
     const code = readCode(String(a.code ?? "")), r = code.length === 8 ? await c.store.guildByCode(code) : null; if (!r) return no(404, "No guild has that code");
+    if (r.g.members.some((q) => q.id === p.id)) { p.guild = r.g.id; await c.store.putPlayer(p); return { ok: true }; }
     const why = join(r.g, { id: p.id, name: p.name, power: pw, line: p.save.lineOpen }, now, true); if (why) no(400, why);
     await c.store.putGuild(r.g, r.version); p.guild = r.g.id; await c.store.putPlayer(p); return { ok: true };
   }

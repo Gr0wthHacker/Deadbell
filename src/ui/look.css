@@ -5,7 +5,7 @@
   --ground: #0f1a1a; --panel: #16453b; --raised: #1e5a4d; --rule: rgba(255, 230, 180, .16); --ink: #fff3dc; --muted: #b9c9bd; --paper: #f5e7c9; --print: #33200f; --print2: #7a5a36;
   --bronze: #f0b052; --bronze-ink: #3a1d03; --verd: #57b8a3; --danger: #f0694a; --hush: #b9d957; --cond: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
 }
-.scr { font-size: calc(17px * var(--t)); padding-bottom: 104px; }
+.scr { font-size: calc(17px * var(--t)); padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); } :where(.scr) img { flex: none; }
 .scr:not(.home)::before { content: ""; position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 60% at 50% 0, rgba(70, 120, 105, .35), rgba(15, 26, 26, 0) 70%), url("/assets/ui/wall.png") 0 0 / 256px; }
 .scr { isolation: isolate; }
 .scr h1 { font: 700 calc(29px * var(--t))/1.05 var(--cond); letter-spacing: .3px; }
@@ -22,7 +22,7 @@
 .fr-ticket, .fr-ticket-gold, .fr-ticket-used { border: 16px solid transparent; border-image: url("/assets/ui/ticket.png") 60 fill / 20px stretch; background: none; border-radius: 0; color: var(--print); --ink: var(--print); --muted: var(--print2); --rule: rgba(110, 66, 22, .28); --panel: #ead7ae; --raised: #e0ca9a; --bronze: #a35a0c; --verd: #1f7463; --danger: #ae2a12; }
 .fr-ticket-gold { border-image-source: url("/assets/ui/ticket_gold.png"); } .fr-ticket-used { border-image-source: url("/assets/ui/ticket_used.png"); }
 .scr .fr-ticket h2, .scr .fr-ticket-gold h2, .scr .fr-ticket h3, .scr .fr-ticket-gold h3 { color: var(--print); } .scr .fr-ticket .good, .scr .fr-ticket-gold .good { color: #1b6b52; } .scr .fr-ticket .bad { color: #ae2a12; } .scr .fr-ticket .gold { color: #96500a; }
-.top { margin: 10px 10px 12px; padding: 0; gap: 8px; }
+.top { margin: calc(10px + env(safe-area-inset-top, 0px)) 10px 12px; padding: 0; gap: 8px; }
 .top > .grow { border: 0 solid transparent; border-width: 9px 24px 11px; border-image: url("/assets/ui/blind.png") 30 78 fill / 11px 28px stretch; min-height: 60px; display: flex; flex-direction: column; justify-content: center; }
 .top h1 { color: #ffd98a; text-shadow: 0 0 14px rgba(255, 180, 70, .45); } .top .sub { font-size: calc(15px * var(--t)); line-height: 1.2; color: #d8c9a6; }
 
@@ -52,7 +52,7 @@
 .rows { margin: 0 12px; overflow: visible; } .rows > li, .rows > button, .rows > div { padding: 8px 0; border-bottom: 1.5px solid var(--rule); min-height: 64px; } .scr .rows > button:hover, .scr .on { background: none; } .scr .rows > button:active { opacity: .75; }
 
 /* tab bar */
-.nav { background: url("/assets/ui/bar.png") 0 0 / 48px 100%; border: 0; height: calc(78px + env(safe-area-inset-bottom, 0px)); align-items: flex-start; }
+.nav { background: url("/assets/ui/bar.png") 0 0 / 48px 100%; border: 0; height: calc(78px + env(safe-area-inset-bottom, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); align-items: flex-start; }
 .scr .nav button { min-height: 76px; max-width: 120px; padding-top: 8px; font: 600 calc(16px * min(var(--t), 1.15))/1 var(--cond); color: #c9cdbb; gap: 3px; justify-content: flex-start; } .scr .nav button img { width: 46px; height: 46px; display: block; opacity: .8; }
 .scr .nav button.sel { color: #ffd98a; } .scr .nav button.sel img { opacity: 1; transform: translateY(-9px) scale(1.24); } .scr .nav button.sel::before { display: none; }
 .scr .nav .dot, .dot { width: 15px; height: 15px; border: 2px solid #3d0c02; background: #ff5f3c; border-radius: 15px; }
@@ -62,7 +62,7 @@
 .toast { border-radius: 0; }
 /* movement */
 @keyframes in { from { opacity: 0; transform: translateY(14px); } } @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } } @keyframes glow { 50% { filter: brightness(1.18); } }
-.scr:not(.home) > *:not(.nav) { animation: in .22s both cubic-bezier(.2, .9, .3, 1); } .scr:not(.home) > :nth-child(3) { animation-delay: .03s; } .scr:not(.home) > :nth-child(4) { animation-delay: .06s; } .scr:not(.home) > :nth-child(n+5) { animation-delay: .09s; }
+.scr:not(.home) > *:not(.nav) { animation: in .22s backwards cubic-bezier(.2, .9, .3, 1); } .scr:not(.home) > :nth-child(3) { animation-delay: .03s; } .scr:not(.home) > :nth-child(4) { animation-delay: .06s; } .scr:not(.home) > :nth-child(n+5) { animation-delay: .09s; }
 .still .scr * { animation: none !important; } @media (prefers-reduced-motion: reduce) { .scr * { animation: none !important; } }
 /* wide windows: a screen over the 3D set keeps to the left, and the set has the rest */
 @media (min-aspect-ratio: 1/1) and (min-width: 860px) {

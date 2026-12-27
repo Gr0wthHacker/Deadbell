@@ -84,7 +84,8 @@ function hang(root: HTMLElement, app: App, room?: RoomId): void {
   const st = app.stage!, here = still(root), tags = [...root.querySelectorAll<HTMLElement>("[data-room]")];
   st.view("guild", { focus: room });
   st.onPick = (id) => { if (here() && (ROOM_IDS as string[]).includes(id)) mountGuild(root, app, "hall", id as RoomId); };
-  const put = () => { if (!here()) return; for (const t of tags) { const p = st.at(t.dataset.room!); t.style.visibility = p ? "visible" : "hidden"; if (p) { const half = t.offsetWidth / 2 + 4, wide = globalThis.innerWidth || 0; t.style.left = `${Math.round(wide > half * 2 ? Math.max(half, Math.min(wide - half, p.x)) : p.x)}px`; t.style.top = `${Math.round(p.y)}px`; } } globalThis.requestAnimationFrame?.(put); };
+  const gap = root.querySelector(".g-win"); // tags stay in the open part: once the page scrolls they must not lie over its plates
+  const put = () => { if (!here()) return; const o = gap?.getBoundingClientRect(); for (const t of tags) { const q = st.at(t.dataset.room!), p = q && o && o.height > 0 && q.x > o.left && q.x < o.right && (q.y < o.top - 8 || q.y > o.bottom + 8) ? null : q; t.style.visibility = p ? "visible" : "hidden"; if (p) { const half = t.offsetWidth / 2 + 4, wide = globalThis.innerWidth || 0; t.style.left = `${Math.round(wide > half * 2 ? Math.max(half, Math.min(wide - half, p.x)) : p.x)}px`; t.style.top = `${Math.round(p.y)}px`; } } globalThis.requestAnimationFrame?.(put); };
   put();
 }
 let lastPlus: number | null = null;
@@ -258,7 +259,7 @@ export function mountGuildSet(root: HTMLElement, app: App): void {
   const pick = bannerPicker(d.banner, () => paint());
   const doors = h("div.rows", { role: "radiogroup", "aria-label": "Who can join" }), online = app.provider.online;
   const paintDoors = () => doors.replaceChildren(...([["open", "Open", online ? "Anyone with enough Power joins at once" : "Practice players join by themselves"], ["request", "Ask first", "You or a Warden accept each one"], ["closed", "Closed", online ? "Only people with your invite code" : "Nobody new joins"]] as [Door, string, string][]).map(([id, t, line]) => h("button", { role: "radio", "aria-checked": String(d.join === id), class: d.join === id ? "on" : "", onclick: () => { d.join = id; paintDoors(); paint(); } }, h("div.grow", null, h("h3", null, t), h("p.small.muted", null, line)), h("span.radio", { class: d.join === id ? "sel" : "" }))));
-  const least = h("b.num", null, d.minPower ? n(d.minPower) : "None"), power0 = h("input", { type: "range", id: "gpower", min: 0, max: 1500, step: 25, value: d.minPower, oninput: () => { d.minPower = Number(power0.value); least.textContent = d.minPower ? n(d.minPower) : "None"; paint(); } }) as HTMLInputElement;
+  const least = h("b.num", null, d.minPower ? n(d.minPower) : "None"), power0 = h("input", { type: "range", id: "gpower", min: 0, max: 15000, step: 250, value: d.minPower, oninput: () => { d.minPower = Number(power0.value); least.textContent = d.minPower ? n(d.minPower) : "None"; paint(); } }) as HTMLInputElement;
   screen(root, app, { title: "Guild settings", back: "members", tab: "guild", cls: "g" },
     view, h("h2", { style: "margin-top:14px" }, "Name"), h("div", { style: "margin:0 16px" }, name), h("h2", null, "Motto"), h("div", { style: "margin:0 16px" }, motto),
     h("h2", null, "Banner"), h("div.panel", null, pick), h("h2", null, "Who can join"), doors,
@@ -287,7 +288,7 @@ export function mountWar(root: HTMLElement, app: App, sel?: number): void {
 }
 function stopTicket(root: HTMLElement, app: App, g: Guild, st: ReturnType<typeof warStops>[number], left: number, open: boolean, close: () => void): HTMLElement {
   const w = g.war!, at = st.i, a = stopTotal(w.ours[at]), b = stopTotal(w.theirs[at]), br = BRACKETS[w.bracket], job = JOBS[st.spec.job], [us, them] = sides(g.banner, w.rival.banner), redo = () => mountWar(root, app, at);
-  const go = async () => { const why = await app.provider.act(app.save, { a: "warTry", stop: at }, app.now()); if (why) return app.toast(why); app.play({ mode: "war", war: { stop: st, bracket: w.bracket } }); };
+  const go = () => { app.play({ mode: "war", war: { stop: st, bracket: w.bracket } }); };
   return sheet(place(st.spec.biome), close, "fr-ticket g-stop", h("div.g-roomtop", null, h("div.g-shot", null, pic("place_" + st.spec.biome, 104)), h("div.grow", null, h("h2", null, place(st.spec.biome)), h("p.g-lvl", null, points(st.points)), w.target === at && h("p.gold", null, h("b", null, "Our target")))),
     h("div.line.g-job", null, pic("job_" + st.spec.job, 52), h("p", null, h("b", null, job.name), h("br"), job.brief)), st.spec.rules.map((r) => h("p.small", null, h("b.gold", null, `${RULES[r].name}. `), RULES[r].brief)),
     h("div.g-duel", { style: `--us:${us};--them:${them}` }, banner(g, 40), h("b", null, n(a)), tug(a, b, "Best three scores"), h("b", null, n(b)), banner(w.rival, 40)),
@@ -299,8 +300,8 @@ function stopTicket(root: HTMLElement, app: App, g: Guild, st: ReturnType<typeof
 }
 /** The boss's shared health in ten chunks. */
 const health = (left: number, pool: number) => h("div.g-health", { role: "img", "aria-label": `${n(left)} of ${n(pool)} health left` }, h("i", { style: `width:${((100 * left) / (pool || 1)).toFixed(1)}%` }), h("div", null, Array.from({ length: 10 }, () => h("s"))));
-/** Uses a raid try and starts the fight. */
-export async function fightRaid(app: App): Promise<void> { const g = app.guild!; const why = await app.provider.act(app.save, { a: "raidTry" }, app.now()); if (why) return app.toast(why); app.play({ mode: "raid", raid: { bracket: guildBracket(g), tier: g.raid!.tier } }); }
+/** Starts the fight. provider.begin() takes the try, so a ride that can't start costs nothing. */
+export function fightRaid(app: App): void { const g = app.guild!; app.play({ mode: "raid", raid: { bracket: guildBracket(g), tier: g.raid!.tier } }); }
 export function mountRaid(root: HTMLElement, app: App): void {
   const g = app.guild, r = g?.raid; if (!g || !r) return mountGuild(root, app, "week");
   const now = app.now(), open = weekday(now) <= 2 && !r.broken, left = Math.max(0, RAID_TRIES - (r.tries[`${app.save.id}|${dayKey(now)}`] ?? 0)), bot = new Set(g.members.filter((m) => m.bot).map((m) => m.id)), boss = FOES[raidBoss(app, g)];

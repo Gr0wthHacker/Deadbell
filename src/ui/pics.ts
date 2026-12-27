@@ -10,6 +10,9 @@ export const PIC_NAMES = [
   "tab_ride", "tab_gear", "tab_depot", "tab_guild", "tab_boards",
   "mode_daily", "mode_weekly", "mode_night", "mode_deep", "mode_war", "mode_raid", "mode_single", "mode_line",
   "job_power", "job_escort", "job_vault", "job_cell", "job_nest", "job_still", "job_gather", "job_hunt", "job_boss", "job_endless",
+  "find_softsoles", "find_keenedge", "find_longreach", "find_firstword", "find_wrapped", "find_lightstep", "find_lullaby", "find_fortissimo", "find_bigbore", "find_throughline", "find_blastcap", "find_powder", "find_encore", "find_quickhands", "find_oiled", "find_longnote", "find_sharptongue", "find_bigbronze", "find_spare", "find_goodarm", "find_lastring", "find_tracers", "find_slowburn", "find_whitehot", "find_popping", "find_asbestos", "find_firewatch", "find_spares", "find_copper", "find_static", "find_grounded", "find_seize", "find_forked", "find_overclock", "find_gather", "find_thickcoat", "find_rooted", "find_secondwind", "find_scartissue", "find_restless", "find_cornered", "find_applause",
+  "rule_blackout", "rule_downpour", "rule_whiteout", "rule_spores", "rule_thinwalls", "rule_restless", "rule_fog", "rule_runners", "rule_scarce", "rule_lasttram",
+  "ringer_mara_harbor", "ringer_wren_frost", "ringer_odell_gala", "ringer_ash_forge", "bell_ship", "bell_glass", "tram_night",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];
 export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n);

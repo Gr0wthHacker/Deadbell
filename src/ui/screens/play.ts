@@ -3,7 +3,8 @@ import type { Prize } from "../../core/events";
 import { TITLES, titleOf } from "../../core/events";
 import { FAMILIES, FIND_BY_ID } from "../../core/finds";
 import { itemName, SLOT_IDS, slotName, SLOTS, tierOfLine, TIERS, type Item, type SlotId } from "../../core/gear";
-import { Act, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, powerSources, recommendedPower, RINGER_AT, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
+import { Act, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, RINGER_AT, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
+import { rankPay, rankView, type RankPay } from "../../core/ranks";
 import { deepRules, MODE_NAME, rerollRoute, runScore, startRun, type Haul, type Offer, type Run } from "../../core/route";
 import { hasPic } from "../pics";
 import type { App } from "./app";
@@ -30,6 +31,7 @@ const round = (name: string, size = 40, cls = "", glyph = "boss") => h("span.coi
 const skulls = (word: string) => h("span.skulls", { class: HARD[word].cls, role: "img", "aria-label": `Danger ${HARD[word].n} of 4` }, [1, 2, 3, 4].map((i) => h("i", { class: i <= HARD[word].n ? "y" : "" })));
 const chip = (name: string, text: string, size = 30) => h("span.chip", null, art(name, size, name), h("b", null, text));
 const face = (id: RingerId, size: number, cls = "") => round(`face_${id}`, size, cls, "person");
+const rankPays = (p: RankPay) => h("span.payrow", null, ([["scrap", p.scrap], ["bronze", p.bronze], ["marks", p.marks], ["core", p.cores]] as const).filter((x) => x[1] > 0).map(([k, v]) => chip(k, n(v), 26)));
 /** Yours against what is needed, pulling from both sides. */
 function pull(pw: number, need: number): HTMLElement {
   const k = Math.max(0.12, Math.min(0.88, pw / (pw + need))), m = matchup(pw, need);
@@ -54,7 +56,7 @@ function upgrades(s: Save, hall: HallBonus): Step1[] {
   for (const sl of SLOT_IDS) {
     const it = item(s, sl), worn = new Set(Object.values(s.equipped));
     let best: Item | null = null, most = 0;
-    for (const x of s.items) if (x.slot === sl && !worn.has(x.id)) { const c = copy(s); Act.equip(c, x.id); const g = power(c, hall) - now; if (g > most) { most = g; best = x; } }
+    for (const x of s.items) if (x.slot === sl && !worn.has(x.id)) { const was = s.equipped[sl]; s.equipped[sl] = x.id; const g = power(s, hall) - now; s.equipped[sl] = was; if (g > most) { most = g; best = x; } }
     if (best) { const b = best; add({ kind: "equip", id: b.id, pic: thing(b), glyph: thing(b), tier: b.tier, name: itemName(b), what: "Equip it from your bag" }, (c) => Act.equip(c, b.id)); }
     if (!it) continue;
     const base = { id: it.id, pic: thing(it), glyph: thing(it), tier: it.tier, name: itemName(it) };
@@ -69,7 +71,7 @@ const open = (app: App, u: Step1) => (u.kind === "build" ? app.go("depot") : app
 
 function contractPic(id: string): [string, string] {
   const [k, rest] = id.split("_"), w = k.replace(/[0-9.]+$/, "");
-  if (rest) return w === "place" ? [`place_${rest}`, "map"] : w === "foe" ? [`foe_${rest}`, "boss"] : w === "tool" ? [rest, rest] : ["", RULE_IC[rest as RuleId] ?? "contract"];
+  if (rest) return w === "place" ? [`place_${rest}`, "map"] : w === "foe" ? [`foe_${rest}`, "boss"] : w === "tool" ? [rest, rest] : [`rule_${rest}`, RULE_IC[rest as RuleId] ?? "contract"];
   const p: Record<string, [string, string]> = { quiet: ["foe_listener", "quiet"], peal: ["hand", "hand"], take: ["foe_drifter", "quiet"], hazard: ["firebomb", "firebomb"], fast: ["job_escort", "clock"], rescue: ["build_bunkhouse", "bunkhouse"], score: ["mode_weekly", "trophy"], loud: ["siren", "siren"], whole: ["medkit", "health"], sexton: ["foe_sexton", "boss"], crowd: ["job_gather", "gather"] };
   return p[w] ?? ["marks", "contract"];
 }
@@ -77,17 +79,18 @@ const contractPlate = (id: string, size: number) => { const [p, g] = contractPic
 
 // ------------------------------------------------------------------ title screen. The depot shows behind it.
 export function mountHome(root: HTMLElement, app: RideApp): void {
-  const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, level = deep ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), first = s.stats.runs === 0, back = app.resume ?? null;
+  const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, level = deep ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), first = s.stats.runs === 0, back = app.resume ?? null, rk = rankView(s, pw);
   const up = first ? undefined : upgrades(s, app.hall).find((u) => !u.short), P = powerNumber(s.id, pw), near = [...s.contracts].sort((a, b) => b.n / CONTRACT_BY_ID[b.id].goal - a.n / CONTRACT_BY_ID[a.id].goal)[0];
   // the run that would start now, so the picture is the real first stop
   const next = deep ? null : startRun(s, { mode: "line", level, hall: app.hall, now: app.now() }).offers[0], pay = payFactor(pw, need);
   const go = () => (back ? back.go() : deep ? app.go("lines") : app.play({ mode: "line", level }));
+  const contests = h("span.t2line", null, "Win marks"); if (!first) void app.provider.triesLeft("daily", s, app.now()).then((left) => { if (left) contests.textContent = "Daily ready"; }).catch(() => {});
   const words = back ? back.title : deep ? "Choose the rule" : `Ride line ${level}`;
   const tile = (p: HTMLElement, name: string, line: string | HTMLElement, f: () => void, cls = "") => h("button.tile", { class: cls, onclick: f }, p, h("span.t1line", null, name), typeof line === "string" ? h("span.t2line", null, line) : line);
   screen(root, app, { tab: first ? undefined : "home", cls: `home see ride-home${first ? " first" : ""}` },
     h("header.who", null, h("button.name", { onclick: () => app.go("profile") }, face(s.ringer, 46), h("span.nm", null, h("b", null, s.name), h("span", null, `Level ${levelFromXp(s.ringerXp[s.ringer]).lv}${titleOf(s) ? `, ${titleOf(s)}` : ""}`))),
       !first && h("button.iconbtn", { onclick: () => app.go("store"), "aria-label": "Store" }, ic("store", 22)), h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings", 22))),
-    h("button.emblem", { onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
+    h("button.emblem", { onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el, !first && h("span.small.nextrank", null, rk.due.length ? `${rk.name}: reward ready` : rk.line)), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
     !first && h("button.coins", { onclick: () => app.go("depot"), "aria-label": `Depot. ${n(s.scrap)} scrap, ${n(s.bronze)} bronze, ${n(s.meds)} medicine, ${n(s.cores)} cores` }, ([["scrap", s.scrap], ["bronze", s.bronze], ["meds", s.meds], ["core", s.cores]] as const).filter((x) => x[1] > 0).map(([p, v]) => chip(p, n(v), 24))),
     h("div.space"),
     h("div.base", null,
@@ -100,7 +103,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
       back?.drop && h("button.text.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now"),
       first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.") : h("div.tiles", { class: up ? "four" : "" },
         up && tile(plate(up.pic, 50, up.tier, up.glyph), up.kind === "build" ? "Build" : up.kind === "equip" ? "Equip" : "Upgrade", h("span.t2line.gainy", null, `+${n(up.gain)} Power`), () => open(app, up), "lit"),
-        tile(plate("mode_daily", 50, 0, "trophy"), "Contests", "Win marks", () => app.go("events")),
+        tile(plate("mode_daily", 50, 0, "trophy"), "Contests", contests, () => app.go("events")),
         near && tile(contractPlate(near.id, 50), "Contracts", h("span.t2line", null, bar(near.n / CONTRACT_BY_ID[near.id].goal, "b", `Closest contract, ${near.n} of ${CONTRACT_BY_ID[near.id].goal}`)), () => app.go("contracts")),
         tile(plate(`face_${s.ringer}`, 50, 0, "person"), "Ringers", `${s.ringersOwned.length} of 4`, () => app.go("ringers")))));
   app.stage?.view("home", { ringer: s.ringer });
@@ -129,7 +132,7 @@ export function mountLines(root: HTMLElement, app: App): void {
       return card(of ? h("div.photo", null, art(`place_${of.spec.biome}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, best ? `Best ${n(best)} points` : of ? `First stop, ${place(of.spec.biome)}` : "Three stops and a boss",
         [pull(pw, need), h("div.pays", null, chip("chest", `4 ${TIERS[tierOfLine(l)].name}`), chip("core", "Boss core"))], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word);
     }
-    if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, ic(RULE_IC[r], 24), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word); }
+    if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, art(`rule_${r}`, 40, RULE_IC[r]), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word); }
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }));
     if (p.k === "single") return card(plate("mode_single", 60, 0, "tram"), "Single stop", `One zone at line ${top}, about 4 minutes`, [pull(pw, recommendedPower(top))], "Ride one stop", () => app.play({ mode: "single", level: top }), matchup(pw, recommendedPower(top)).word);
     const id = p.k as "daily" | "weekly", left = tries[id];
@@ -169,13 +172,13 @@ const TIMES = ["Dusk", "Evening", "Midnight", "Before dawn"];
 export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void): void {
   const s = app.save, mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
   const card = (o: Offer, i: number) => {
-    const z = o.spec, m = matchup(run.power, o.rec || 100), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(MIXES[z.mix].w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level), known = boss || mast >= 1 || run.equal;
+    const z = o.spec, m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(MIXES[z.mix].w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level), known = boss || mast >= 1 || run.equal;
     const pay = o.reward === "core" ? { p: "core", g: "core", t: 5, name: "Boss core", sub: "and gear" } : o.reward ? { p: slotPic[o.reward], g: o.reward, t: tierOfLine(Math.min(30, run.level)), name: slotName(o.reward), sub: `${TIERS[tierOfLine(Math.min(30, run.level))].name} or better` } : null;
     const el = h("button.fr-ticket.ride", { "aria-label": `${place(z.biome)}, ${TIMES[z.time]}. ${JOBS[z.job].name}: ${JOBS[z.job].brief}. ${run.equal ? "" : `${m.word}. `}${z.rules.map((r) => `${RULES[r].name}: ${RULES[r].brief}. `).join("")}${pay ? `Pays ${pay.name}` : ""}`, onclick: () => { if (taken) return; taken = true; el.classList.add("punched"); soon(350, () => pick(i)); } },
       h("span.view", null, art(`place_${z.biome}`, 360, "map"), h("span.shade"), h("b", null, place(z.biome)), h("span.when", null, TIMES[z.time]), !run.equal && h("span.danger", null, skulls(m.word), h("i", { class: HARD[m.word].cls }, m.word))),
       h("span.tear"),
       h("span.job", null, art(boss ? `foe_${bossOf(o)}` : `job_${z.job}`, 60, z.job), h("span.grow", null, h("b", null, boss ? FOES[bossOf(o)].name : JOBS[z.job].name), h("span", null, boss ? FOES[bossOf(o)].line : JOBS[z.job].brief)), pay && h("span.pay", null, plate(pay.p, 58, pay.t, pay.g), h("i", null, pay.name))),
-      z.rules.map((r) => h("span.seal", { class: RULES[r].score >= 0.2 ? "red" : "" }, h("span.wax", null, ic(RULE_IC[r], 24)), h("span.grow", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief)), h("b.bonus", null, `+${Math.round(RULES[r].score * 100)}%`, h("i", null, "score")))),
+      z.rules.map((r) => h("span.seal", { class: RULES[r].score >= 0.2 ? "red" : "" }, h("span.wax", null, art(`rule_${r}`, 50, RULE_IC[r])), h("span.grow", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief)), h("b.bonus", null, `+${Math.round(RULES[r].score * 100)}%`, h("i", null, "score")))),
       !boss && h("span.foes", null, known ? [h("span", null, "Expect"), foes.slice(0, 4).map((f) => round(`foe_${f}`, 40)), h("span.names", null, foes.slice(0, 3).map((f) => `${FOES[f].name}s`).join(", "))] : [h("span", null, "Expect"), h("span.coin.q", null, "?"), h("span.coin.q", null, "?"), h("span.names", null, "Your Radio Mast can show these")]),
       h("span.aboard", { "aria-hidden": "true" }, "Aboard"));
     return el;
@@ -186,7 +189,7 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
     run.stops > 1 && h("div.sofar", null, track, h("div.vitals", null, ic("health", 22), bar(run.hp, "d", `Health ${Math.round(run.hp * 100)}%`), h("b", null, `${Math.round(run.hp * 100)}%`), run.stop > 0 && h("span.pts", null, h("b", null, n(runScore(run))), " points")),
       run.finds.length > 0 && h("div.gems", { role: "img", "aria-label": `Finds: ${run.finds.map((f) => FIND_BY_ID[f]?.name ?? f).join(", ")}` }, Object.entries(run.finds.reduce((a, f) => { const k = FIND_BY_ID[f]?.fam ?? "grit"; a[k] = (a[k] ?? 0) + 1; return a; }, {} as Record<string, number>)).map(([f, c]) => h("span", { class: `gem ${f}` }, h("i", null, ic(f, 16)), h("b", null, `${c} ${FAMILIES[f as keyof typeof FAMILIES].name}`))))),
     h("div.hand", null, run.offers.map(card)),
-    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Ride home now")));
+    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Ride home now") : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
 }
 
 // ------------------------------------------------------------------ coming home
@@ -196,7 +199,7 @@ function lesson(app: App, run: Run): { pic: string; glyph: string; head: string;
   if (!run.equal && run.power < need * 0.92) return { pic: "power", glyph: "damage", head: `You had ${n(run.power)} Power of ${n(need)}`, text: up ? `${up.name} adds ${n(up.gain)} right now.` : "Ride an easier line once for scrap, then come back.", go: up && (() => open(app, up)), label: up?.kind === "build" ? "Build it" : up?.kind === "equip" ? "Equip it" : "Upgrade it" };
   if (o?.spec.job === "boss") { const b = bossOf(o), t: Record<string, string> = { sexton: "It follows the loudest thing. Throw your bell at a drum, then fire.", haulback: "It charges at noise. Ring a bell by a wall and step aside.", choir: "Shoot when it stops singing. Until then, keep moving.", lamplighter: "Stay by a lamp. It is weaker in the light." }; return { pic: `foe_${b}`, glyph: "boss", head: `${FOES[b].name} stopped you`, text: t[b] }; }
   if (r && r.stirMax >= 4) return { pic: "siren", glyph: "stir", head: "It got too loud", text: "Use a quiet tool or creep until Stir drops, then fight." };
-  if (o?.spec.rules.length) { const k = o.spec.rules[0]; return { pic: "", glyph: RULE_IC[k], head: `${RULES[k].name} is hard`, text: `${RULES[k].brief}. Pick a ticket without it next time.` }; }
+  if (o?.spec.rules.length) { const k = o.spec.rules[0]; return { pic: `rule_${k}`, glyph: RULE_IC[k], head: `${RULES[k].name} is hard`, text: `${RULES[k].brief}. Pick a ticket without it next time.` }; }
   if (r && r.kills > 20 && r.hazardKills < r.kills * 0.2) return { pic: "firebomb", glyph: "firebomb", head: "Let the city do it", text: "Ring your bell beside a drum or a car, then shoot that." };
   const f = o && (Object.keys(MIXES[o.spec.mix].w) as FoeId[]).find((x) => x !== "drifter" && (FOE_LINE[x] ?? 1) <= run.level);
   return f && f !== "skitter" ? { pic: `foe_${f}`, glyph: "boss", head: `Watch for the ${FOES[f].name}`, text: `${FOES[f].line}.` } : { pic: "hand", glyph: "bell", head: "Bell first", text: "Throw it away from you, then walk the other way." };
@@ -205,7 +208,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const s = app.save, who = run.equal ? s.ringer : run.ringer, lv = levelFromXp(s.ringerXp[who]), down = run.over === "down", clear = run.over === "cleared";
   const words = clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : "You went down";
   const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`, cleared = run.played.filter((p) => p.result.cleared).length;
-  const steps: Step[] = [], add = <T extends HTMLElement>(el: T, wait: number, show?: Step["show"]): T => { steps.push({ el, wait, show }); return el; };
+  const steps: Step[] = [], top = x.ranks?.[x.ranks.length - 1], add = <T extends HTMLElement>(el: T, wait: number, show?: Step["show"]): T => { steps.push({ el, wait, show }); return el; };
 
   const banner = add(h("header.result", { class: down ? "lost" : "won" }, h("div.blind", null, h("h1", null, words), h("p", null, `${name}${run.stops > 1 ? `. ${cleared} of ${run.stops} stops` : ""}`))), 330);
   const pts = h("b.big", null, n(x.score)), score = add(h("div.score", null, pts, h("span.cap", null, "points"), x.best && h("span.stamp.best", null, "Best yet")), 420, () => countUp(pts, 0, x.score, { ms: 650 }));
@@ -218,6 +221,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const kept = down ? (() => { const t = lesson(app, run); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), cleared ? "All experience and gear is yours, and most of what you picked up." : "You keep all experience and most of what you picked up."), h("div.panel.fr-dark.tip", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label))), 300); })() : null;
 
   const news = x.opened.map((t) => { const r = (["wren", "odell", "ash"] as const).find((k) => t.startsWith(RINGERS[k].name)); return add(h("div.fr-ticket-gold.news", null, art(r ? `ringer_${r}` : t.startsWith("Guilds") ? "guildhall" : t.includes("Deep") || t.startsWith("Depth") ? "mode_deep" : "mode_line", 64, r ? "person" : t.startsWith("Guilds") ? "guild" : "tram"), h("b", null, t)), 230); });
+  const rank = top && add(h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${top.name}`), rankPays(rankPay(x.ranks)))), 300);
   const prize = won && add(h("div.fr-ticket-gold.news", null, art("marks", 64, "marks"), h("div.grow", null, h("b", null, `${n(won.marks)} marks won`), won.why.map((t) => h("p.small", null, t)), won.titles.map((t) => h("p.small", null, `New title: ${TITLES[t].name}`)))), 300);
 
   // loot: each card says what it would do to Power, and can be put on at once
@@ -242,7 +246,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const stuff = ([["scrap", x.scrap, "Scrap"], ["bronze", x.bronze, "Bronze"], ["meds", x.meds, "Medicine"], ["core", x.cores, x.cores === 1 ? "Boss core" : "Boss cores"], ["marks", x.marks, "Marks"], ["face_wren", x.rescued, x.rescued === 1 ? "Survivor" : "Survivors"]] as const).filter((r) => r[1] > 0).map(([p, v, a]) => { const b = h("b", null, `+${n(v)}`); return add(h("div.pile", null, art(p === "face_wren" ? "job_escort" : p, 48, p === "face_wren" ? "person" : p), b, h("span", null, a)), 80, () => countUp(b, 0, v, { ms: 400, show: (q) => `+${n(q)}` })); });
   const jobs = x.contracts.map((c) => add(h("div.fr-ticket.pinned.paid", null, h("div.r", null, contractPlate(c.id, 54), h("div.grow", null, h("b", null, c.text), pays(s, c.pay))), h("span.stamp.best", null, "Done")), 230));
 
-  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, strength, kept, news, prize,
+  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, strength, rank, kept, news, prize,
     loot.length > 0 && h("div.loots", null, loot), loot.length > 0 && x.pity < 8 && h("p.pity", null, `Better gear is certain within ${8 - x.pity} more ${8 - x.pity === 1 ? "stop" : "stops"}`),
     stuff.length > 0 && h("div.piles", null, stuff), jobs.length > 0 && [h("h2", null, "Contracts done"), jobs],
     h("div.leave", null, h("button.main", { onclick: done }, "Back to the depot")));
@@ -259,10 +263,13 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
 const SOURCE: Record<string, [string, string]> = { gear: ["tab_gear", "gear"], level: ["", "person"], mastery: ["repeater", "star"], depot: ["build_workshop", "depot"], rank: ["tab_boards", "flag"], hall: ["guildhall", "guild"] };
 export function mountPower(root: HTMLElement, app: App): void {
   const s = app.save, pw = power(s, app.hall), src = powerSources(s, app.hall), sum = Math.max(1, src.reduce((a, x) => a + x.power, 0)), go: Record<string, () => void> = { gear: () => app.go("gear"), level: () => app.go("ringers"), mastery: () => app.go("gear"), depot: () => app.go("depot"), rank: () => app.go("profile"), hall: () => app.go(s.lineOpen >= 3 ? "guild" : "lines") };
-  const level = s.lineOpen > 30 ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), best = new Map<string, Step1>(); for (const u of upgrades(s, app.hall)) if (!best.has(`${u.kind === "build"}${u.id}`)) best.set(`${u.kind === "build"}${u.id}`, u); const todo = [...best.values()].slice(0, 3), P = powerNumber(s.id, pw);
+  const level = s.lineOpen > 30 ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), best = new Map<string, Step1>(); for (const u of upgrades(s, app.hall)) if (!best.has(`${u.kind === "build"}${u.id}`)) best.set(`${u.kind === "build"}${u.id}`, u); const todo = [...best.values()].slice(0, 3), P = powerNumber(s.id, pw), rk = rankView(s, pw);
+  const collect = async () => { const why = await app.provider.change(s, app.hall, "rank").catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.toast(`Collected for ${rk.name}`); app.go("power"); };
   const stack = h("div.stack", { role: "img", "aria-label": src.map((x) => `${x.name} ${n(x.power)}`).join(", ") }, src.filter((x) => x.power > 0).map((x) => h("i", { class: `c-${x.id}`, style: `width:${((100 * x.power) / sum).toFixed(1)}%` }))); stack.hidden = !src.some((x) => x.power > 0);
   screen(root, app, { title: "Power", sub: "One number for how strong you are", back: "home", tab: "home", cls: "ride-power" },
     h("div.panel.fr-screws.gain", null, h("div.r", null, art("power", 96, "damage"), h("div.grow", null, h("span.cap", null, m.word === "Easy" || m.word === "Even" ? "Ready to ride" : "Not there yet"), P.el)), pull(pw, need), h("p.small.vs", null, h("b", null, level > 30 ? `Depth ${level - 30}` : `Line ${level}`), " is ", h("b", { class: HARD[m.word].cls }, m.word.toLowerCase()), " for you")),
+    rk.due.length > 0 && h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${rk.name}`), rankPays(rankPay(rk.due))), h("button.side", { onclick: () => void collect(), "aria-label": `Collect the reward for ${rk.name}` }, "Collect")),
+    h("div.panel.rank", null, h("div.r", null, h("h3.grow", null, rk.name || "No rank yet"), h("span.small", null, rk.line)), rk.next && bar(rk.share, "b", `${n(pw)} of ${n(rk.next.at)} Power`)),
     todo.length > 0 && [h("h2", null, todo[0].short ? "Save up for these" : "Do this next"), h("div.todo", null, todo.map((u, i) => h("button.fr-ticket.step", { class: u.short ? "later" : "", onclick: () => open(app, u) }, plate(u.pic, 58, u.tier, u.glyph), h("span.grow", null, h("b", null, u.name), h("span", null, u.short || u.what)), h("span.adds", null, h("b", null, `+${n(u.gain)}`), h("i", null, "Power")), ic("next", 20))))],
     h("h2", null, "Where it comes from"), stack,
     h("div.sources", null, src.map((x) => { const [p, g] = SOURCE[x.id]; return h("button", { class: `c-${x.id}${x.power > 0 ? "" : " none"}`, onclick: go[x.id] }, art(p || `face_${s.ringer}`, 52, g), h("span.grow", null, h("b", null, x.name), h("span", null, x.detail)), h("b.num", null, x.power > 0 ? n(x.power) : "0")); })),

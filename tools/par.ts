@@ -19,7 +19,7 @@ interface Out extends Task { key: string; value: number; noise: number; cleared:
 function play(t: Task): Out {
   const save = newSave(1, "par"), now = FROM + t.i * DAY * (t.b === "daily" ? 1 : 7), run = startRun(save, { mode: t.b, now }), key = `${t.b}|${t.b === "daily" ? dayKey(now) : weekKey(now)}`;
   if (t.b === "night") { // the middle of the bracket
-    const B = BRACKETS[t.bracket!], p = (Math.max(B.from, 130) + B.top) / 2; run.level = B.level; run.seed += t.i; const w = [["nailer", "crossbow"], ["repeater", "scattergun"], ["arcrod", "burner"], ["sawcaster", "thumper"]][t.i % 4] as typeof run.weapons; run.weapons = w; run.stats = capStats(statsAt(B.level, 2.5), p); run.power = p;
+    const B = BRACKETS[t.bracket!], p = (Math.max(B.from, 1300) + B.top) / 2; run.level = B.level; run.seed += t.i; const w = [["nailer", "crossbow"], ["repeater", "scattergun"], ["arcrod", "burner"], ["sawcaster", "thumper"]][t.i % 4] as typeof run.weapons; run.weapons = w; run.stats = capStats(statsAt(B.level, 2.5), p); run.power = p;
   }
   const zones: Out["zones"] = []; let noise = 0;
   while (!run.over) {

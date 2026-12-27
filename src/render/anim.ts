@@ -376,6 +376,23 @@ function rest(J: number[][], d: Float32Array, at: number) {
   for (let b = 0; b < BONES; b++) d[at + b * 12 + 7] -= low;
 }
 
+/** the palm sits a little past the wrist */
+const PALM = 0.06;
+/** how far ahead of the trigger hand the other one holds the gun, m. Every weapon model has something to hold there */
+export const FOREGRIP = 0.27;
+/** Aiming: bends the left arm so its palm really meets the underside of the gun. The gun is held level, pointing straight ahead from the right palm. */
+function support(J: number[][], d: Float32Array, at: number) {
+  type V = [number, number, number];
+  const pt = (b: number, v: V): V => { const o = at + b * 12; return [0, 4, 8].map((r) => d[o + r] * v[0] + d[o + r + 1] * v[1] + d[o + r + 2] * v[2] + d[o + r + 3]) as V; };
+  const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a: V, b: V, k: number): V => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a: V) => Math.sqrt(dot(a, a)), norm = (a: V): V => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const j = (b: number) => J[b] as V, palm = pt(HANDR, add(j(HANDR), norm(sub(j(HANDR), j(FORER))), PALM)), S = pt(ARML, j(ARML)), goal: V = [palm[0] + 0.015, palm[1] - 0.05, palm[2] + FOREGRIP];
+  const u0 = norm(sub(j(FOREL), j(ARML))), w0 = norm(sub(j(HANDL), j(FOREL))), a = len(sub(j(FOREL), j(ARML))), b = len(sub(j(HANDL), j(FOREL))) + PALM, to = sub(goal, S), D = Math.min(len(to), (a + b) * 0.985), dir = norm(to);
+  // the elbow hangs down and a little out
+  const k = (a * a - b * b + D * D) / (2 * D), h = Math.sqrt(Math.max(0, a * a - k * k)), down: V = [0.55, -1, 0], pole = norm(add(down, dir, -dot(down, dir))), E = add(add(S, dir, k), pole, h), W = add(S, dir, D), u = norm(sub(E, S)), w = norm(sub(W, E)), n = norm(cross(u, w));
+  const turn = (bone: number, from: V, dst: V, where: V, joint: V) => { const n0 = norm(cross(from, [0, 0, 1])), m0 = cross(n0, from), m1 = cross(n, dst), o = at + bone * 12, R = [0, 1, 2].map((r) => [0, 1, 2].map((c) => dst[r] * from[c] + n[r] * n0[c] + m1[r] * m0[c])); for (let r = 0; r < 3; r++) { for (let c = 0; c < 3; c++) d[o + r * 4 + c] = R[r][c]; d[o + r * 4 + 3] = where[r] - (R[r][0] * joint[0] + R[r][1] * joint[1] + R[r][2] * joint[2]); } };
+  turn(ARML, u0, u, S, j(ARML)); turn(FOREL, w0, w, E, j(FOREL)); turn(HANDL, w0, w, add(W, w, -PALM), j(HANDL));
+}
+
 export interface Track { start: number; n: number; fps: number; dur: number; loop: boolean }
 export interface Baked {
   tex: THREE.DataTexture; data: Float32Array; perRow: number; frames: number;
@@ -417,7 +434,7 @@ export function bake(meshes: Record<string, { joints: number[][]; lie?: number }
         else if (s.kind === "dog") dog(p, c as ClipName, u);
         else upright(p, c as ClipName, u, s, hip);
         const at = (t.start + f) * BONES * 12;
-        solve(J, p, data, at);
+        solve(J, p, data, at); if (c === "aim" && s.kind === "human") support(J, data, at);
         const air = PLANT[c as ClipName] ?? (s.kind === "dog" && c === "sit" ? 0 : undefined);
         if (s.kind === "crawl") rest(J, data, at);
         else if (air !== undefined && s.kind !== "choir") plant(J, data, at, s.kind === "dog", air * hip * sin(TAU * u) ** 2);

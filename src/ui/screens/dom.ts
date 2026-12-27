@@ -23,7 +23,7 @@ export function h<K extends string>(tag: K, attrs?: Attrs | null, ...kids: Kid[]
   return e;
 }
 export function ic(name: string, size = 24, label = ""): HTMLElement {
-  const t = document.createElement("span"); t.style.display = "inline-flex"; t.innerHTML = icon(name, size, label);
+  const t = document.createElement("span"); t.style.display = "inline-flex"; t.style.flexShrink = "0"; t.innerHTML = icon(name, size, label);
   return t;
 }
 export const n = (x: number) => Math.round(x).toLocaleString("en-US");

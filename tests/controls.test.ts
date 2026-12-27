@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from "vitest";
+import { B } from "../src/core/contract";
+import { Controls } from "../src/play/input";
+import { Floats } from "../src/play/floats";
+import { View } from "../src/render/view";
+import * as THREE from "three";
+import { Fx, Glows } from "../src/render/fx";
+
+let pad: HTMLElement, c: Controls;
+const ev = (el: EventTarget, t: string, id: number, x: number, y: number, first = id === 1) => { const e = new MouseEvent(t, { bubbles: true, clientX: x, clientY: y }); Object.assign(e, { pointerId: id, pointerType: "touch", isPrimary: first }); el.dispatchEvent(e); };
+const key = (t: string, code: string, o = {}) => window.dispatchEvent(new KeyboardEvent(t, { code, ...o }));
+const size = (w: number, h: number) => { Object.assign(window, { innerWidth: w, innerHeight: h }); window.dispatchEvent(new Event("resize")); };
+beforeEach(() => { Object.assign(window, { innerWidth: 390, innerHeight: 844 }); c?.dispose(); document.body.innerHTML = ""; pad = document.createElement("div"); document.body.append(pad); c = new Controls(pad); });
+
+describe("touch", () => {
+  it("walks with one finger while another aims and lets go", () => {
+    const bell = document.createElement("button"); document.body.append(bell); c.bindAim(bell, "bell");
+    ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); ev(bell, "pointerdown", 2, 300, 700); ev(window, "pointermove", 2, 300, 620); expect(c.aim?.live).toBe(true);
+    ev(window, "pointerup", 2, 300, 620); const i = c.take(); expect(i.mag).toBe(2); expect(i.b & B.bell).toBeTruthy(); expect(i.aim).toBe(48); expect(i.dist).toBeGreaterThan(8); expect(c.take().b).toBe(0);
+    ev(window, "pointerup", 1, 140, 600); expect(c.take().mag).toBe(0);
+  });
+  it("throws nothing when the aim is dragged back or taken away", () => {
+    const bell = document.createElement("button"); document.body.append(bell); c.bindAim(bell, "bell");
+    ev(bell, "pointerdown", 1, 300, 700); ev(window, "pointermove", 1, 300, 620); ev(window, "pointermove", 1, 302, 702); ev(window, "pointerup", 1, 302, 702); expect(c.take().b).toBe(0);
+    ev(bell, "pointerdown", 1, 300, 700); ev(window, "pointermove", 1, 300, 620); ev(window, "pointercancel", 1, 300, 620); expect(c.take().b).toBe(0); expect(c.aim).toBe(null);
+  });
+  it("lets go when the phone is turned, but not when the address bar slides away", () => {
+    ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); size(390, 780); expect(c.take().mag).toBe(2); size(844, 390); expect(c.take().mag).toBe(0);
+  });
+});
+describe("presses", () => {
+  it("keeps both throws of one tick, each with its own aim", () => { c.send("bell", 5, 9); c.send("gadget", 40, 3); const a = c.take(), b = c.take(); expect([a.b, a.aim, a.dist]).toEqual([B.bell, 5, 9]); expect([b.b, b.aim, b.dist]).toEqual([B.gadget, 40, 3]); expect(c.take().b).toBe(0); });
+  it("holds an early dash until it is ready, and answers one that is far too early", () => {
+    let st: "yes" | "soon" | "no" = "soon", no = 0; c.can = () => st; c.onDeny = () => no++; c.tap(B.dash); expect(c.take().b).toBe(0); expect(c.take().b).toBe(0); st = "yes"; expect(c.take().b).toBe(B.dash); expect(c.take().b).toBe(0);
+    st = "no"; c.tap(B.dash); expect(c.take().b).toBe(0); expect(no).toBe(1); st = "yes"; expect(c.take().b).toBe(0);
+    st = "soon"; c.tap(B.dash); for (let i = 0; i < 12; i++) expect(c.take().b).toBe(0); st = "yes"; expect(c.take().b).toBe(0);
+  });
+  it("forgets everything held when it is told to", () => { key("keydown", "KeyD"); c.send("bell", 5, 9); c.tap(B.dash); c.pick = 2; c.release(); expect(c.take()).toEqual({ dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }); });
+  it("does not keep a key a Mac forgot to give back", () => { key("keydown", "KeyD"); key("keydown", "MetaLeft"); key("keyup", "MetaLeft"); expect(c.take().mag).toBe(0); });
+});
+describe("gamepad", () => {
+  it("does nothing behind a plate but answer it", () => {
+    const btn = Array.from({ length: 17 }, () => ({ pressed: false })); let ok = 0, pause = 0; Object.defineProperty(navigator, "getGamepads", { value: () => [{ connected: true, mapping: "standard", buttons: btn, axes: [0, 0, 0, 0] }], configurable: true }); c.onOk = () => ok++; c.onPause = () => pause++;
+    c.enabled = false; btn[5].pressed = btn[0].pressed = true; c.poll(); c.poll(); expect(ok).toBe(1); btn[9].pressed = true; c.poll(); expect(pause).toBe(1); c.enabled = true; c.poll(); expect(c.take().b).toBe(0); Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  });
+});
+describe("floating words", () => {
+  it("never print over each other, and repeats of a word stay on the picture", () => {
+    const f = new Floats(), view = { project: (x: number, y: number, h: number) => ({ x: x * 30, y: y * 26 - h * 20 }) } as unknown as View, s = { x: 0, y: 0, foes: [{ id: 1, x: 0, y: 0, max: 200, d: {} }] } as any;
+    for (let i = 0; i < 30; i++) { f.events([{ t: "clank", x: 0, y: 0 }, { t: "hit", id: 1, n: 12 }, { t: "takedown", x: 0, y: 0 }], s, i / 60); f.frame(i / 60, view); }
+    const y = [...f.el.children].map((e) => /, ?(-?[\d.]+)px/.exec((e as HTMLElement).style.transform)?.[1]).map(Number).sort((a, b) => a - b); expect(y.length).toBe(3); for (const v of y) expect(Number.isFinite(v)).toBe(true); expect(Math.min(y[1] - y[0], y[2] - y[1])).toBeGreaterThan(15);
+  });
+});
+describe("quality steps", () => {
+  const make = () => { const v = Object.create(View.prototype) as any; Object.assign(v, { scale: 1, tn: 0, ts: 0, was: 0, dud: 0, rest: false, calm: 0, patience: 9, rose: 0, n: 0, resizeTo() {}, soften: () => false }); return v; }, run = (v: any, ms: () => number, sec: number) => { for (let t = 0; t < sec;) { const d = ms() / 1000; v.tune(d); t += d; } };
+  it("goes down when slow, back up when it has been smooth for long", () => { const v = make(); run(v, () => 27 * v.scale ** 2, 9); expect(v.scale).toBeLessThan(1); const low = v.scale; run(v, () => 16.7, 90); expect(v.scale).toBeGreaterThan(low); expect(v.scale).toBe(1); });
+  it("does not swing up and down on a phone that is just too slow", () => { const v = make(); let ups = 0, was = 1; run(v, () => { if (v.scale > was) ups++; was = v.scale; return Math.max(16.7, 26 * v.scale ** 2); }, 600); expect(v.scale).toBeLessThan(1); expect(ups).toBeLessThan(6); });
+  it("gives sharpness back when the phone runs at 30 whatever it draws", () => { const v = make(); run(v, () => 33.3, 60); expect(v.scale).toBe(1); expect(v.rest).toBe(true); });
+});
+describe("things flat on the floor", () => {
+  it("are drawn from above: boss warnings, sound rings, stains and light pools", () => { const g = new THREE.Group(); new Fx(g); new Glows(g); let n = 0; g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) { n++; expect(m.side).toBe(THREE.DoubleSide); } }); expect(n).toBe(5); });
+});

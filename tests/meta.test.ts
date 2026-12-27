@@ -6,14 +6,18 @@ import { eventZones, parScores } from "../src/core/par";
 import { FLAT_STATS } from "../src/core/contract";
 import { Rng } from "../src/core/rng";
 import { simulate } from "../tools/power_sim";
+import { payRanks, RANKS, ranksAt, rankView } from "../src/core/ranks";
+import { applyChange, LocalProvider } from "../src/core/boards";
+import { liftGuild, newGuild, practiceGuild } from "../src/core/guild";
+import { liftRun } from "../src/core/route";
 import { checkName, generatedName } from "../src/core/names";
 import { fakeZone } from "./meta_fake";
 
 const NOW = Date.UTC(2026, 11, 28, 12);
 const rich = () => { const s = newSave(5, "Test"); s.scrap = 1e7; s.bronze = 1e6; s.meds = 1e5; s.cores = 1e4; return s; };
 describe("Power", () => {
-  it("starts at 100 and matches line 1", () => { expect(power(newSave(1, "a"))).toBe(100); expect(recommendedPower(1)).toBe(100); });
-  it("line 30 needs about 1,210 and depths keep rising", () => { expect(recommendedPower(30)).toBe(1211); for (let l = 1; l < 80; l++) { expect(foeHp(l + 1)).toBeGreaterThan(foeHp(l)); expect(foeDmg(l + 1)).toBeGreaterThan(foeDmg(l)); } });
+  it("starts at 1,000 and matches line 1", () => { expect(power(newSave(1, "a"))).toBe(1000); expect(recommendedPower(1)).toBe(1000); });
+  it("line 30 needs about 12,100 and depths keep rising", () => { expect(recommendedPower(30)).toBe(12108); for (let l = 1; l < 80; l++) { expect(foeHp(l + 1)).toBeGreaterThan(foeHp(l)); expect(foeDmg(l + 1)).toBeGreaterThan(foeDmg(l)); } });
   it("every upgrade raises it and none can fail", () => {
     const s = rich(); let p = power(s);
     for (let k = 0; k < 9; k++) { expect(Act.levelItem(s, 1)).toBe(""); const q = power(s); expect(q).toBeGreaterThanOrEqual(p); p = q; }
@@ -26,8 +30,8 @@ describe("Power", () => {
     expect(src.find((x) => x.id === "level")!.power).toBeGreaterThan(0); expect(src.find((x) => x.id === "gear")!.power).toBeGreaterThan(0);
     expect(power(s, hall) / power(s)).toBeCloseTo(1.24, 1);
   });
-  it("caps for brackets", () => { const s = rich(); s.ringerXp.mara = 900000; const t = computeStats(s); expect(powerOf(capStats(t, 150))).toBeLessThanOrEqual(151); expect(powerOf(capStats(t, 1e9))).toBe(powerOf(t)); });
-  it("pays more for harder zones, within limits", () => { expect(payFactor(100, 150)).toBeCloseTo(1.6); expect(payFactor(100, 100)).toBe(1); expect(payFactor(1000, 100)).toBe(0.4); });
+  it("caps for brackets", () => { const s = rich(); s.ringerXp.mara = 900000; const t = computeStats(s); expect(powerOf(capStats(t, 1500))).toBeLessThanOrEqual(1501); expect(powerOf(capStats(t, 1e9))).toBe(powerOf(t)); });
+  it("pays more for harder zones, within limits", () => { expect(payFactor(1000, 1500)).toBeCloseTo(1.6); expect(payFactor(1000, 1000)).toBe(1); expect(payFactor(10000, 1000)).toBe(0.4); });
   it("levels stop at 60", () => { let x = 0; for (let l = 1; l < 60; l++) x += xpForLevel(l); expect(levelFromXp(x - 1).lv).toBe(59); expect(levelFromXp(x * 3).lv).toBe(60); });
 });
 describe("gear", () => {
@@ -85,7 +89,7 @@ describe("saves", () => {
   it("export and import are exact, and damage is caught", () => { const s = rich(); s.name = "Zoë"; const t = exportSave(s); expect(importSave(t)).toEqual(s); expect(importSave(t.slice(0, -4))).toBeNull(); expect(importSave("hello")).toBeNull(); expect(loadSave("{")).toBeNull(); expect(loadSave('{"v":99,"id":"x"}')).toBeNull(); });
   it("loads older versions and repairs nonsense", () => {
     const v1: any = JSON.parse(JSON.stringify(newSave(2, "Old"))); v1.v = 1; delete v1.cores; delete v1.marks; delete v1.settings; delete v1.contracts; v1.scrap = -5; v1.equipped.coat = 777; v1.ringer = "zed"; v1.lineOpen = 12;
-    const s = loadSave(JSON.stringify(v1))!; expect(s.v).toBe(3); expect(s.cores).toBe(0); expect(s.settings.sfx).toBe(0.9); expect(s.scrap).toBe(0); expect(s.equipped.coat).toBeNull(); expect(s.ringer).toBe("mara"); expect(s.lineOpen).toBe(12); expect(s.contracts.length).toBe(3); expect(power(s)).toBeGreaterThan(80);
+    const s = loadSave(JSON.stringify(v1))!; expect(s.v).toBe(3); expect(s.cores).toBe(0); expect(s.settings.sfx).toBe(0.9); expect(s.scrap).toBe(0); expect(s.equipped.coat).toBeNull(); expect(s.ringer).toBe("mara"); expect(s.lineOpen).toBe(12); expect(s.contracts.length).toBe(3); expect(power(s)).toBeGreaterThan(800);
   });
 });
 describe("contracts and names", () => {
@@ -99,7 +103,7 @@ describe("board targets", () => {
     const h = parScores("hush", "hush|2026-12-28").map((x) => x.value); expect(h[0]).toBeLessThan(h[1]); expect(h[1]).toBeLessThan(h[2]);
     for (const b of ["tin", "gold"]) { const n = parScores("night", `night|2026-W53|${b}`).map((x) => x.value); expect(n[0]).toBeGreaterThan(n[2]); } expect(parScores("night", "x").length).toBe(3); expect(parScores("ladder", "x")).toEqual([]);
   });
-  it("first upgrades are worth pressing", () => { const s = rich(); for (const id of [1, 3, 4]) { const p = power(s); Act.levelItem(s, id); expect(power(s) - p).toBeGreaterThanOrEqual(4); } });
+  it("first upgrades are worth pressing", () => { const s = rich(); for (const id of [1, 3, 4]) { const p = power(s); Act.levelItem(s, id); expect(power(s) - p).toBeGreaterThanOrEqual(40); } });
   it("refining always helps, a little less each time", () => { let g = 1; for (let n = 0; n < 200; n++) { const d = honed(n + 1) - honed(n); expect(d).toBeGreaterThan(0); expect(d).toBeLessThan(g); g = d; } });
 });
 describe("the climb", () => {
@@ -108,4 +112,25 @@ describe("the climb", () => {
     expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(25); expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
     expect(r.upgradeShare).toBeGreaterThan(0.78); expect(SLOT_IDS.every((s) => r.save.equipped[s] !== null)).toBe(true); expect(bestUpgrade(r.save) === null || bestUpgrade(r.save)!.gain >= 0).toBe(true);
   });
+});
+describe("Power ranks", () => {
+  it("rise, say what is next, and pay each one once", () => {
+    for (let i = 1; i < RANKS.length; i++) expect(RANKS[i].at).toBeGreaterThan(RANKS[i - 1].at);
+    const s = newSave(6, "a"); expect(rankView(s, 1000)).toMatchObject({ name: "", share: 0, line: "Next: Lamp Carrier at 1,250", due: [] }); expect(rankView(s, 2600).line).toBe("Next: Signal Keeper at 3,000"); expect(rankView(s, 2600).due.length).toBe(4);
+    const had = s.scrap; expect(payRanks(s, 2600).map((q) => q.name).at(-1)).toBe("Switch Hand"); expect(s.scrap - had).toBe(RANKS.slice(0, 4).reduce((n, q) => n + q.pay.scrap, 0)); expect(payRanks(s, 2600)).toEqual([]); expect(payRanks(s, 1000)).toEqual([]); expect(s.ranked).toBe(4); expect(rankView(s, 1000).name).toBe("Switch Hand"); expect(rankView(s, 1e6).next?.name).toBeUndefined();
+  });
+  it("pay on the way home or when collected, never both", () => {
+    const s = rich(), r = startRun(s, { mode: "single", now: NOW }); Act.levelItem(s, 1, 9); Act.levelItem(s, 3, 9); applyResult(r, fakeZone(pickOffer(r, 0))); const h = bank(s, r); expect(h.ranks.length).toBe(ranksAt(power(s))); expect(h.ranks.length).toBeGreaterThan(0); expect(applyChange(s, NO_HALL, "rank", [])).toBe("Nothing to collect");
+    for (const id of [1, 3]) for (let k = 0; k < 4; k++) { Act.raiseTier(s, id); Act.levelItem(s, id, 10); } const due = rankView(s, power(s)).due.length; expect(due).toBeGreaterThan(0); expect(applyChange(s, NO_HALL, "rank", [])).toBe(""); expect(s.ranked).toBe(h.ranks.length + due); expect(applyChange(s, NO_HALL, "rank", [])).not.toBe("");
+  });
+  it("a save keeps its count, and nonsense is repaired", () => { const s = newSave(6, "a"), at = (v: unknown) => loadSave(JSON.stringify({ ...s, ranked: v }))!.ranked; expect([at(3), at(undefined), at(-2), at(2.7), at(999), at("x")]).toEqual([3, 0, 0, 2, RANKS.length, 0]); });
+});
+describe("records from before Power was ten times larger", () => {
+  it("guilds are lifted once", async () => {
+    const old = practiceGuild(1, 300, NOW, "2026-W53"); delete old.ps; old.minPower = 250; old.members[0].id = "me"; old.requests = [{ id: "q", name: "Q", power: 280 }]; const was = old.members.map((m) => m.power);
+    const kv = new Map([["deadbell.boards", JSON.stringify({ v: 1, best: {}, tries: {}, guild: old, rival: null, left: 0, botDay: "2026-W53|6" })]]), p = new LocalProvider({ get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) });
+    const g = (await p.guild({ ...newSave(1, "a"), id: "me" }, NOW))!; expect(g.members.slice(1).map((m) => m.power)).toEqual(was.slice(1).map((x) => x * 10)); expect(g.minPower).toBe(2500); expect(g.requests[0].power).toBe(2800); expect(JSON.stringify(liftGuild(JSON.parse(JSON.stringify(g))))).toBe(JSON.stringify(g));
+    expect(newGuild("g", "G", { id: "a", name: "a", power: 1000, joined: NOW, seen: NOW, bot: false }, NOW, "w").ps).toBe(10); expect(liftGuild(null)).toBeNull();
+  });
+  it("runs are lifted once", () => { const r = startRun(newSave(3, "a"), { mode: "line", level: 1, now: NOW, seed: 9 }), now = JSON.stringify(r), o = JSON.parse(now); delete o.ps; o.power /= 10; for (const x of o.offers) x.rec /= 10; const up = liftRun(o); expect(up).toEqual(r); expect(JSON.stringify(liftRun(r))).toBe(now); });
 });

@@ -83,13 +83,13 @@ export function setCounts(items: (Item | null)[]): Partial<Record<SetId, number>
 // ------------------------------------------------------------------ costs (all fixed, all certain)
 export const levelCap = (t: Tier) => TIERS[t].cap;
 export function levelCost(lv: number, discount = 0): number {
-  return Math.max(1, Math.round((12 + 0.38 * lv * lv * ipow(1.006, lv)) * (1 - discount)));
+  return Math.max(1, Math.round((12 + 0.38 * lv * lv * ipow(1.004, lv)) * (1 - discount)));
 }
 export function tierCost(t: Tier, discount = 0): { bronze: number; cores: number } {
   return { bronze: Math.round([30, 100, 240, 440, 800, 0][t] * (1 - discount)), cores: [1, 1, 2, 3, 4, 0][t] };
 }
 export function refineCost(n: number, discount = 0): { scrap: number; bronze: number } {
-  return { scrap: Math.round((1100 + 90 * n) * (1 - discount)), bronze: Math.round((50 + 2.5 * n) * (1 - discount)) };
+  return { scrap: Math.round((1000 + 34 * n) * (1 - discount)), bronze: Math.round((45 + n) * (1 - discount)) };
 }
 export function salvageValue(it: Item): number {
   return Math.floor(it.spent * 0.8) + 8 + it.tier * 8;

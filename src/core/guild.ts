@@ -14,12 +14,12 @@ export const GUILD_MAX = 30, ROOM_MAX = 20, WEEKLY_MARKS = 300, GUILD_LINE = 3, 
 export type BracketId = "tin" | "copper" | "iron" | "bronze" | "silver" | "gold";
 /** top: the most Power that counts. level: the zone level used in contests. */
 export const BRACKETS: Record<BracketId, { name: string; from: number; top: number; level: number }> = {
-  tin: { name: "Tin", from: 0, top: 200, level: 5 },
-  copper: { name: "Copper", from: 200, top: 350, level: 13 },
-  iron: { name: "Iron", from: 350, top: 550, level: 19 },
-  bronze: { name: "Bronze", from: 550, top: 800, level: 24 },
-  silver: { name: "Silver", from: 800, top: 1100, level: 28 },
-  gold: { name: "Gold", from: 1100, top: 1500, level: 32 },
+  tin: { name: "Tin", from: 0, top: 2000, level: 5 },
+  copper: { name: "Copper", from: 2000, top: 3500, level: 13 },
+  iron: { name: "Iron", from: 3500, top: 5500, level: 19 },
+  bronze: { name: "Bronze", from: 5500, top: 8000, level: 24 },
+  silver: { name: "Silver", from: 8000, top: 11000, level: 28 },
+  gold: { name: "Gold", from: 11000, top: 15000, level: 32 },
 };
 export const BRACKET_IDS = Object.keys(BRACKETS) as BracketId[];
 export function bracketOf(power: number): BracketId {
@@ -76,6 +76,7 @@ export interface Raid { key: string; tier: number; pool: number; left: number; h
 export interface Owed { marks: number; titles: string[]; why: string[] }
 export type Door = "open" | "request" | "closed"
 export interface Guild {
+  /** marks Power on the scale where a new player has 1,000. Older guilds have no mark */ ps?: 10;
   id: string; name: string; banner: Banner; join: Door; minPower: number; practice: boolean; made: number;
   members: Member[]; requests: { id: string; name: string; power: number }[];
   rooms: Record<RoomId, number>; fund: number; votes: Record<string, RoomId>;
@@ -97,12 +98,17 @@ export function canDo(m: Member | undefined, what: "invite" | "remove" | "upgrad
 export function newGuild(id: string, name: string, founder: Omit<Member, "role" | "marksWeek" | "marksTotal" | "weeks">, now: number, week: string, practice = false): Guild {
   const h = hashStr(id);
   const g: Guild = {
-    id, name, banner: { shape: h % 6, ink: (h >>> 4) % 6, ground: (h >>> 8) % 6, mark: (h >>> 12) % 8 }, join: "open", minPower: 0, practice, made: now,
+    ps: 10, id, name, banner: { shape: h % 6, ink: (h >>> 4) % 6, ground: (h >>> 8) % 6, mark: (h >>> 12) % 8 }, join: "open", minPower: 0, practice, made: now,
     members: [{ ...founder, role: "keeper", marksWeek: 0, marksTotal: 0, weeks: 0 }], requests: [],
     rooms: { armory: 0, infirmary: 0, belltower: 0, foundry: 0, library: 0, kitchen: 0, maproom: 0, trophies: 0 }, fund: 0, votes: {},
     rating: 1000, season: seasonAt(now).n, seasonPoints: 0, week, goals: [], war: null, raid: null, raidTier: 1, trophies: [], signals: [], log: [],
   };
   startWeek(g, week, now);
+  return g;
+}
+/** Guilds stored before Power was ten times larger: lifts their Power numbers once, in place. */
+export function liftGuild<T extends Guild | null | undefined>(g: T): T {
+  if (g && g.ps !== 10) { for (const m of g.members) m.power *= 10; for (const r of g.requests ?? []) r.power *= 10; g.minPower *= 10; g.ps = 10; }
   return g;
 }
 const mem = (g: Guild, id: string) => g.members.find((m) => m.id === id);
@@ -114,7 +120,7 @@ export function join(g: Guild, p: { id: string; name: string; power: number; lin
   if (mem(g, p.id)) return "Already a member";
   if (g.members.length >= GUILD_MAX) return "This guild is full";
   if (!invited) { // a code skips the door and the Power limit
-    if (p.power < g.minPower) return `Needs ${g.minPower} Power`;
+    if (p.power < g.minPower) return `Needs ${g.minPower.toLocaleString("en-US")} Power`;
     if (g.join === "closed") return "This guild is closed. Ask a member for a code";
     if (g.join === "request") {
       if (!g.requests.some((r) => r.id === p.id)) { if (g.requests.length >= 30) return "Too many people are waiting. Try later"; g.requests.push({ id: p.id, name: p.name, power: p.power }); }
@@ -149,7 +155,7 @@ export function setSettings(g: Guild, by: string, p: GuildPatch): string {
   if (!canDo(mem(g, by), "settings")) return "Only the Keeper can do that";
   const whole = (v: unknown, below: number) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < below;
   if (p.join !== undefined && !["open", "request", "closed"].includes(p.join)) return "Pick who can join";
-  if (p.minPower !== undefined && !whole(p.minPower, 5001)) return "Pick a Power limit from 0 to 5,000";
+  if (p.minPower !== undefined && !whole(p.minPower, 50001)) return "Pick a Power limit from 0 to 50,000";
   if (p.motto !== undefined && p.motto !== -1 && !whole(p.motto, MOTTOS.length)) return "Pick a motto from the list";
   const b = p.banner;
   if (b !== undefined && !(b && (Object.keys(BANNER_PARTS) as (keyof Banner)[]).every((k) => whole(b[k], BANNER_PARTS[k])))) return "That banner can't be drawn";
@@ -432,7 +438,7 @@ export function practiceGuild(i: number, power: number, now: number, week: strin
   const id = `bot-${i}`, r = new Rng(hashStr(id), "guild");
   const g = newGuild(id, BOT_GUILDS[i % BOT_GUILDS.length], { id: `${id}-0`, name: "Bot 1", power, joined: now - 60 * 864e5, seen: now, bot: true }, now, week, true);
   for (let k = 1; k < size; k++) g.members.push({ id: `${id}-${k}`, name: `Bot ${k + 1}`, role: k < 3 ? "warden" : "ringer", power: Math.round(power * r.range(0.7, 1.15)), joined: now - 60 * 864e5, seen: now, marksWeek: 0, marksTotal: 0, bot: true, weeks: 0 });
-  const per = Math.max(0, Math.min(ROOM_MAX, Math.floor(power / 70)));
+  const per = Math.max(0, Math.min(ROOM_MAX, Math.floor(power / 700)));
   for (const room of ROOM_IDS) g.rooms[room] = Math.max(0, Math.min(ROOM_MAX, per + r.int(-1, 2)));
   g.rating = 1000 + r.int(-120, 120);
   startWeek(g, week, now);

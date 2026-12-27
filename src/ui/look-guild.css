@@ -48,8 +48,8 @@
 .fr-ticket details > summary { color: var(--print) !important; }
 
 /* a plate that slides up */
-.g-sheet { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; justify-content: flex-end; } .scr.g > .g-sheet { animation: none; } .g-shade { position: absolute; inset: 0; background: linear-gradient(rgba(4, 9, 9, .15), rgba(4, 9, 9, .78) 60%); }
-.g-up { position: relative; width: 100%; max-width: 560px; max-height: 88%; overflow-y: auto; margin: 0 auto; padding: 4px 4px calc(6px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; animation: rise .22s cubic-bezier(.2, .9, .3, 1); } @keyframes rise { from { transform: translateY(60%); opacity: .3; } }
+.g-sheet { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; justify-content: flex-end; } .scr.g > .g-sheet { animation: none; } .g-shade { position: absolute; inset: 0; touch-action: none; background: linear-gradient(rgba(4, 9, 9, .15), rgba(4, 9, 9, .78) 60%); }
+.g-up { position: relative; width: 100%; max-width: 560px; max-height: 88%; overflow-y: auto; overscroll-behavior: contain; margin: 0 auto; padding: 4px 4px calc(6px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 8px; animation: rise .22s cubic-bezier(.2, .9, .3, 1); } @keyframes rise { from { transform: translateY(60%); opacity: .3; } }
 .scr .g-x { position: absolute; z-index: 1; right: 0; top: 0; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: rgba(6, 14, 14, .5); border-radius: 6px; } .fr-ticket .g-x { background: rgba(90, 50, 10, .16); } .fr-ticket .g-x .ic .a { stroke: var(--print); }
 .g-roomtop { display: flex; align-items: center; gap: 14px; padding-right: 50px; } .scr .g-roomtop h2 { margin: 0 0 2px; font-size: calc(28px * var(--t)); }
 .g-shot { width: 108px; height: 108px; flex: none; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #ffd98a, #b9762c 62%, #5c3515); border: 3px solid #b88235; overflow: hidden; } .g-shot.dim { background: #16292a; } .g-shot.dim img { opacity: .55; }
