@@ -143,6 +143,32 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     sites.push({ k, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 6 }); trip = 0;
     return true;
   };
+  /** One site where test holds, on the widest ground there is: cl free cells around it, or fewer when there is no such place. */
+  const find = (k: string, cl: number, solidAt: number, test: (x: number, y: number, i: number) => boolean, least = 2): boolean => {
+    for (let c = cl; c >= least; c--) for (let q = 0; q < 1500; q++) {
+      const x = g.int(3, w - 4), y = g.int(3, h - 4), i = d.i(x, y); if (!inMain(x, y) || d.solid[i] || clr[i] < c || field[i] === 65535 || d.keep[i] || onRail(d, y) || !test(x, y, i)) continue;
+      if (solidAt) d.set(x, y, solidAt); sites.push({ k, x: x + 0.5, y: y + 0.5 }); taken.push({ x, y, r: 6 }); return true;
+    }
+    return false;
+  };
+  const off = (x: number, y: number, r: number, of: { x: number; y: number }[] = taken) => of.every((s) => (s.x - x) ** 2 + (s.y - y) ** 2 >= r * r), beds: { x: number; y: number; id: number }[] = [];
+  /** the sites of the five later jobs */
+  function laterJob(): boolean {
+    if (spec.job === "hold") return find("ring", 4, OPEN, (x, y, i) => field[i] > 240 && field[i] + back[i] > 700 && off(x, y, 13)) && find("ring", 4, OPEN, (x, y) => off(x, y, 18, sites) && !off(x, y, 36, sites) && off(x, y, 12, [start, exit]));
+    if (spec.job === "lamps") { for (let k = 0; k < 5; k++) { const gap = k < 3 ? 14 : 11; if (!find("lamp", 2, LOW, (x, y, i) => field[i] > 130 && off(x, y, 11, [start]) && off(x, y, 7, [exit]) && off(x, y, gap, sites) && (!k || !off(x, y, 30, sites)) && !d.room[i] && d.lamps.every((l) => (l.x - x) ** 2 + (l.y - y) ** 2 > 20))) return false; const s = sites[k]; d.prop("lamp_street", s.x, s.y); d.lamps.push({ x: s.x, y: s.y, c: 0, on: false, ht: 3.4 }); } return true; }
+    if (spec.job === "cart") return find("cart", 3, OPEN, (x, y, i) => field[i] > 200 && back[i] > 560 && back[i] < 820 && off(x, y, 12, [start])) || find("cart", 3, OPEN, (x, y, i) => back[i] > 420 && back[i] < 1000 && off(x, y, 8, [start]));
+    if (spec.job === "pit") {
+      const wide = (x: number, y: number, i: number) => field[i] > 220 && off(x, y, 14, [start]) && off(x, y, 9, [exit]); if (!find("pit", 5, OPEN, (x, y, i) => wide(x, y, i) && !d.room[i], 4) && !find("pit", 5, OPEN, wide, 3)) return false;
+      const p = sites[0], fp = walk(d.solid, w, h, Math.floor(p.x), Math.floor(p.y)); for (let k = 0; k < 6; k++) taken.push({ x: p.x + dcos((k / 6) * TAU) * 2.3 - 0.5, y: p.y + dsin((k / 6) * TAU) * 2.3 - 0.5, r: 1 }); // nothing stands on the trapdoor
+      const lever = (x: number, y: number, i: number) => { const D = (x + 0.5 - p.x) ** 2 + (y + 0.5 - p.y) ** 2; return D > 49 && D < 121 && fp[i] < 170 && off(x, y, 4, [exit]); };
+      return find("lever", 2, LOW, (x, y, i) => lever(x, y, i) && sees(x, y, p.x, p.y)) || find("lever", 2, LOW, lever, 1);
+    }
+    for (let k = 0; k < 4; k++) if (!find("keep", 1, OPEN, (x, y, i) => d.room[i] > 0 && !beds.some((b) => b.id === d.room[i]) && off(x, y, 12, [start]) && off(x, y, 8, sites) && floorIn(d.room[i]) > 11, 1) && !find("keep", 2, OPEN, (x, y) => off(x, y, 12, [start]) && off(x, y, 11, sites))) return false; else { const s = sites[k]; beds.push({ x: s.x, y: s.y, id: d.room[d.i(Math.floor(s.x), Math.floor(s.y))] || -1 - k }); }
+    return true;
+  }
+  /** no wall between two points */
+  function sees(x: number, y: number, a: number, b: number) { for (let k = 1; k < 24; k++) if (d.sol(Math.floor(x + 0.5 + (a - x - 0.5) * (k / 24)), Math.floor(y + 0.5 + (b - y - 0.5) * (k / 24))) === WALL) return false; return true; }
+  function floorIn(id: number) { const b = d.buildings[id - 1]; let c = 0; if (b) for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (d.inb(x, y) && !d.solid[d.i(x, y)]) c++; return c; }
   let ok = true;
   switch (spec.job) {
     case "power": for (let k = 0; k < 3; k++) ok = addSite("breaker", 15, 2, k === 1 ? true : null) && ok; break;
@@ -153,6 +179,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     case "still": ok = addSite("bigbell", 14, 4, false, LOW, 420) || addSite("bigbell", 10, 3, null, LOW, 250); break;
     case "hunt": ok = addSite("marked", 14, 3, null, OPEN, 380); break;
     case "boss": ok = addSite("boss", 14, 4, false, OPEN, 160) || addSite("boss", 10, 3, null, OPEN, 120); break;
+    case "hold": case "lamps": case "cart": case "pit": case "quiet": ok = laterJob(); break;
     default: break;
   }
   if (!ok) return bad("no room for the job");
@@ -334,6 +361,10 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     }
   }
   if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))] && (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 >= 156) foes.push({ k: "drifter", x, y, sleep: true }); }
+  for (const s of beds) { // three to five sleepers around each keepsake, close but not in arm's reach
+    const most = Math.min(5, 3 + (spec.line > 9 ? 1 : 0) + g.int(0, 1)), from = walk(d.solid, w, h, Math.floor(s.x), Math.floor(s.y)); let got = 0; for (let k = foes.length - 1; k >= 0; k--) if ((foes[k].x - s.x) ** 2 + (foes[k].y - s.y) ** 2 < 36) foes.splice(k, 1);
+    for (let k = 0; k < 140 && got < most; k++) { const x = s.x + g.range(-4.4, 4.4), y = s.y + g.range(-4.4, 4.4), a = Math.floor(x), b = Math.floor(y), D = (x - s.x) ** 2 + (y - s.y) ** 2; if (D < 3.4 || !inMain(a, b) || d.solid[d.i(a, b)] || from[d.i(a, b)] > 70 || (k < 90 && d.room[d.i(a, b)] !== Math.max(0, s.id)) || d.keep[d.i(a, b)] || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156 || foes.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < 0.8)) continue; foes.push({ k: spec.line > 11 && got === 1 ? "skitter" : "drifter", x, y, sleep: true }); got++; }
+  }
   foes.push(...asleep);
 
   // checks

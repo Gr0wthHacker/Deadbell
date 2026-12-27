@@ -51,6 +51,7 @@ describe("gear and depot go through the provider", () => {
   it("building and leveling up", async () => { app.go("depot"); app.save.bronze = 50; app.go("depot"); await press("Build Workshop"); expect(app.save.depot.workshop).toBe(1); app.go("item", 1); await press(/^Level up for/); expect(app.save.items[0].lv).toBe(2); });
   it("a refusal changes nothing and is shown", async () => { app.provider.change = async () => OFFLINE; app.go("item", 1); await press(/^Level up for/); expect(app.save.items[0].lv).toBe(1); expect(app.said).toEqual([OFFLINE]); });
 });
+it("the field book shows the streets of each place, unseen ones with their line", () => { app.save.director.seen["l:square"] = 3; app.go("book", "places"); const all = [...root.querySelectorAll(".st1")]; expect([all.length, root.querySelectorAll(".st1:not(.unseen)").length]).toEqual([30, 1]); expect(all.find((x) => x.textContent!.includes("The Night Ferry"))!.textContent).toContain("From line 17"); });
 it("no screen uses long dashes or exclamation marks", async () => {
   await found(); const g = app.guild as Guild; g.war = null; now = MON + 3 * DAY; await app.reload(); app.watch = () => {}; app.goOnline = async () => "";
   for (const id of ["home", "lines", "gear", "depot", "ringers", "power", "guild", "findguild", "members", "guildset", "events", "war", "raid", "boards", "contracts", "store", "settings", "profile", "book", "landmarks"] as ScreenId[]) { app.go(id); await wait(); expect([id, /[—–!]|undefined|NaN|\[object/.exec(text())?.[0]]).toEqual([id, undefined]); }

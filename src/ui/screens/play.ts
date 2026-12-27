@@ -9,11 +9,14 @@ import { stampsDue } from "../../core/book";
 import { rankPay, RANKS, rankView, type RankPay } from "../../core/ranks";
 import { dayKey, deepRules, MODE_NAME, rerollRoute, runScore, startRun, type Haul, type Offer, type Run } from "../../core/route";
 import { hasPic } from "../pics";
-import { explain, PLACE_LINE } from "../explain";
+import { lesson as teaches, OWN } from "../../core/gen/hazards";
+import type { ZoneSpec } from "../../core/gen/zone";
+import { FIRST, LAYOUTS, type MoodId } from "../../core/levels";
+import { explain, nameOf, PLACE_LINE } from "../explain";
 import { mark, why } from "../tips";
 import type { App } from "./app";
 import { priced } from "./depot";
-import { art, bar, h, ic, n, screen, ticks, whatis } from "./dom";
+import { art, bar, h, ic, moodOf, n, planOf, screen, ticks, whatis } from "./dom";
 import { countUp, fill, moves, sequence, soon, type Step } from "./motion";
 
 /** A run that was left part way. main.ts may set app.resume; the big button on the title screen then goes on with it. */
@@ -24,7 +27,11 @@ type RideApp = App & { resume?: Resume | null };
 const HARD: Record<string, { n: number; cls: string }> = { Easy: { n: 1, cls: "easy" }, Even: { n: 2, cls: "even" }, Hard: { n: 3, cls: "hard" }, Reckless: { n: 4, cls: "wild" } };
 const copy = (s: Save): Save => JSON.parse(JSON.stringify(s));
 const place = (id: string) => BIOMES.find((b) => b.id === id)!.name;
-/** Line icon for a zone rule. */
+/** Line icons for a street's character and for a zone rule. */
+const MOOD_IC: Record<MoodId, string> = { plain: "map", bare: "quiet", loaded: "setoff", fuel: "fire", jam: "noise", live: "volt", wet: "stir", loose: "setoff", pipes: "fire" };
+/** The hazard this stop is made to teach, if it is a new one. A street with a character teaches only what it is made of. */
+const newHaz = (z: ZoneSpec): string | null => { const l = teaches(z); return l?.fresh && (!moodOf(z) || OWN[z.mood!]?.[l.k]) ? l.k : null; };
+const small1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const RULE_IC: Record<RuleId, string> = { blackout: "endless", downpour: "volt", whiteout: "fire", spores: "greenhouse", thinwalls: "noise", restless: "stir", fog: "smoke", runners: "dash", scarce: "medkit", lasttram: "clock" };
 const BOSSES: FoeId[] = ["haulback", "choir", "lamplighter", "sexton"];
 const bossOf = (o: Offer): FoeId => BOSSES[o.spec.seed % 4]; // the same pick as sim.ts
@@ -124,7 +131,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
     h("div.base", null,
       h("div.lever", null,
         h("button.pullme", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
-          h("span.strip", null, art(next ? `place_${next.spec.biome}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? place(next.spec.biome) : `Depth ${level - 30}`), h("span", null, back ? back.sub : first ? "Your first stop" : [h("i.fs", null, "First stop. "), `Needs ${n(need)} Power`])), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
+          h("span.strip", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? planOf(next.spec).name : `Depth ${level - 30}`), h("span", null, back ? back.sub : first ? "Your first stop" : [h("i.fs", null, next ? `${place(next.spec.biome)}. ` : "First stop. "), `Needs ${n(need)} Power`])), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
           h("span.main.go", null, ic("tram", 30), h("span", null, words)),
           !first && !back && h("span.pays", null, h("span", null, "Pays"), deep ? chip("core", "2 boss cores") : chip("core", "Boss core"), chip("chest", "4 gear"), pay >= 1.05 && h("b.good", null, `+${Math.round((pay - 1) * 100)}% for the risk`))),
         !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides")),
@@ -140,6 +147,8 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
   app.stage?.view("home", { ringer: s.ringer }); if (app.stage && !first) app.stage.onPick = () => app.go("ringers");
 }
 
+/** Where today's Daily Bell or this week's line starts. The same for everyone, so it can be told before the ride. */
+export function startsAt(app: App, mode: "daily" | "weekly"): { pic: string; text: string } { const z = startRun(app.save, { mode, hall: app.hall, now: app.now() }).offers[0].spec, p = planOf(z); return { pic: `plan_${p.id}`, text: `${mode === "daily" ? "Today" : "Starts"} at ${p.name.replace(/^The /, "the ")}, ${place(z.biome)}` }; }
 // ------------------------------------------------------------------ every way to play: the route map
 const WIND = [160, 226, 262, 230, 160, 94, 58, 90]; // where the line runs, on a map 320 wide
 const ROW = 86;
@@ -160,14 +169,14 @@ export function mountLines(root: HTMLElement, app: App): void {
     if (p.k === "line") {
       const l = p.l, need = recommendedPower(l), isOpen = l <= s.lineOpen, best = s.linesDone[l], m = matchup(pw, need), of = l === s.lineOpen ? startRun(s, { mode: "line", level: l, hall: app.hall, now: app.now() }).offers[0] : null;
       if (!isOpen) return card(plate("job_boss", 60, 0, "lock"), `Line ${l}`, `Closed. Finish line ${l - 1} first`, [h("div", { class: "newhere" }, brings(l).map((b) => chip(b[0], b[2], 34))), pull(pw, need)], null, () => {});
-      return card(of ? h("div.photo", null, art(`place_${of.spec.biome}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, best ? `Best ${n(best)} points` : of ? `First stop, ${place(of.spec.biome)}` : "Three stops and a boss",
+      return card(of ? h("div.photo", null, art(`plan_${planOf(of.spec).id}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, best ? `Best ${n(best)} points` : of ? `First stop, ${planOf(of.spec).name}` : "Three stops and a boss",
         [pull(pw, need), h("div.pays", null, chip("chest", `4 ${TIERS[tierOfLine(l)].name} gear`), chip("core", "Boss core"))], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word);
     }
     if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "data-hint": `rule:${r}`, "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, art(`rule_${r}`, 40, RULE_IC[r]), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word, "board:deep"); }
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }), undefined, "board:night");
     if (p.k === "single") return card(plate("mode_single", 60, 0, "tram"), "Single stop", `One zone at line ${top}, about 4 minutes`, [pull(pw, recommendedPower(top))], "Ride one stop", () => app.play({ mode: "single", level: top }), matchup(pw, recommendedPower(top)).word, "mode:single");
-    const id = p.k as "daily" | "weekly", left = tries[id];
-    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Everyone gets the same kit" : "Three zones and a boss. Same kit for all", [h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], left === 0 ? "Practice" : "Ride ranked", async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`);
+    const id = p.k as "daily" | "weekly", left = tries[id], on = startsAt(app, id);
+    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Everyone gets the same kit" : "Three zones and a boss. Same kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], left === 0 ? "Practice" : "Ride ranked", async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`);
   };
   const mode = (p: Pick, pc: string, glyph: string, name: string, sub: string) => { const el = h("button.mode", { onclick: () => choose(p) }, h("span.shot", null, art(pc, 118, glyph)), h("b", null, name), h("span.under", null, sub)); nodes.set(key(p), el); return el; };
   const path = (a: number, b: number) => { let d = ""; for (let l = a; l <= b; l++) { const q = at(l); if (l === a) { d = `M${q.x} ${q.y}`; continue; } const o = at(l - 1), my = (o.y + q.y) / 2; d += `C${o.x} ${my} ${q.x} ${my} ${q.x} ${q.y}`; } return d; };
@@ -195,6 +204,7 @@ function brings(l: number): [string, string, string][] {
   for (const [p, at] of Object.entries(PLACE_LINE)) if (at === l && l > 1) out.push([`place_${p}`, "map", place(p)]);
   const a = gadgetPool({ lineOpen: l } as Save), b = gadgetPool({ lineOpen: l - 1 } as Save), g = a.find((x) => !b.includes(x)); if (g && l > 1) out.push([g, g, "New gadget"]);
   const t = tierOfLine(l); if (l > 1 && t > tierOfLine(l - 1)) out.push(["chest", "gear", `${TIERS[t].name} gear`]);
+  for (const p of LAYOUTS) if (p.at === l && l > 1 && FIRST[p.biome] !== p.id) out.push([`plan_${p.id}`, "map", p.name]);
   out.push(["job_boss", "boss", "Boss"]); return out;
 }
 
@@ -204,10 +214,12 @@ const TIMES = ["Dusk", "Evening", "Midnight", "Before dawn"];
 export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void): void {
   const s = app.save, mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
   const card = (o: Offer, i: number) => {
-    const z = o.spec, m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(MIXES[z.mix].w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level), known = boss || mast >= 1 || run.equal;
+    const z = o.spec, plan = planOf(z), mood = moodOf(z), neu = newHaz(z), first = !s.director.seen[`l:${plan.id}`], m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(MIXES[z.mix].w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level), known = boss || mast >= 1 || run.equal;
     const pay = o.reward === "core" ? { p: "core", g: "core", t: 5, name: "Boss core", sub: "and gear" } : o.reward ? { p: slotPic[o.reward], g: o.reward, t: tierOfLine(Math.min(30, run.level)), name: slotName(o.reward), sub: `${TIERS[tierOfLine(Math.min(30, run.level))].name} or better` } : null;
-    const el = h("button.fr-ticket.ride", { "aria-label": `${place(z.biome)}, ${TIMES[z.time]}. ${JOBS[z.job].name}: ${JOBS[z.job].brief}. ${run.equal ? "" : `${m.word}. `}${z.rules.map((r) => `${RULES[r].name}: ${RULES[r].brief}. `).join("")}${pay ? `Pays ${pay.name}` : ""}`, onclick: () => { if (taken) return; taken = true; el.classList.add("punched"); soon(350, () => pick(i)); } },
-      h("span.view", null, art(`place_${z.biome}`, 360, "map"), h("span.shade"), h("b", null, place(z.biome)), h("span.when", null, TIMES[z.time]), !run.equal && h("span.danger", { "data-hint": "word:danger" }, skulls(m.word), h("i", { class: HARD[m.word].cls }, m.word))),
+    const el = h("button.fr-ticket.ride", { "aria-label": `${plan.name}, ${place(z.biome)}, ${TIMES[z.time]}. ${first ? "New street. " : ""}${plan.line}. ${mood ? `${mood.name}: ${small1(mood.line)}. ` : ""}${neu ? `New here: ${small1(nameOf(`haz:${neu}`))}. ` : ""}${JOBS[z.job].name}: ${JOBS[z.job].brief}. ${run.equal ? "" : `${m.word}. `}${z.rules.map((r) => `${RULES[r].name}: ${RULES[r].brief}. `).join("")}${pay ? `Pays ${pay.name}` : ""}`, onclick: () => { if (taken) return; taken = true; el.classList.add("punched"); soon(350, () => pick(i)); } },
+      h("span.view", null, art(`plan_${plan.id}`, 360, "map"), h("span.shade"), first && h("span.newst", null, "New street"), h("b", null, plan.name), h("span.spot", null, place(z.biome)), h("span.when", null, TIMES[z.time]), !run.equal && h("span.danger", { "data-hint": "word:danger" }, skulls(m.word), h("i", { class: HARD[m.word].cls }, m.word))),
+      h("span.planline", { "data-hint": `plan:${plan.id}` }, plan.line),
+      (mood || neu) && h("span.ttags", null, mood && h("span.ttag", { class: `m-${mood.id}`, "data-hint": `mood:${mood.id}` }, ic(MOOD_IC[mood.id], 20), h("span", null, h("b", null, `${mood.name}: `), small1(mood.line))), neu && h("span.ttag.fresh", { "data-hint": `haz:${neu}` }, ic("star", 20), h("span", null, h("b", null, "New here: "), small1(nameOf(`haz:${neu}`))))),
       h("span.tear"),
       h("span.job", { "data-hint": boss ? `foe:${bossOf(o)}` : `job:${z.job}` }, art(boss ? `foe_${bossOf(o)}` : `job_${z.job}`, 60, z.job), h("span.grow", null, h("b", null, boss ? FOES[bossOf(o)].name : JOBS[z.job].name), h("span", null, boss ? FOES[bossOf(o)].line : JOBS[z.job].brief)), pay && h("span.pay", { "data-hint": o.reward === "core" ? "mat:cores" : `slot:${o.reward}` }, plate(pay.p, 58, pay.t, pay.g), h("i", null, pay.name))),
       z.rules.map((r) => h("span.seal", { "data-hint": `rule:${r}`, class: RULES[r].score >= 0.2 ? "red" : "" }, h("span.wax", null, art(`rule_${r}`, 50, RULE_IC[r])), h("span.grow", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief)), h("b.bonus", null, `+${Math.round(RULES[r].score * 100)}%`, h("i", null, "score")))),
@@ -216,7 +228,7 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
     return el;
   };
   const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`;
-  const track = h("div.track", { role: "img", "aria-label": `${run.stop} of ${run.stops} stops done` }, Array.from({ length: run.stops }, (_, i) => { const p = run.played[i], end = i === run.stops - 1; return h("span", { class: i < run.stop ? "done" : i === run.stop ? "here" : "" }, p ? round(`place_${p.offer.spec.biome}`, 38, "", "check") : end ? round("job_boss", 38, "red") : i === run.stop ? face(run.ringer, 38) : h("span.coin.q", { style: "width:38px;height:38px" }, String(i + 1))); }));
+  const track = h("div.track", { role: "img", "aria-label": `${run.stop} of ${run.stops} stops done` }, Array.from({ length: run.stops }, (_, i) => { const p = run.played[i], end = i === run.stops - 1; return h("span", { class: i < run.stop ? "done" : i === run.stop ? "here" : "" }, p ? round(`plan_${planOf(p.offer.spec).id}`, 38, "", "check") : end ? round("job_boss", 38, "red") : i === run.stop ? face(run.ringer, 38) : h("span.coin.q", { style: "width:38px;height:38px" }, String(i + 1))); }));
   screen(root, app, { title: last ? "The terminus" : run.stops > 1 ? `Stop ${run.stop + 1} of ${run.stops}` : name, sub: `${run.stops > 1 ? `${name}. ` : ""}${last ? "Win here and the line is clear" : run.offers.length > 1 ? "Pick your ticket" : "Ready when you are"}`, cls: "ride-route" },
     run.stops > 1 && h("div.sofar", null, track, h("div.vitals", null, ic("health", 22), bar(run.hp, "d", `Health ${Math.round(run.hp * 100)}%`), h("b", null, `${Math.round(run.hp * 100)}%`), run.stop > 0 && h("span.pts", null, h("b", null, n(runScore(run))), " points")),
       run.finds.length > 0 && h("div.gems", { role: "img", "aria-label": `Finds: ${run.finds.map((f) => FIND_BY_ID[f]?.name ?? f).join(", ")}` }, Object.entries(run.finds.reduce((a, f) => { const k = FIND_BY_ID[f]?.fam ?? "grit"; a[k] = (a[k] ?? 0) + 1; return a; }, {} as Record<string, number>)).map(([f, c]) => h("span", { class: `gem ${f}`, "data-hint": `chime:${f}` }, h("i", null, ic(f, 16)), h("b", null, `${c} ${FAMILIES[f as keyof typeof FAMILIES].name}`))))),

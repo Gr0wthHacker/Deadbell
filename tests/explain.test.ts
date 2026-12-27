@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** Every thing in the game data has a plain explanation, and the plate that shows it opens, stays on the screen and goes away. */
+import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARDS, LocalProvider, type KV } from "../src/core/boards";
 import { ENTRIES } from "../src/core/book";
@@ -9,6 +10,7 @@ import { FAMILIES, FINDS } from "../src/core/finds";
 import { SET_IDS, SLOT_IDS, TIERS } from "../src/core/gear";
 import { ROOM_IDS } from "../src/core/guild";
 import { LAND_IDS } from "../src/core/landmarks";
+import { LAYOUTS, MOOD_IDS } from "../src/core/levels";
 import { DEPOT, HELPERS, newSave, NO_HALL } from "../src/core/meta";
 import { RANKS } from "../src/core/ranks";
 import { Rng } from "../src/core/rng";
@@ -23,10 +25,11 @@ import { closeTip, openTip, place } from "../src/ui/tips";
 const strong = () => { const s = newSave(4, "Jack"); s.lineOpen = 31; s.rescued = 90; s.totalXp = 4e5; s.ringerXp.mara = 3e5; for (const i of s.items) { i.tier = 5; i.lv = 60; } for (const b of DEPOT) s.depot[b.id] = 10; for (const l of LAND_IDS) s.land[l] = 8; return s; };
 describe("the words", () => {
   it("cover every id in the game data", () => {
-    const want: [string, readonly (string | number)[]][] = [["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["find", FINDS.map((f) => f.id)], ["chime", Object.keys(FAMILIES)], ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", ["drum", "car", "cable", "oil", "crane", "gas", "wall", "fall", "hydrant", "tram"]], ["street", STREET_IDS], ["place", BIOMES.map((b) => b.id)], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)], ["mat", ["scrap", "bronze", "meds", "cores", "marks", "xp", "survivors"]]];
+    const want: [string, readonly (string | number)[]][] = [["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["find", FINDS.map((f) => f.id)], ["chime", Object.keys(FAMILIES)], ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", ["drum", "car", "cable", "oil", "crane", "gas", "wall", "fall", "hydrant", "tram"]], ["street", STREET_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", LAYOUTS.map((l) => l.id)], ["mood", MOOD_IDS.filter((m) => m !== "plain")], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)], ["mat", ["scrap", "bronze", "meds", "cores", "marks", "xp", "survivors"]]];
     for (const [k, ids] of want) for (const id of ids) { expect(WHY_KEYS, `${k}:${id}`).toContain(`${k}:${id}`); expect(explain(`${k}:${id}`), `${k}:${id}`).not.toBeNull(); }
-    for (const x of ENTRIES) if (!["jobs", "pair", "recipe"].includes(x.kind)) expect(WHY_KEYS, x.key).toContain(x.key.replace(/^boss:/, "foe:")); expect(HAZ_IDS.length).toBe(10); expect(new Set(WHY_KEYS).size).toBe(WHY_KEYS.length); expect(explain("tool:nothing")).toBeNull(); expect(explain("odd")).toBeNull();
+    for (const x of ENTRIES) if (!["jobs", "pair", "recipe"].includes(x.kind)) expect(WHY_KEYS, x.key).toContain(x.key.replace(/^boss:/, "foe:")); expect(HAZ_IDS.length).toBe(10); expect(new Set(WHY_KEYS).size).toBe(WHY_KEYS.length); expect(explain("tool:nothing")).toBeNull(); expect(explain("odd")).toBeNull(); expect(explain("mood:plain")).toBeNull();
   });
+  it("every street says what works there, where it is and when it opens, and has its picture", () => { for (const l of LAYOUTS) { const w = explain(`plan:${l.id}`)!, row = (k: string) => w.rows.find((r) => r[0] === k)?.[1]; expect(w.name).toBe(l.name); expect(row("Do this")!.length, l.id).toBeGreaterThan(20); expect(row("Where")).toBe(BIOMES.find((b) => b.id === l.biome)!.name); expect(row("Opens")).toBe(l.at === 1 ? "From the start" : `From line ${l.at}`); expect(existsSync(`public/assets/pic/plan_${l.id}.webp`), l.id).toBe(true); } for (const j of Object.keys(JOBS)) { expect(explain(`job:${j}`)!.rows[0][0], j).toBe("Do this"); expect(existsSync(`public/assets/pic/job_${j}.webp`), j).toBe(true); } });
   it("are short, whole and plain, for a new player and a strong one", () => {
     for (const save of [undefined, strong()]) for (const k of WHY_KEYS) {
       const w = explain(k, save && { save })!, all = [w.name, w.text, ...w.rows.flat()]; expect(GROUPS.some((g) => g.id === w.group), k).toBe(true); expect(w.name.length, k).toBeGreaterThan(2); expect(w.name.length, k).toBeLessThan(33); expect(w.text.length, k).toBeGreaterThan(12); expect([k, w.text.length > 125]).toEqual([k, false]);

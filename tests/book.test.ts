@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bookBonus, bookFrom, BOOK_BONUS, ENTRIES, EVENT_IDS, holdBook, PAGES, stampsDue, stampsHeld, STAMPS, standing, ENTRY } from "../src/core/book";
 import { applyChange } from "../src/core/boards";
-import { FOE_IDS, FOES } from "../src/core/data";
+import { FOE_IDS, FOES, ROUTE_JOBS } from "../src/core/data";
 import { TITLES } from "../src/core/events";
 import { FINDS } from "../src/core/finds";
 import { landCost, LANDMARKS, LAND_LINE, LAND_MAX, plateOf } from "../src/core/landmarks";
@@ -24,6 +24,10 @@ describe("field book", () => {
     expect(s.book.foe).toEqual({ drifter: 260, slab: 2 }); expect(s.book.street).toEqual({ crate: 1 }); expect(s.book.chime).toEqual({ quiet: 1 }); expect(s.book.find.softsoles).toBe(1); expect(s.book.place[spec.biome]).toEqual({ n: 1, best: 5000, jobs: [spec.job] }); expect(s.book.bell.hand).toBe(1);
     const line = startRun(s, { mode: "line", level: 1, now: NOW }); while (!line.over) applyResult(line, fakeZone(pickOffer(line, 0))); bank(s, line); expect(s.book.find.softsoles).toBe(2);
     const t = newSave(3, "a"); ride(t, { killsBy: { drifter: 9 } }, "lose"); expect(t.book.foe.drifter).toBe(9); expect(Object.values(t.book.place)[0]!.n).toBe(0); expect(t.book.bell).toEqual({});
+  });
+  it("any eight kinds of job fill a place, so new kinds never take a stamp away", () => {
+    for (const from of [0, ROUTE_JOBS.length - 8]) { const s = newSave(3, "a"); s.book.place.rows = { n: 20, best: 1, jobs: ROUTE_JOBS.slice(from, from + 7) }; expect(standing(s, ENTRY["jobs:rows"]).reached).toBe(0); s.book.place.rows.jobs = ROUTE_JOBS.slice(from, from + 8); expect(standing(s, ENTRY["jobs:rows"]).reached).toBe(1); expect(loadSave(JSON.stringify(s))!.book.place.rows!.jobs.length).toBe(8); }
+    const s = newSave(3, "a"); s.book.place.rows = { n: 20, best: 1, jobs: [...ROUTE_JOBS] }; expect(standing(s, ENTRY["jobs:rows"])).toMatchObject({ reached: 1, next: null });
   });
   it("pays a stamp once, when it is collected, and says how many wait", () => {
     const s = newSave(3, "a"), { h } = ride(s, { killsBy: { drifter: 260 } }); expect(h.stamps).toBe(stampsDue(s)); expect(h.stamps).toBeGreaterThan(1); expect(bookBonus(s)).toBe(0);

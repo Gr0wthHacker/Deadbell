@@ -8,6 +8,7 @@ import { FAMILIES, FIND_BY_ID, FINDS, type Family } from "../core/finds";
 import { levelCap, levelCost, refineCost, SET_IDS, setCounts, SETS, SLOT_IDS, SLOTS, tierCost, tierOfLine, TIERS, type SetId, type SlotId, type Tier } from "../core/gear";
 import type { HazardKind } from "../core/gen/zone";
 import { BRACKET_IDS, BRACKETS, GUILD_LINE, GUILD_MAX, RAID_PAY, RAID_TRIES, ROOM_IDS, ROOM_MAX, roomCost, ROOMS, WAR_PAY, WAR_TRIES, WEEKLY_MARKS, type BracketId, type RoomId } from "../core/guild";
+import { LAYOUT, LAYOUTS, MOOD_IDS, MOODS, type MoodId } from "../core/levels";
 import { LAND, LAND_IDS, LAND_LINE, LAND_MAX, landAt, landCost, type LandId } from "../core/landmarks";
 import { bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, MASTERY_MAX, matchup, MAX_LEVEL, newSave, NO_HALL, power, powerSources, rankFromXp, recommendedPower, RINGER_AT, stopHeal, weaponPool, type BuildingId, type HallBonus, type Save } from "../core/meta";
 import { BAG_GUNS, BAG_PARTS, GUN_PARTS, HYBRIDS, PART_IDS, PARTS, RECIPES, type PartId } from "../core/parts";
@@ -18,11 +19,11 @@ import { TRICK_IDS, TRICKS, type TrickId } from "../core/tricks";
 
 /** Whose numbers to show. Without a save the numbers are those of a new player. */
 export interface Who { save: Save; hall?: HallBonus }
-export type GroupId = "start" | "zone" | "power" | "mat" | "gear" | "tier" | "set" | "tool" | "bell" | "gadget" | "find" | "foe" | "job" | "rule" | "haz" | "street" | "junk" | "trick" | "place" | "build" | "help" | "shop" | "land" | "ringer" | "ride" | "room" | "guild" | "rank" | "title";
+export type GroupId = "start" | "zone" | "power" | "mat" | "gear" | "tier" | "set" | "tool" | "bell" | "gadget" | "find" | "foe" | "job" | "rule" | "haz" | "street" | "junk" | "trick" | "place" | "plan" | "mood" | "build" | "help" | "shop" | "land" | "ringer" | "ride" | "room" | "guild" | "rank" | "title";
 export interface Why { key: string; group: GroupId; name: string; /** a picture, or a line icon when there is none */ pic: string; glyph: string; /** one sentence */ text: string; /** label and value */ rows: [string, string][] }
 export const GROUPS: { id: GroupId; name: string }[] = [
   { id: "start", name: "First things to know" }, { id: "zone", name: "In a zone" }, { id: "power", name: "Power and what adds to it" }, { id: "mat", name: "Things you collect" }, { id: "gear", name: "Gear slots" }, { id: "tier", name: "Gear tiers" }, { id: "set", name: "Gear sets" },
-  { id: "tool", name: "Weapons" }, { id: "bell", name: "Bells" }, { id: "gadget", name: "Gadgets" }, { id: "find", name: "Finds and chimes" }, { id: "foe", name: "The Hushed" }, { id: "job", name: "Jobs" }, { id: "rule", name: "Zone rules" }, { id: "haz", name: "Hazards" }, { id: "street", name: "Street events" }, { id: "junk", name: "Bench and junk" }, { id: "trick", name: "Tricks" }, { id: "place", name: "Places" },
+  { id: "tool", name: "Weapons" }, { id: "bell", name: "Bells" }, { id: "gadget", name: "Gadgets" }, { id: "find", name: "Finds and chimes" }, { id: "foe", name: "The Hushed" }, { id: "job", name: "Jobs" }, { id: "rule", name: "Zone rules" }, { id: "haz", name: "Hazards" }, { id: "street", name: "Street events" }, { id: "junk", name: "Bench and junk" }, { id: "trick", name: "Tricks" }, { id: "place", name: "Places" }, { id: "plan", name: "Streets" }, { id: "mood", name: "Streets with a character" },
   { id: "build", name: "Depot buildings" }, { id: "help", name: "Helpers" }, { id: "shop", name: "Scrap shop" }, { id: "land", name: "Landmarks" }, { id: "ringer", name: "Ringers" }, { id: "ride", name: "Rides and boards" }, { id: "guild", name: "Guilds" }, { id: "room", name: "Guild hall rooms" }, { id: "rank", name: "Power ranks" }, { id: "title", name: "Titles" },
 ];
 
@@ -33,7 +34,7 @@ const firstLevel = (b: BuildingId, ok: (s: Save) => boolean) => { const s = newS
 const firstLine = (ok: (s: Save) => boolean) => { const s = newSave(1, "x"); for (let l = 1; l <= 31; l++) { s.lineOpen = l; if (ok(s)) return l; } return 1; };
 /** The first line a place or a job can turn up on. A test compares these with the zones the game makes. */
 export const PLACE_LINE: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 };
-export const JOB_LINE: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4 };
+export const JOB_LINE: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
 /** What a building gives at a level, in plain numbers. */
 export function gives(s: Save, id: BuildingId, lv: number): string {
   const at = { ...s, depot: { ...s.depot, [id]: lv } } as Save;
@@ -52,7 +53,8 @@ export function sum(each: string, k: number): string { return /\d+%/.test(each) 
 const TOOL_TIP: Record<WeaponId, string> = { nailer: "Keep close and keep moving", crossbow: "Shoot along a line of them to hit three", repeater: "Stand far back and pick them off", scattergun: "Wait until the front row is near", burner: "Sweep it over a crowd, then back away", arcrod: "Aim where they stand close together", sawcaster: "Shoot in narrow streets so it bounces back", thumper: "Aim at the middle of a crowd that a bell holds" };
 const BELL_TIP: Record<BellId, string> = { hand: "Throw it beside a fuel drum, then set the drum off", tin: "Use one ring to lead them away and one to get home", musicbox: "Good for creeping past, since it is quiet", siren: "Save it for when a whole street must move", flare: "Let them gather, and the end burns them" };
 const GAD_TIP: Record<GadgetId, string> = { caltrops: "Drop them in a doorway while you run", firebomb: "Throw it where a bell has gathered them", smoke: "Shoot from inside it and stay hidden", barricade: "Close the gap behind you", mine: "Lay it where they will follow you", medkit: "Keep it for the last stop" };
-const JOB_TIP: Partial<Record<JobId, string>> = { power: "Stand beside each one. It is loud, so throw a bell away from you first", escort: "Walk slowly and clear the way before they follow", vault: "Stay near the drill and start it again when it stops", cell: "You can't shoot while you carry it. Clear the street first", nest: "They can't move. Burn them, or use drums", still: "It draws a crowd. Come from the side they are not on", gather: "Lead them beside drums, cars and cranes with a bell", hunt: "Bring it past drums and trams", boss: "Look it up in the field book first", endless: "Stay near hazards and keep a way out" };
+const JOB_TIP: Partial<Record<JobId, string>> = { power: "Stand beside each one. It is loud, so throw a bell away from you first", escort: "Walk slowly and clear the way before they follow", vault: "Stay near the drill and start it again when it stops", cell: "You can't shoot while you carry it. Clear the street first", nest: "They can't move. Burn them, or use drums", still: "It draws a crowd. Come from the side they are not on", gather: "Lead them beside drums, cars and cranes with a bell", hunt: "Bring it past drums and trams", hold: "Stay in the ring and keep them out of it. Halfway through it moves, so save a bell for the walk", lamps: "Stand by each one for a moment. It flashes and stuns what follows you", cart: "Walk beside it and it rolls. Throw your bell far ahead and to the side", pit: "Ring your bell on the trapdoor, wait until many stand there, then go to the lever", quiet: "Creep. When the floor creaks, stand still until it stops",
+  boss: "Look it up in the field book first", endless: "Stay near hazards and keep a way out" };
 const RULE_TIP: Record<RuleId, string> = { blackout: "Stay by lamps, and listen", downpour: "You can shoot more often. Lead them into puddles near cables", whiteout: "Go from fire to fire", spores: "Go round the clouds", thinwalls: "Use bells outdoors, and creep", restless: "Be quick. It only gets worse", fog: "Creep, since they can't see you either", runners: "Bring a fast weapon and keep a wall behind you", scarce: "Bring the Medkit", lasttram: "Do the job first and leave the caches" };
 const HAZ: Record<HazardKind | "tram", [string, string, string, string]> = {
   drum: ["Fuel drum", "Blows up and leaves a fire. It hurts you too, so stand well back.", "Shoot it, or dash into it to send it rolling", "setoff"],
@@ -67,6 +69,46 @@ const HAZ: Record<HazardKind | "tram", [string, string, string, string]> = {
   tram: ["Passing tram", "Clears everything on its rails, and you with it. A horn sounds first.", "Lead them onto the rails when you hear the horn", "tram"],
 };
 export const HAZ_IDS = Object.keys(HAZ) as (HazardKind | "tram")[];
+
+/** For each street: what works there, and what to watch for. */
+const PLAN: Record<string, [string, string]> = {
+  square: ["Throw your bell by the middle of the square, then shoot in from a side street", "The square is open on all sides"],
+  canal: ["Shoot across the water. They have to come round by a bridge, so ring your bell behind it", "Four ways over, and a crowd can close one"],
+  market: ["Weave between the stalls. They get stuck in the rows and come at you in a line", "Pillars and stalls hide them until they are close"],
+  cathedral: ["Go in at one door and out at another. The church has several, and a crowd inside is slow to turn", "The alleys bend, so you hear them before you see them"],
+  ramparts: ["Stand in a gate. Everything has to come through it, so put a mine or a drum there", "The inner gate is never straight behind the outer one"],
+  yards: ["Go through houses and yards. Most have a way out at the back", "Tall grass hides you, and it hides them"],
+  crescent: ["Slip through a gap in the terrace. They follow the curve the long way", "The green has only a few openings in its hedge"],
+  allotments: ["Fight in a path between two hedges, where only two can reach you", "A blocked path is a dead end. Know the next turn"],
+  school: ["Lead them round the yard and leave by a classroom", "The corridors are long, so do not get caught halfway"],
+  towers: ["Use a rifle or a bow. You see them long before they reach you", "Little cover on the lawns. Run from block to block"],
+  stacks: ["Look down a lane before you enter it, and drop a load on whoever is in it", "Lanes can end at a wall of containers"],
+  fishmarket: ["Shoot across the basins from a pier. They must walk all the way round", "A pier has one way back"],
+  tankfarm: ["Run round a tank and they lose you. Step over the pipes where a length is missing", "Fire spreads fast here. Stand well back"],
+  drydock: ["Keep the pit between you and them, and cross by the plank bridge or the gate", "Both crossings are narrow"],
+  ferry: ["Hold the end of a gangway. There are two, so check the other one", "Lorries on the car deck make many blind corners"],
+  yard: ["Listen for the horn, then cross the rails and let them follow", "The tram does not stop for you either"],
+  station: ["Hold a platform gate. There is one from the hall to each platform, and they line up in it", "Look behind you. They also come round by the far end"],
+  roundhouse: ["Run between two wagons and out at the back. They bunch up on the turntable", "You can be seen from every side in the middle"],
+  sheds: ["Run in at one end, ring a bell inside, and leave by the other", "It is dark in there. Stay by the lamps"],
+  viaduct: ["Step behind a pier to break their sight, then go through to the next street", "Trams cross below the arches"],
+  clearings: ["Creep from grass to grass and go round the clearings", "You can't see far between the trees"],
+  lake: ["Cross by the boardwalk when a crowd has come round the shore", "The boardwalk is narrow, so look at the far end first"],
+  sawmill: ["Shoot over the log piles. They are low, and they stop anyone on foot", "Only four ways over the mill race"],
+  fairground: ["Run round the ring of stalls and cut through between two of them", "The lamps are dead. The tower shows you where you are"],
+  quarry: ["Stand above a ramp and shoot down it. They can only come up there", "At the bottom they come down at you by every ramp"],
+  atrium: ["Go from shop to shop through the back rooms", "The halls all meet in the middle, and so does every crowd"],
+  cinema: ["Leave a hall by the way out behind the screen. It leads round to the lobby", "The halls are dark, and rows of seats slow you down"],
+  garage: ["Set off a car alarm at the far end and walk the other way", "Black cars are wrecks. They have no alarm"],
+  museum: ["Go round the ring. Every room leads to the next, so you are never cornered", "The openings are wide, so a doorway holds nobody back"],
+  hotel: ["Cross from one corridor to the other by the passage in the middle", "A corridor is a long straight line. Do not stop in it"],
+};
+/** For each character: what to do with it, and a line icon. */
+const MOOD: Record<Exclude<MoodId, "plain">, [string, string]> = {
+  bare: ["Trust your weapon and your bell. Save the few drums for a crowd", "quiet"], loaded: ["Look for things that stand close together, so one sets off the next", "setoff"], fuel: ["Light the oil from far away. Keep your own fire for last", "fire"], jam: ["Set off one alarm, let them gather, then shoot the car again", "noise"],
+  live: ["Lead them through the water. The current runs through all of it", "volt"], wet: ["Open a hydrant between you and them, and they slow down", "stir"], loose: ["Bring them under something heavy with your bell, then shoot it", "setoff"], pipes: ["See which way a pipe points, stand behind it, and shoot when they come", "fire"],
+};
+const PLAN_IDS = LAYOUTS.map((l) => l.id), MOOD_KEYS = MOOD_IDS.filter((m): m is Exclude<MoodId, "plain"> => m !== "plain");
 
 type Make = (id: string, w: Required<Who>) => Omit<Why, "key"> | null;
 const e = (group: GroupId, name: string, pic: string, glyph: string, text: string, rows: ([string, string] | false | null | undefined)[]): Omit<Why, "key"> => ({ group, name, pic, glyph, text: /[.?]$/.test(text) ? text : `${text}.`, rows: rows.filter((r): r is [string, string] => !!r && !!r[1]) });
@@ -169,7 +211,9 @@ const MAKE: Record<string, Make> = {
   rule: (id) => { if (!has(RULE_IDS, id)) return null; const r = RULES[id as RuleId]; return e("rule", r.name, `rule_${id}`, "contract", r.brief, [["Pays", `${pct(r.score)} more score in that zone`], id === "lasttram" && ["Leaves after", `${Math.floor(LAST_TRAM_S / 60)} min ${LAST_TRAM_S % 60} s`], ["Do this", RULE_TIP[id as RuleId]], ["Where", "On some tickets, as a wax seal"]]); },
   haz: (id, { save, hall }) => { const h = HAZ[id as HazardKind]; if (!h) return null; const t = computeStats(save, hall); return e("haz", h[0], id === "tram" ? "tab_ride" : "", h[3] === "down" ? "setoff" : h[3], h[1], [["Use it", h[2]], ["Your bonus", id === "tram" || id === "wall" ? "" : `${pct(t.hazard / t.dmg - 1)} more hazard damage`]]); },
   street: (id) => { const d = STREET[id as StreetId]; if (!d) return null; return e("street", d.name, STREET_PIC[id as StreetId], "flag", d.line, [["Worth", `${d.score} points, and often something to pick up`], ["Look for it", STREET_HINT[id as StreetId]], ["Turns up", "From line 2, one or two in a zone"]]); },
-  place: (id) => { const p = BIOMES.find((b) => b.id === id); return p ? e("place", p.name, `place_${id}`, "map", p.line, [["On tickets", `From line ${PLACE_LINE[p.id]}`], ["In the book", `${ENTRY[`place:${id}`].steps[0]} cleared stops give the first stamp`]]) : null; },
+  place: (id) => { const p = BIOMES.find((b) => b.id === id); return p ? e("place", p.name, `place_${id}`, "map", p.line, [["On tickets", `From line ${PLACE_LINE[p.id]}`], ["Streets", LAYOUTS.filter((l) => l.biome === id).map((l) => l.name).join(", ")], ["In the book", `${ENTRY[`place:${id}`].steps[0]} cleared stops give the first stamp`]]) : null; },
+  plan: (id, { save }) => { const l = LAYOUT[id], q = PLAN[id]; if (!l || !q) return null; const c = save.director?.seen[`l:${id}`] ?? 0; return e("plan", l.name, `plan_${id}`, "map", l.line, [["Do this", q[0]], ["Watch out", q[1]], ["Where", BIOMES.find((b) => b.id === l.biome)!.name], ["Opens", l.at === 1 ? "From the start" : `From line ${l.at}`], ["You rode here", c ? many(c, "time") : ""]]); },
+  mood: (id) => { const q = MOOD[id as keyof typeof MOOD], m = MOODS[id as MoodId]; return q && m ? e("mood", m.name, "", q[1], m.line, [["Do this", q[0]], ["Turns up", `From line ${m.at}, on some tickets`], ["Most streets", "Have no character of their own, only a mix"]]) : null; },
   build: (id, { save }) => { const d = DEPOT.find((x) => x.id === id); if (!d) return null; const lv = save.depot[d.id]; return e("build", d.name, `build_${id}`, id, d.does, [["Now", lv ? `Level ${lv} of ${DEPOT_MAX}. ${gives(save, d.id, lv)}` : "Not built"], lv < DEPOT_MAX && [`Level ${lv + 1}`, d.step(lv + 1)], lv < DEPOT_MAX && ["Costs", cost(depotCost(d.id, lv + 1))], ["Build it", "In the Depot tab. It is done at once"]]); },
   help: (id, { save }) => { const h = HELPERS.find((x) => x.id === id); return h ? e("help", h.name, "job_escort", "person", h.line, [["Joins", save.rescued >= h.at ? "Lives at the depot" : `After ${h.at} survivors. You have ${n(save.rescued)}`], ["Switch on", "In the Bunkhouse. Its level sets how many can help"]]) : null; },
   supply: (id, { save }) => { const x = SUPPLY[id as SupplyId]; return x ? e("shop", x.name, x.pic, "store", x.line, [["Lasts", "One line ride, then it is gone"], ["Costs", `About ${n(x.cost * rideScrap(save.lineOpen))} scrap`], ["From", "The scrap shop in the Depot tab, on some days"], ["Not used", "In contests and on boards"]]) : null; },
@@ -186,7 +230,7 @@ const MAKE: Record<string, Make> = {
 /** Every key there is, in the order of the guide. */
 export const WHY_KEYS: string[] = ([
   ["word", Object.keys(WORDS)], ["mat", Object.keys(MAT)], ["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["chime", Object.keys(FAMILIES)], ["find", FINDS.map((f) => f.id)],
-  ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", HAZ_IDS], ["street", STREET_IDS], ["junk", PART_IDS], ["trick", TRICK_IDS], ["place", BIOMES.map((b) => b.id)], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["mode", ["line", "single"]], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)],
+  ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", HAZ_IDS], ["street", STREET_IDS], ["junk", PART_IDS], ["trick", TRICK_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", PLAN_IDS], ["mood", MOOD_KEYS], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["mode", ["line", "single"]], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)],
 ] as [string, readonly (string | number)[]][]).flatMap(([k, ids]) => ids.map((id) => `${k}:${id}`));
 const NEW = newSave(1, "New");
 /** The explanation for a key, or null when there is none. */

@@ -14,7 +14,7 @@ export const BIOMES: { id: BiomeId; name: string; line: string }[] = [
 ];
 
 // ------------------------------------------------------------------ jobs
-export type JobId = "power" | "escort" | "vault" | "cell" | "nest" | "still" | "gather" | "hunt" | "boss" | "endless";
+export type JobId = "power" | "escort" | "vault" | "cell" | "nest" | "still" | "gather" | "hunt" | "hold" | "lamps" | "cart" | "pit" | "quiet" | "boss" | "endless";
 export const JOBS: Record<JobId, { name: string; brief: string; value: number }> = {
   power: { name: "Power up", brief: "Restart three breakers", value: 900 },
   escort: { name: "Bring them in", brief: "Walk two survivors to the tram", value: 1100 },
@@ -24,10 +24,15 @@ export const JOBS: Record<JobId, { name: string; brief: string; value: number }>
   still: { name: "Still the bell", brief: "Reach the runaway bell and stop it", value: 1000 },
   gather: { name: "Big gather", brief: "Clear a crowd with hazards", value: 1100 },
   hunt: { name: "Hunt", brief: "Bring down the marked one", value: 1200 },
+  hold: { name: "Hold the platform", brief: "Keep the marked ground until the horn", value: 1100 },
+  lamps: { name: "Light the way", brief: "Relight five lamps", value: 1000 },
+  cart: { name: "Push the cart", brief: "Walk the cart to the tram", value: 1100 },
+  pit: { name: "Feed the pit", brief: "Lure a crowd onto the trapdoor", value: 1200 },
+  quiet: { name: "Not a sound", brief: "Take four keepsakes while they sleep", value: 1000 },
   boss: { name: "End of the line", brief: "Survive what waits at the terminus", value: 2500 },
   endless: { name: "Long Night", brief: "Hold out as long as you can", value: 0 },
 };
-export const ROUTE_JOBS: JobId[] = ["power", "escort", "vault", "cell", "nest", "still", "gather", "hunt"];
+export const ROUTE_JOBS: JobId[] = ["power", "escort", "vault", "cell", "nest", "still", "gather", "hunt", "hold", "lamps", "cart", "pit", "quiet"];
 
 // ------------------------------------------------------------------ zone rules
 export type RuleId = "blackout" | "downpour" | "whiteout" | "spores" | "thinwalls" | "restless" | "fog" | "runners" | "scarce" | "lasttram";

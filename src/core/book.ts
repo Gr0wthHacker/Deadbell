@@ -11,6 +11,8 @@ import type { StreetId } from "./street";
 
 /** The same list as STREET_IDS in street.ts, kept here so that saves do not pull in the whole simulation. A test compares them. */
 export const EVENT_IDS: StreetId[] = ["runaway", "window", "organ", "surge", "crate", "lights", "rival", "toll"];
+/** how many different jobs a place asks for: any of them will do, so new kinds never take a stamp away */
+export const PLACE_JOBS = 8;
 export const CHIMES = Object.keys(FAMILIES) as Family[];
 
 export interface PlaceNote { n: number; best: number; jobs: JobId[] }
@@ -45,7 +47,7 @@ export const isBoss = (id: FoeId) => id === "sexton" || id === "haulback" || id 
 const E = (page: PageId, kind: Kind, id: string, steps: readonly number[]): Entry => ({ key: `${kind === "boss" ? "foe" : kind}:${id}`, page, kind, id, steps });
 export const ENTRIES: Entry[] = [
   ...FOE_IDS.map((id) => E("foes", isBoss(id) ? "boss" : "foe", id, STEPS[id])),
-  ...BIOMES.flatMap((b) => [E("places", "place", b.id, [3, 50, 350]), E("places", "jobs", b.id, [ROUTE_JOBS.length])]),
+  ...BIOMES.flatMap((b) => [E("places", "place", b.id, [3, 50, 350]), E("places", "jobs", b.id, [PLACE_JOBS])]),
   ...FINDS.map((f) => E("finds", "find", f.id, [1, 40])), ...CHIMES.map((f) => E("finds", "chime", f, [1, 40])),
   ...EVENT_IDS.map((id) => E("street", "street", id, [1, 10, 60])),
   ...WEAPON_IDS.map((id) => E("tools", "tool", id, [3, 10, 20])), ...BELL_IDS.map((id) => E("tools", "bell", id, [3, 60, 400])), ...GADGET_IDS.map((id) => E("tools", "gadget", id, [3, 60, 400])),

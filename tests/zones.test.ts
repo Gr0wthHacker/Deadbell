@@ -40,7 +40,7 @@ function faults(z: Zone): string[] {
   for (const q of z.foes) { if (at(q.x, q.y) !== OPEN || (inRoom(q) ? !q.sleep || q.k !== "drifter" : way(q.x, q.y, 0) === 65535)) out.push(`${q.k} not on open floor`); if (z.spec.job !== "boss" && Math.hypot(q.x - z.start.x, q.y - z.start.y) < 12) out.push(`${q.k} too close to the start`); }
   for (const s of z.sites) if (["nest", "marked", "boss"].includes(s.k) && Math.hypot(s.x - z.start.x, s.y - z.start.y) < 12) out.push(`${s.k} too close to the start`);
   for (const e of z.edges) if (way(e.x, e.y, 0) === 65535) out.push("the dead would arrive where nobody can get to them");
-  const n = { power: 3, escort: 2, vault: 1, cell: 1, nest: 3, still: 1, gather: 0, hunt: 1, boss: 1, endless: 0 }[z.spec.job];
+  const n = { power: 3, escort: 2, vault: 1, cell: 1, nest: 3, still: 1, gather: 0, hunt: 1, boss: 1, endless: 0, hold: 2, lamps: 5, cart: 1, pit: 2, quiet: 4 }[z.spec.job];
   if (z.sites.length !== n) out.push(`${z.sites.length} sites`); if (z.edges.length < 5 || z.gathers.length < 2) out.push("no room for crowds");
   if (z.hazards.length + z.rails.length < 3 || !z.caches.some((c) => c.k === "find")) out.push("bare");
   // the load of a crane may never close a way or bury something

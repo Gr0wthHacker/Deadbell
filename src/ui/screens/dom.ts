@@ -1,5 +1,7 @@
 import type { Change, ChangeArg } from "../../core/boards";
+import type { ZoneSpec } from "../../core/gen/zone";
 import { canDo } from "../../core/guild";
+import { FIRST, LAYOUT, MOODS, type Layout, type Mood } from "../../core/levels";
 import { explain } from "../explain";
 import { icon } from "../icons";
 import { hasPic, pic } from "../pics";
@@ -63,9 +65,13 @@ export function whatis(app: App, e: Event): void {
     [...STUFF, ["marks", "marks"] as const].map(([i, k]) => { const w = explain(`mat:${k}`, app)!; return h("div.whatrow", null, art(i, 54, i), h("div.grow", null, h("h3", null, w.name, h("span", null, n(app.save[k]))), h("p", null, w.text), h("p.small.muted", null, `From: ${w.rows.find((r) => r[0] === "From")![1].replace(/^[A-Z]/, (c) => c.toLowerCase())}`))); })));
   scr.append(el); x.focus?.({ preventScroll: true });
 }
+/** Which street a stop is. One from before there were several counts as the first of its place. */
+export const planOf = (z: Pick<ZoneSpec, "biome" | "layout">): Layout => LAYOUT[z.layout ?? ""] ?? LAYOUT[FIRST[z.biome]];
+/** The character of a stop, or null when it is a plain street. */
+export const moodOf = (z: Pick<ZoneSpec, "mood">): Mood | null => (z.mood && z.mood !== "plain" ? MOODS[z.mood] ?? null : null);
 /** A picture of a thing. While the picture is missing, the line icon stands in for it. */
 export function art(name: string, size: number, glyph = name, alt = ""): HTMLElement {
-  if (!hasPic(name)) return ic(glyph, Math.round(size * 0.6), alt);
+  if (!hasPic(name) && !/^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(name)) return ic(glyph, Math.round(size * 0.6), alt);
   const p = pic(name, size, alt); p.onerror = () => p.replaceWith(ic(glyph, Math.round(size * 0.6), alt)); return p;
 }
 /** What something costs, as pictures with what you have over what it takes. Red when short. */

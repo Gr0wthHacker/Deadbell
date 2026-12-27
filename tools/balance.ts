@@ -37,7 +37,7 @@ export function zoneCfg(t: Task): ZoneConfig {
   const q = kit(g, t.line);
   return { spec, ...q, finds: findsFor(g, n, q.weapons, q.bell, q.gadget), level: lv, xp: lv ? LEVEL_XP[lv - 1] : 0, rerolls: 0, hp: stop ? 0.92 : 1, stats: statsAt(t.line, t.ratio), foeHp: foeHp(t.line) * k, foeDmg: foeDmg(t.line) * k, ranked: false };
 }
-const AT: Partial<Record<JobId, number>> = { escort: 2, nest: 2, vault: 3, still: 3, hunt: 4 };
+const AT: Partial<Record<JobId, number>> = { escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
 function jobFor(t: Task): JobId { const js = ROUTE_JOBS.filter((j) => (AT[j] ?? 1) <= t.line); return js[Math.floor(t.i / 3 + (t.i % 3) * 3) % js.length]; }
 function play(cfg: ZoneConfig, style: Style, seed: number, crowd: number[], by: Record<string, number>, cap: number) {
   const s = new Sim(cfg), b = new HumanBot(HUMANS[style], seed); let hits = 0, wake = 0, fight = 0;

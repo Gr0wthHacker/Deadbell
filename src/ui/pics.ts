@@ -15,7 +15,7 @@ export const PIC_NAMES = [
   "ringer_mara_harbor", "ringer_wren_frost", "ringer_odell_gala", "ringer_ash_forge", "bell_ship", "bell_glass", "tram_night",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];
-export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n);
+export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);
 /** width and height in CSS pixels. Leave alt empty when the name stands beside it. */
 export function pic(name: string, w = 48, alt = "", h = w): HTMLImageElement {
   const i = document.createElement("img"); i.src = `assets/pic/${name}.webp`; i.width = w; i.height = h; i.alt = alt; i.decoding = "async"; i.draggable = false; i.onerror = () => { i.style.visibility = "hidden"; }; return i;

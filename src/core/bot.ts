@@ -1,10 +1,11 @@
 /** A stand-in player for balance tests and for the "Par" scores. It only sees what a player could see. */
-import { B, type Input } from "./contract";
+import { AIM, B, FAR, type Input } from "./contract";
 import { angDiff, datan2, dcos, dsin, TAU } from "./dmath";
 import { walk } from "./gen/build";
 import type { FoeE, Sim } from "./sim";
 import { St } from "./sim";
 import { tryWeld } from "./parts";
+import { jobPoint, PIT, RING } from "./jobs";
 
 export interface BotStyle { name: string; quiet: number; greed: number; skill: number }
 export const BOTS: BotStyle[] = [
@@ -28,21 +29,40 @@ function benchwork(s: Sim, care: number, f: () => number): Input | null {
   if (!near && s.tick % 90 === 0 && f() < care && (k.parts.length >= 2 || k.guns.length)) { const j = k.parts.length ? 6 : 4; if (k.builds[s.wi].parts.length < 3 || !k.bell || (s.gadget && !k.gadget) || k.parts.length >= 3 || k.guns.some((g) => !g.b)) { void j; return o(7, 1); } }
   return null;
 }
+interface Goal { x: number; y: number; k: string; stay: number; /** how far from the spot is still good */ roam?: number; /** busy here: no wandering off for loot */ busy?: boolean; /** go softly */ soft?: boolean; /** where a bell would help */ bell?: { x: number; y: number } }
+/** What a person who has read the job would do next, for the five later jobs. */
+function laterGoal(s: Sim, hunted: number): Goal | null {
+  const p = jobPoint(s), j = s.jb; if (!p || s.jobDone) return null; const d = (q: { x: number; y: number }) => Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2), k = `j${s.job}${Math.round(p.x / 3)},${Math.round(p.y / 3)}`;
+  if (j.hold) return { ...p, k, stay: RING * 0.6, roam: RING - 0.7, busy: j.hold.begun };
+  if (j.cart) { const c = s.sites.find((q) => q.k === "cart")!; return { x: c.x, y: c.y, k: `jcart${Math.round(c.x / 4)},${Math.round(c.y / 4)}`, stay: j.cart.fix === 1 ? 1.6 : 1.8, roam: 2.3, busy: d(c) < 9 && c.on > 0 }; }
+  if (j.lamps) { // back to a lit one with a crowd behind you
+    if (hunted >= 5 || (hunted >= 3 && s.hp < s.maxHp * 0.45)) { const ls = s.sites.filter((q) => q.k === "lamp"); let b: Goal | null = null, bd = 13; ls.forEach((q, i) => { if (q.done && (s.t > j.lamps!.cool[i] || s.t < j.lamps!.shy[i] - 1.5) && d(q) < bd) { bd = d(q); b = { x: q.x, y: q.y, k: `jlit${i}`, stay: 1.7, roam: 2, busy: true }; } }); if (b) return b; }
+    return { ...p, k, stay: 1.6, roam: 1.9, busy: d(p) < 5 };
+  }
+  if (j.pit) {
+    const q = s.sites.find((z) => z.k === "pit")!, bell = s.bells.find((b) => (b.x - q.x) ** 2 + (b.y - q.y) ** 2 < PIT * PIT), full = j.pit.on >= 9 || (j.pit.on >= 4 && (!bell ? j.pit.next - s.t < 9.6 && j.pit.next - s.t > 1 : bell.until - s.t < 1.4)) || (j.pit.on >= 4 && s.hp < s.maxHp * 0.5); let about = 0; for (const f of s.foes) if (f.k !== "nest" && (f.x - q.x) ** 2 + (f.y - q.y) ** 2 < 330) about++;
+    const near = d(p) < 14; return { ...p, k, stay: full ? 1.3 : 2.8, roam: full ? 1.6 : 3.6, busy: near && about >= 4, bell: near && j.pit.shut < 2.5 && !j.pit.open && !bell && about >= 5 && d(q) > 4.6 && d(q) < 11 * s.mods.bellThrow ? { x: q.x, y: q.y } : undefined };
+  }
+  return { ...p, k, stay: 0.7, roam: 1.1, busy: d(p) < 9, soft: !hunted && d(p) < 11 };
+}
+/** turns a spot into the aim and distance of a throw */
+function throwAt(s: Sim, o: Input, q: { x: number; y: number }) { const D = Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2); o.aim = Math.round((datan2(q.y - s.y, q.x - s.x) / TAU) * AIM + AIM * 2) % AIM; o.dist = Math.max(1, Math.min(FAR, Math.round((D / (11 * s.mods.bellThrow)) * FAR))); }
 export class Bot {
   private field: Uint16Array = new Uint16Array(0); private key = ""; private think = 0; private last: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }; private stuck = 0; private sx = 0; private sy = 0; private wig = 0; private r = 12345; private skip = new Set<string>(); private goalT = 0;
   constructor(public st: BotStyle, seed = 1) { this.r = (seed * 7919 + 1) >>> 0; }
   private f() { this.r = (Math.imul(this.r, 1664525) + 1013904223) >>> 0; return this.r / 4294967296; }
-  private goal(s: Sim): { x: number; y: number; k: string; stay: number } {
+  private goal(s: Sim, hunted = 0): Goal {
     const e = s.zone.exit, d = (q: { x: number; y: number }) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2, low = s.hp < s.maxHp * 0.55;
     if (s.carry) return { ...e, k: "exit", stay: 1 };
     const caches = s.caches.filter((c) => !c.open && !c.sealed && !this.skip.has("c" + c.x)).sort((a, b) => d(a) - d(b));
     const meds = caches.find((c) => c.k === "meds");
     if (low && meds && d(meds) < 900) return { ...meds, k: "c" + meds.x, stay: 0.3 };
     if (s.exitOpen) { const c = caches[0]; if (c && this.st.greed > 0.7 && s.tramAt < 0 && d(c) < 150) return { ...c, k: "c" + c.x, stay: 0.3 }; return { ...e, k: "exit", stay: 1.5 }; }
+    const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     if (caches[0] && d(caches[0]) < 60 + 240 * this.st.greed) return { ...caches[0], k: "c" + caches[0].x, stay: 0.3 };
     const side = s.sites.filter((q) => q.side && !q.done && !this.skip.has("s" + q.x)).sort((a, b) => d(a) - d(b))[0];
     if (side && d(side) < 500 * this.st.greed) return { x: side.x, y: side.y, k: "s" + side.x, stay: 1.5 };
-    const js = s.sites.filter((q) => !q.side && !q.done);
+    if (later) return later; const js = s.sites.filter((q) => !q.side && !q.done);
     if (s.job === "escort") { const a = s.allies.find((q) => q.k.startsWith("survivor") && !q.found && !q.dead); if (a) return { x: a.x, y: a.y, k: "a" + a.id, stay: 0.5 }; return { ...e, k: "exit", stay: 1 }; }
     if (js.length) { js.sort((a, b) => d(a) - d(b)); const q = js[0], far = q.k === "marked" || q.k === "boss" ? 6 : q.k === "nest" ? 5 : 1.4; return { x: q.x, y: q.y, k: "j" + q.k + q.foe + Math.round(q.x / 4) + Math.round(q.y / 4), stay: far }; }
     if (s.job === "gather" || s.job === "endless") { const h = s.haz.filter((q) => (q.k === "drum" && !q.st) || (q.k === "car" && q.st < 3) || (q.k === "cable" && q.charge > 10) || (q.k === "crane" && !q.st) || (q.k === "oil" && !q.st) || ((q.k === "gas" || q.k === "fall") && !q.st)).sort((a, b) => d(a) - d(b))[0]; if (h && s.t % 30 < 22) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 9 : 7.5 }; }
@@ -54,7 +74,7 @@ export class Bot {
     if (s.draft) { const n = s.draft.length; return { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 1 + Math.floor(this.f() * n) }; }
     if (--this.think > 0) return { ...this.last, b: this.last.b & B.hold };
     this.think = this.st.skill > 0.5 ? 4 : 8;
-    const g = this.goal(s);
+    let after = 0; s.near(s.x, s.y, 8, (f) => { if (f.st === St.hunt || f.st === St.wind) after++; }); const g = this.goal(s, after);
     const mk = g.k + (s.solid === s.solid ? "" : "");
     if (mk !== this.key || s.tick % 240 < 5) { if (mk !== this.key) this.goalT = s.t; this.key = mk; const [cx, cy] = open(s, g.x, g.y); this.field = walk(s.solid, s.w, s.h, cx, cy); }
     if (s.t - this.goalT > 45 && !g.k.startsWith("j") && !g.k.startsWith("a") && g.k !== "exit") this.skip.add(g.k);
@@ -68,10 +88,11 @@ export class Bot {
     for (const q of s.fires) { const d = Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2); if (d < q.r + 0.5) { rx += ((s.x - q.x) / (d || 0.1)) * 2; ry += ((s.y - q.y) / (d || 0.1)) * 2; } }
     s.zone.rails.forEach((r, i) => { if (Math.abs(r.y - s.y) < 2.2 && s.nextTram[i] - s.t < 2.2) ry += (s.y >= r.y ? 1 : -1) * 4; }); for (const q of s.trams) if (Math.abs(q.y - s.y) < 2.4) ry += (s.y >= q.y ? 1 : -1) * 4;
     let crowd = 0; for (const f of s.foes) if (f.k !== "nest" && (f.x - g.x) ** 2 + (f.y - g.y) ** 2 < 360) crowd++;
-    let b = 0; const sk = this.f() < this.st.skill;
+    let b = 0, to: { x: number; y: number } | null = null; const sk = this.f() < this.st.skill;
     const gd = Math.sqrt((g.x - s.x) ** 2 + (g.y - s.y) ** 2);
     // tools
     if (sk && s.bellCharges > 0 && (n >= 5 || (n >= 3 && s.hp < s.maxHp * 0.6) || (close >= 2) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1)) || ((s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10.5 && gd > 6 && crowd >= 4) || (g.k === "exit" && s.tramAt > 0 && n >= 3) || s.foes.some((f) => f.k === "choir" && f.vuln <= 0 && f.st !== St.sleep && Math.abs(f.x - s.x) < 13) || s.foes.some((f) => f.d.boss && f.st !== St.sleep && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < 80))) b |= B.bell;
+    if (g.bell && sk && s.bellCharges > 0) { b |= B.bell; to = g.bell; }
     if (sk && s.gadget && s.gadgets > 0 && ((s.gadget === "medkit" && s.hp < s.maxHp * 0.5) || (s.gadget !== "medkit" && n >= 5 && nd > 1.6))) b |= B.gadget;
     if (sk && s.hint && s.hint.n >= (s.job === "gather" ? 3 : 4)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2); if (hd > (h.k === "car" ? 6.2 : h.k === "gas" || h.k === "fall" || h.k === "hydrant" ? 1.5 : 5) || s.hint.label === "alarm") b |= B.trigger; }
     if (wind && sk && s.dashCd <= 0 && !s.carry) b |= B.dash;
@@ -83,7 +104,7 @@ export class Bot {
       const L = Math.sqrt(gx * gx + gy * gy) || 1; gx /= L; gy /= L;
     }
     // rush the job when calm; keep distance when pressed
-    const working = gd < 2.2 && (g.k[0] === "j" || g.k[0] === "s" || g.k === "exit"); let fear = Math.min(1.6, n * 0.14 + close * 0.55) * (s.hp < s.maxHp * 0.4 ? 1.5 : 1) * (0.5 + this.st.skill * 0.7); if (working) fear *= close ? 0.9 : 0.25; if (s.job === "boss" || s.job === "hunt") fear *= 1.1;
+    const working = gd < 2.2 && (g.k[0] === "j" || g.k[0] === "s" || g.k === "exit"); let fear = Math.min(1.6, n * 0.14 + close * 0.55) * (s.hp < s.maxHp * 0.4 ? 1.5 : 1) * (0.5 + this.st.skill * 0.7); if (working) fear *= close ? 0.9 : 0.25; if (s.job === "boss" || s.job === "hunt") fear *= 1.1; if (g.roam && gd < g.roam - 0.4 && close < 4) fear *= 0.6;
     const rl = Math.sqrt(rx * rx + ry * ry); let dx = gx, dy = gy;
     if (rl > 0.001) { dx += (rx / rl) * fear * 1.5; dy += (ry / rl) * fear * 1.5; const side = this.f() < 0.02 ? -1 : 1; if (n > 2 && !working) { dx += (-ry / rl) * 0.5 * side; dy += (rx / rl) * 0.5 * side; } }
     // don't walk into walls or cable puddles
@@ -91,13 +112,13 @@ export class Bot {
     if (L > 0.12) {
       a = datan2(dy, dx); let best = -9, ba = a;
       for (let k = 0; k < 16; k++) { const q = (k / 16) * TAU; let v = 1.6 - Math.abs(angDiff(a, q)); for (const r of [0.6, 1.1, 1.7]) { const X = s.x + dcos(q) * r, Y = s.y + dsin(q) * r; if (s.sol(Math.floor(X), Math.floor(Y))) v -= 1.5 / r; for (const h of s.haz) if (h.k === "cable" && h.st === 0 && (h.x - X) ** 2 + (h.y - Y) ** 2 < 6.2) v -= 1; } if (v > best) { best = v; ba = q; } }
-      a = ba; mag = n === 0 && this.st.quiet > 0 && unaware > 0 && this.f() < 0.35 + this.st.quiet ? 1 : 2; if (n === 0 && this.st.quiet > 0.6 && s.stir > 1.5) mag = 1;
+      a = ba; mag = n === 0 && this.st.quiet > 0 && unaware > 0 && this.f() < 0.35 + this.st.quiet ? 1 : 2; if (n === 0 && this.st.quiet > 0.6 && s.stir > 1.5) mag = 1; if (g.soft) mag = 1;
     }
-    if (this.st.quiet > 0.6 && n <= 1 && nd > 3) b |= B.hold;
+    if ((this.st.quiet > 0.6 && n <= 1 && nd > 3) || g.soft || (s.jb.pit && g.busy && nd > 4)) b |= B.hold; if (g.soft && gd <= g.stay) mag = 0;
     // unstick
     if (s.tick - this.stuck > 40) { if (mag && (s.x - this.sx) ** 2 + (s.y - this.sy) ** 2 < 0.25) this.wig = 6; this.stuck = s.tick; this.sx = s.x; this.sy = s.y; }
     if (this.wig > 0) { this.wig--; a = this.f() * TAU; mag = 2; }
-    L = 0; this.last = { dir: Math.round((a / TAU) * 64) & 63, mag, b, aim: 0, dist: 0, pick: 0 };
+    L = 0; this.last = { dir: Math.round((a / TAU) * 64) & 63, mag, b, aim: 0, dist: 0, pick: 0 }; if (to) throwAt(s, this.last, to);
     return this.last;
   }
 }
@@ -146,7 +167,7 @@ const WANTED = new Set(["bigbore", "overclock", "thickcoat", "secondwind", "scar
 /** Plays like a person: reacts late, overlooks things, wobbles, and wanders off for loot. The same seed always plays the same way. */
 export class HumanBot {
   private r: number; private snaps: { tick: number; seen: Seen[] }[] = []; private warned = new Map<string, number>();
-  private field: Uint16Array = new Uint16Array(0); private key = ""; private fieldAt = 0; private goalAt = 0; private g: { x: number; y: number; k: string; stay: number } | null = null; private nextGoal = 0;
+  private field: Uint16Array = new Uint16Array(0); private key = ""; private fieldAt = 0; private goalAt = 0; private g: Goal | null = null; private soft = false; private bellTo: { x: number; y: number } | null = null; private nextGoal = 0;
   private next = 0; private out: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }; private a = 0; private dashAt = -1; private bellAt = -1; private toolAt = -1; private trigAt = -1; private dropAt = -1; private recall = 90; private lostTo = 0; private lostA = 0; private nearest = 1e9; private gainAt = 0; private woundSeen = new Map<number, number>();
   private skip = new Set<string>(); private stuckAt = 0; private sx = 0; private sy = 0; private wig = 0; private seed: number; private hp = 1;
   constructor(public st: HumanStyle, seed = 1) { this.seed = (seed * 7919 + 17) >>> 0; this.r = this.seed; }
@@ -164,7 +185,7 @@ export class HumanBot {
     }
     this.snaps.push({ tick: s.tick, seen }); if (this.snaps.length > 6) this.snaps.shift();
   }
-  private goal(s: Sim, hunted: number): { x: number; y: number; k: string; stay: number } {
+  private goal(s: Sim, hunted: number): Goal {
     const e = s.zone.exit, d = (q: { x: number; y: number }) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2, low = s.hp < s.maxHp * 0.5, greed = this.st.greed;
     const ok = (k: string) => !this.skip.has(k);
     if (s.carry) return { ...e, k: "exit", stay: 1 };
@@ -172,12 +193,14 @@ export class HumanBot {
     for (const c of s.caches) { if (c.open || c.sealed || !ok("c" + c.x)) continue; const q = d(c); if (q < cd) { cd = q; cache = c; } if (c.k === "meds" && q < md) { md = q; med = c; } }
     if (low && med && md < 400) return { x: med.x, y: med.y, k: "c" + med.x, stay: 0.4 };
     if (s.tramAt >= 0) return { ...e, k: "exit", stay: s.tramAt - s.t < 5 ? 1.2 : 2.6 };
+    const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     // scrap on the ground is hard to walk past
     if (hunted < 5) { let p: { x: number; y: number; id: number } | null = null, pd = (3 + 5 * greed) ** 2; for (const q of s.picks) { if (q.k === "gun" && s.kit.guns.length > 1) continue; const v = d(q); if (v < pd && v > 1 && ok("p" + q.id)) { pd = v; p = q; } } if (p) return { x: p.x, y: p.y, k: "p" + p.id, stay: 0.4 }; }
     if (s.exitOpen) return cache && cd < 90 * greed ? { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 } : { ...e, k: "exit", stay: 1.2 };
     if (cache && cd < 40 + 420 * greed) return { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 };
     let side: { x: number; y: number } | null = null, sd = 520 * greed; for (const q of s.sites) if (q.side && !q.done && ok("s" + q.x)) { const v = d(q); if (v < sd) { sd = v; side = q; } }
     if (side) return { x: side.x, y: side.y, k: "s" + side.x, stay: 1.2 };
+    if (later) return later;
     if (s.job === "escort") {
       const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.dead && !q.safe), lost = a.find((q) => !q.found) ?? a.find((q) => d(q) > 60);
       return lost ? { x: lost.x, y: lost.y, k: "a" + lost.id, stay: 1 } : { ...e, k: "exit", stay: 1.5 };
@@ -200,12 +223,12 @@ export class HumanBot {
       return { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick };
     }
     if (s.tick % 3 === 0) this.look(s);
-    o.b = 0; o.aim = 0; o.dist = 0;
+    o.b = this.soft ? B.hold : 0; o.aim = 0; o.dist = 0;
     if (s.tick >= this.next) this.plan(s);
     // fingers: things decided a moment ago
     if (this.dashAt >= 0 && s.tick >= this.dashAt) { this.dashAt = -1; if (s.dashCd <= 0 && !s.carry) o.b |= B.dash; }
     if (this.bellAt >= 0 && s.tick >= this.bellAt) {
-      this.bellAt = -1; if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } }
+      this.bellAt = -1; if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } else if (this.bellTo) throwAt(s, o, this.bellTo); } this.bellTo = null;
     }
     if (this.dropAt >= 0 && s.tick >= this.dropAt) { this.dropAt = -1; if (s.carry) { o.b |= B.dash; this.nextGoal = 0; } }
     if (this.toolAt >= 0 && s.tick >= this.toolAt) { this.toolAt = -1; o.b |= B.gadget; }
@@ -269,7 +292,7 @@ export class HumanBot {
     const straight = gd > g.stay && (gx || gy) ? datan2(gy, gx) : 0, n = gd > g.stay ? 17 : 16; // the seventeenth way is the path itself, which is known to be open
     for (let k = -1; k < n; k++) {
       const q = k === 16 ? straight : (k / 16) * TAU, ux = k < 0 ? 0 : dcos(q), uy = k < 0 ? 0 : dsin(q); let v = k < 0 ? (works ? 1.5 : gx || gy ? -0.5 : 0.15) : (ux * gx + uy * gy) * 1.25 - (works ? 0.7 : 0) + (this.a >= 0 ? 0.22 * (1 - Math.abs(angDiff(this.a, q)) / 1.6) : 0);
-      if (works && k >= 0) { const X = s.x + ux * 1.2, Y = s.y + uy * 1.2; if ((X - g.x) ** 2 + (Y - g.y) ** 2 < 3.2) v += 0.5; }
+      if (works && k >= 0) { const X = s.x + ux * 1.2, Y = s.y + uy * 1.2; const R = g.roam ? g.roam * g.roam : 3.2; if ((X - g.x) ** 2 + (Y - g.y) ** 2 < R) v += g.roam && g.roam > 3 ? 0.65 : 0.5; }
       let stop = 0;
       for (const t of T) {
         const X = s.x + ux * run * t, Y = s.y + uy * run * t;
@@ -284,13 +307,14 @@ export class HumanBot {
       if (v > best) { best = v; ba = k; }
     }
     let mag: 0 | 1 | 2 = ba < 0 ? 0 : 2; if (ba >= 0) this.a = (ba === 16 ? straight : (ba / 16) * TAU) + this.rng(-st.wobble, st.wobble);
-    if (mag && !hunted && calm && st.care > 0.6 && s.stir < 2 && this.f() < 0.3 * st.care) mag = 1;
+    if (mag && !hunted && calm && st.care > 0.6 && s.stir < 2 && this.f() < 0.3 * st.care) mag = 1; this.soft = (!!g.soft && !hunted) || (!!s.jb.pit && !!g.busy && nd > 4 && st.care > 0.6); if (g.soft && !hunted && mag) mag = 1;
     if (s.tick - this.stuckAt > 45) { if (mag && (s.x - this.sx) ** 2 + (s.y - this.sy) ** 2 < 0.3) this.wig = 2; this.stuckAt = s.tick; this.sx = s.x; this.sy = s.y; }
     if (this.wig > 0) { this.wig--; this.a = this.f() * TAU; mag = 2; }
 
     // tools
     const lure = (s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10 && gd > 5 && calm + hunted >= 5;
     if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= st.bellAt || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
+    const jam = (s.jb.hold?.begun && s.jb.hold.crowd >= 4) || (s.jb.cart && s.jb.cart.crowd >= 3); if (s.bellCharges > 0 && this.bellAt < 0 && (g.bell || jam) && this.f() < 0.2 + st.tools * 0.5) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = g.bell ?? null; }
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 4.9) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LocalProvider } from "../src/core/boards";
 import { newSave, NO_HALL, power } from "../src/core/meta";
 import { applyResult, bank, pickOffer, startRun, type Run } from "../src/core/route";
+import { LAYOUT } from "../src/core/levels";
 import { mountContracts, mountHaul, mountHome, mountLines, mountPower, mountRoute } from "../src/ui/screens/play";
 import { fakeZone } from "./meta_fake";
 
@@ -29,6 +30,12 @@ it("the map: a tap opens a ticket, a closed line can't be ridden, the ranked rid
   t.press(/^Line 7, closed/); expect(t.root.querySelector(".dock .main")).toBeNull(); expect(t.root.querySelector(".dock")!.textContent).toContain("Finish line 6 first"); await wait(); t.press(/^Daily Bell/); expect(t.played.length).toBe(1); t.press("Ride ranked"); await wait(); expect(t.played.at(-1)).toEqual([{ mode: "daily" }, false]);
 });
 it("a ticket is taken once, however often it is tapped", () => { const t = setup((s) => { s.lineOpen = 5; }), run = ride(t.save, ["win"]), got: number[] = []; mountRoute(t.root, t.app, run, (i) => got.push(i), () => {}); const b = [...t.root.querySelectorAll<HTMLElement>(".ride")]; b[1].click(); b[0].click(); b[1].click(); expect(got).toEqual([1]); });
+it("a ticket names its street, says when it is new, and tells its character and what it teaches", () => {
+  const t = setup((s) => { s.lineOpen = 5; }), run = ride(t.save, ["win"]), o = run.offers[0], card = () => t.root.querySelector<HTMLElement>(".ride")!, draw = () => mountRoute(t.root, t.app, run, () => {}, () => {});
+  Object.assign(o.spec, { biome: "port", layout: "ferry", mood: "fuel", line: 5, stop: 1, job: "power" }); draw(); expect(card().querySelector(".view > b")!.textContent).toBe("The Night Ferry"); expect(card().querySelector(".spot")!.textContent).toBe("Container Port"); expect(card().querySelector("img")!.getAttribute("src")).toContain("plan_ferry"); expect(card().textContent).toContain(LAYOUT.ferry.line); expect(card().textContent).toContain("Fuel dump: drums and oil, everywhere"); expect(card().querySelector(".newst")).not.toBeNull(); expect(card().getAttribute("aria-label")).toContain("New street");
+  t.save.director.seen["l:ferry"] = 2; draw(); expect(card().querySelector(".newst")).toBeNull();
+  Object.assign(o.spec, { biome: "oldtown", layout: undefined, mood: undefined, line: 2, stop: 3 }); draw(); expect(card().querySelector(".view > b")!.textContent).toBe("The Square"); expect(card().querySelector(".ttag.fresh")!.textContent).toBe("New here: hydrant");
+});
 describe("coming home", () => {
   it("equips from the card and says so", async () => {
     const t = setup((s) => { s.lineOpen = 5; }), run = ride(t.save, ["win", "win", "win", "win"]), x = bank(t.save, run); let left = 0; mountHaul(t.root, t.app, run, x, () => left++); expect(t.root.querySelector(".wait")).toBeNull(); const was = power(t.save); t.press(/^Equip /); await wait(); expect(power(t.save)).toBeGreaterThan(was); expect(t.root.querySelectorAll(".worn").length).toBe(1); expect(t.root.querySelector(".gain .big")!.textContent).toBe(power(t.save).toLocaleString("en-US")); t.press("Back to the depot"); expect(left).toBe(1);

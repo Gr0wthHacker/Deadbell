@@ -52,7 +52,7 @@ export function weekday(ms: number): number { return (new Date(ms).getUTCDay() +
 export function msToNextDay(ms: number): number { return 864e5 - (ms % 864e5); }
 
 // ------------------------------------------------------------------ variety director
-const jobAt: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4 };
+const jobAt: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
 const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 };
 const mixAt = [1, 1, 2, 2, 3, 2, 3, 5];
 export function emptyMemory(): DirectorMemory { return { last: [], seen: {} }; }

@@ -6,8 +6,9 @@ import { hashStr } from "../../core/rng";
 import { pic } from "../pics";
 import { mark, why } from "../tips";
 import type { App } from "./app";
-import { h, ic, n, screen, trouble, until } from "./dom";
+import { art, h, ic, n, screen, trouble, until } from "./dom";
 import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
+import { startsAt } from "./play";
 
 /** Starts a ranked solo event, or practice when the tries are used. */
 async function startSolo(app: App, id: SoloEvent): Promise<void> { const left = id === "night" ? null : await app.provider.triesLeft(id, app.save, app.now()); app.play({ mode: id }, left === 0); }
@@ -33,7 +34,7 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
     const id = solo(e), you = id ? v[id]?.you ?? null : null, best = you ? you.value : -1, steps = id ? par(id).map((p) => p.value).sort((a, b) => a - b) : [];
     const trial = e.left === null ? (id === "night" ? h("span.g-chip", null, "No limit on tries") : null) : e.open ? pips(e.left, TRIES[e.id] ?? e.left, `${id ? "ranked " : ""}${e.left === 1 ? "try" : "tries"} left${e.id === "raid" ? " today" : ""}`) : null;
     return h("section.g-card.g-event", { class: `fr-plate ${e.id === "raid" ? "fr-red" : e.open ? "" : "fr-dark"}`, "aria-label": e.name }, h("div.g-art", null, pic(MODE[e.id], 112)), h("div.g-words", null, h("h2.withq", null, e.name, mark(e.id === "war" || e.id === "raid" ? `word:${e.id}` : `board:${e.id}`)), clockChip(e.open ? `${until(e.ms)} left` : `Opens in ${until(e.ms)}`), kit(e.kit.startsWith("Same"))),
-      h("div.g-all", null, h("p", null, `${e.what}.`), e.state && h("p.gold", null, e.state + (e.id === "war" && g?.war?.rival.bot ? ", run by the game" : "")), (trial || you) && h("div.g-chips", null, trial, you && h("span.g-chip", null, `Your best: ${you.show}`)),
+      h("div.g-all", null, h("p", null, `${e.what}.`), (e.id === "daily" || e.id === "weekly") && e.open && (() => { const o = startsAt(app, e.id); return h("div.onnow", null, h("div.photo", null, art(o.pic, 96, "map")), h("b", null, o.text)); })(), e.state && h("p.gold", null, e.state + (e.id === "war" && g?.war?.rival.bot ? ", run by the game" : "")), (trial || you) && h("div.g-chips", null, trial, you && h("span.g-chip", null, `Your best: ${you.show}`)),
         h("ul.g-prizes", null, e.prizes.map((p, i) => { const won = id !== null && best >= steps[i]; return h("li.g-prize", { class: won ? "fr-ticket-used" : p.title ? "fr-ticket-gold" : "fr-ticket" }, h("span", null, p.need), h("b", null, won ? ic("check", 20, "Won") : pic("marks", 24), n(p.marks), h("span.sr", null, " marks")), p.title && h("span.gold", null, `${TITLES[p.title].name} title`)); })), button(e)));
   };
   const on = list.filter((e) => e.open), later = list.filter((e) => !e.open);

@@ -1,5 +1,6 @@
 /** Where the arrow points: the next thing to do, along a path you can walk. */
 import type { Input } from "../core/contract";
+import { jobPoint } from "../core/jobs";
 import type { Sim } from "../core/sim";
 
 export const ACT_NONE: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 };
@@ -8,7 +9,7 @@ export function target(s: Sim): { x: number; y: number; d: number; a: number } |
   if (s.exitOpen || s.carry) t = s.zone.exit;
   else if (s.job === "gather") { if (s.hint && s.hint.n) return null; let bd = 1e9; for (const h of s.haz) if (h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && h.st === 0) { const d = D(h); if (d < bd) { bd = d; t = h; } } }
   else if (s.job === "escort") { const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.dead && !q.safe && !q.found).sort((p, q) => D(p) - D(q))[0]; t = a ?? s.zone.exit; }
-  else if (s.job !== "endless") t = s.sites.filter((q) => !q.done && !q.side).sort((p, q) => D(p) - D(q))[0] ?? null;
+  else if (s.job !== "endless") t = jobPoint(s) ?? s.sites.filter((q) => !q.done && !q.side).sort((p, q) => D(p) - D(q))[0] ?? null;
   if (!t && s.marker) t = s.marker; if (!t) return null;
   // walk back from the target toward the player
   const w = s.w, f = s.playerField; let c = s.cell(t.x, t.y); if (f[c] === 65535) { let bd = 1e9, bc = c; for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) { const x = Math.floor(t.x) + ox, y = Math.floor(t.y) + oy; if (x < 0 || y < 0 || x >= w || y >= s.h) continue; const v = f[y * w + x]; if (v < 65535 && v < bd) { bd = v; bc = y * w + x; } } c = bc; }

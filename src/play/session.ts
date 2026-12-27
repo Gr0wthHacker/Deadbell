@@ -13,6 +13,8 @@ import { Controls } from "./input";
 import { Hud } from "./hud";
 import { pauseSheet, resultSheet, why } from "./sheets";
 import { Sounds } from "./sound";
+import type { Choice } from "./marks";
+import { area, Picker, spots, type Spot } from "./targets";
 
 export interface PlayDeps { root: HTMLElement; view: View; audio: GameAudio; set: Settings; teach: boolean; met: string[]; onMet(id: string): void; onTaught(): void; autoQuality: boolean; saveSettings(): void; /** for tests: drives the zone instead of the player */ auto?: (s: Sim) => import("../core/contract").Input; /** shows a kept run again: no controls, a bar with the speed and a way out */ watch?: { title: string; inputs: string } }
 export interface Played { result: ZoneResult; inputs: string; left: boolean }
@@ -50,13 +52,20 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     // while one thumb stays on the stick, browsers send no click for the other one. The cards and plates answer it all the same
     let twin: Element | null = null, twinAt = 0; const second = (e: PointerEvent) => { if (e.isPrimary || e.pointerType !== "touch") return; const b = (e.target as Element | null)?.closest?.(".draft button, .over button"), on = document.elementFromPoint?.(e.clientX, e.clientY); if (!b || (on && !b.contains(on))) return; (b as HTMLElement).click(); twin = b; twinAt = performance.now(); }, echo = (e: Event) => { if (e.isTrusted && twin && performance.now() - twinAt < 500 && twin.contains(e.target as Node)) { e.stopImmediatePropagation(); e.preventDefault(); twin = null; } };
     root.addEventListener("pointerup", second); root.addEventListener("click", echo, true);
+    // the one thing that goes off next. It is worked out once a frame, so what fires is what was shown
+    const picker = new Picker(); let list: Spot[] = [], shown = -1; ctl.onNext = () => { if (list.length) picker.step(list); };
+    const setoff = (dt: number): Choice | null => {
+      view.blow = null; list = sim.held || sim.over || d.watch ? [] : spots(sim); if (sim.held || sim.over || d.watch) { ctl.chosen = null; return null; }
+      const p = ctl.point, c = picker.run(list, sim.hint, p, dt), g = ctl.grip, by = g ? (g.mode === "aim" ? "drag" : "") : p?.k === "way" ? "stick" : p?.k === "at" ? "mouse" : ctl.tabbed ? "key" : ""; ctl.chosen = c ? c.i : null; const cancel = g?.mode === "cancel" || (g?.mode === "aim" && !c);
+      if (c && c.i !== shown && shown >= 0 && by) snd.pick(); shown = c ? c.i : -1; if (c && !cancel) view.blow = { ...area(sim.haz[c.i], c.label, sim.mods.blastR), px: sim.haz[c.i].x, py: sim.haz[c.i].y, near: c.near, call: c.label === "alarm", dots: by === "drag" || by === "stick" }; return { list, chosen: c, by, cancel };
+    };
     const vis = () => { if (document.hidden) { if (!paused && !sim.over) pause(); ctl.release(); audio.suspend(); } else if (!paused) audio.resume(); };
     // a click outside the game, or another window, on a computer. A phone only loses focus when it also hides the page
     ctl.onBlur = () => { if (!ctl.touch && !paused && !sim.over && !d.auto) pause(); }; document.addEventListener("visibilitychange", vis);
     const size = () => { view.resizeTo(); if (paused && !lost) view.again(); };
     // phones may take the graphics card away in the background. Stand still until it is back, then draw the zone again
     const gone = (e: Event) => { e.preventDefault(); lost = true; if (!paused) pause(); }, back = () => { lost = false; try { view.restored(sim); } catch (e) { stopAll(); broke(e); } }; view.r.domElement.addEventListener("webglcontextlost", gone); view.r.domElement.addEventListener("webglcontextrestored", back);
-    window.addEventListener("resize", size); const moved = (e: PointerEvent) => { if (e.pointerType !== "mouse") return; mx = e.clientX; my = e.clientY; ctl.mouse.used = true; }; root.addEventListener("pointermove", moved); root.addEventListener("pointerdown", moved);
+    window.addEventListener("resize", size); const moved = (e: PointerEvent) => { if (e.pointerType !== "mouse") return; if (Math.hypot(e.clientX - mx, e.clientY - my) > 2) { ctl.tabbed = false; ctl.pads = false; } mx = e.clientX; my = e.clientY; ctl.mouse.used = true; }; root.addEventListener("pointermove", moved); root.addEventListener("pointerdown", moved);
     const results = () => { ctl.enabled = false; ctl.release(); showAt = performance.now();
       const r = sim.result(), ok = r.cleared, night = sim.job === "endless"; audio.music("none"); audio.sting(ok || night ? "victory" : "defeat");
       sheet = resultSheet(sim, r, { hurts: hud.hurts, caches: sim.caches.length > 0 && sim.caches.every((c) => c.open || c.sealed), why: why(lastHit), still: hud.still }, finish); root.append(sheet); (sheet.querySelector(".main") as HTMLElement)?.focus?.();
@@ -89,7 +98,8 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
         if (due) { if (bell) heard = hearers(sim, o.x, o.y, reach); else { heard = new Set(); for (const f of sim.foes) if ((f.x - o.x) ** 2 + (f.y - o.y) ** 2 < reach * reach) heard.add(f.id); } }
         if (!off) view.aim = { x: o.x, y: o.y, r: bell ? 0.9 : reach, reach, arc: true, faint: !ready, heard, max: R, still: a.by === "mouse" || (a.by === "keys" && ctl.mouse.used) }; aimed = { x: off ? sim.x : o.x, y: off ? sim.y - 1 : o.y, n: heard!.size, what: a.what, off };
       } else { heard = null; spot = null; }
-      view.render(sim, sim.held || sim.over ? 1 : acc / DT, dt); hud.frame(sim, now, dt, tgt, view, aimed); snd.frame(sim, dt);
+      const go = setoff(dt); if (go?.cancel) aimed = { x: sim.x, y: sim.y - 1, n: 0, what: "set", off: true };
+      view.render(sim, sim.held || sim.over ? 1 : acc / DT, dt); hud.frame(sim, now, dt, tgt, view, aimed, go); snd.frame(sim, dt);
       if (sim.over && !sheet) { over += dt; if (d.watch) { if (over > 1.6) { stopAll(); root.classList.remove("watching"); done({ result: sim.result(), inputs: "", left: false }); } } else if (sim.over === "left") finish(); else if (over > (sim.over === "cleared" ? 1.1 : 2)) results(); }
     };
     raf = requestAnimationFrame(tick);

@@ -1,8 +1,9 @@
 /** The field book and the landmarks: what was met, and what is being rebuilt. */
 import { BELLS, BIOMES, FOES, GADGETS, JOBS, ROUTE_JOBS, WEAPONS, type BellId, type BiomeId, type FoeId, type GadgetId, type WeaponId } from "../../core/data";
-import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PAGES, stampPay, stampsDue, stampsHeld, STAMP_NAME, standing, STREET_HINT, type Entry, type PageId, type Standing } from "../../core/book";
+import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PLACE_JOBS, PAGES, stampPay, stampsDue, stampsHeld, STAMP_NAME, standing, STREET_HINT, type Entry, type PageId, type Standing } from "../../core/book";
 import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
+import { LAYOUTS } from "../../core/levels";
 import { power } from "../../core/meta";
 import { HYBRID, PARTS, plain, RECIPE } from "../../core/parts";
 import { STREET, type StreetId } from "../../core/street";
@@ -10,7 +11,7 @@ import { TRICKS, type TrickId } from "../../core/tricks";
 import { part } from "../../play/art";
 import { gunArt } from "../../play/bench";
 import { chimePic, explain, PLACE_LINE, streetPic, sum } from "../explain";
-import { mark } from "../tips";
+import { mark, why } from "../tips";
 import type { App } from "./app";
 import { art, bar, change, h, ic, kick, n, screen, ticks } from "./dom";
 
@@ -71,7 +72,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
   const group = (kinds: Entry["kind"][], cls = "") => h("div.bgrid", { class: cls }, ENTRIES.filter((e) => e.page === open && kinds.includes(e.kind)).map(cell));
   const pageBody = () => {
     if (open === "foes") return [group(["foe"]), h("h2", null, "At the end of the line"), group(["boss"])];
-    if (open === "places") return group(["place"], "wide");
+    if (open === "places") return [group(["place"], "wide"), h("h2", null, "Streets"), BIOMES.map((b) => streets(app, b.id))];
     if (open === "street") return group(["street"]);
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
     if (open === "bench") return [h("h2.withq", null, "Two guns in one", mark("word:bench")), group(["pair"]), h("h2.withq", null, "Junk recipes", mark("word:junk")), group(["recipe"]), h("h2.withq", null, "Tricks", mark("word:tricks")), group(["trick"])];
@@ -85,6 +86,12 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
     detail(app, sel, news), pageBody(),
     h("p.note", null, held.have >= held.of ? `Page full. The title ${page.titleName} is yours` : `Fill this page, ${held.have} of ${held.of}, for the title ${page.titleName}`));
   if (news.size) root.querySelectorAll(".fresh .discs, .detail .big.in").forEach((x) => kick(app, x, "pop"));
+}
+/** The five street plans of a place. No stamps, only which ones were walked. */
+function streets(app: App, b: BiomeId): HTMLElement {
+  const saw = (id: string) => app.save.director.seen[`l:${id}`] ?? 0, all = LAYOUTS.filter((l) => l.biome === b), got = all.filter((l) => saw(l.id)).length;
+  return h("section.streets", { "aria-label": `${BIOMES.find((x) => x.id === b)!.name}, ${got} of ${all.length} streets seen` }, h("div.r", null, h("h3.grow", null, BIOMES.find((x) => x.id === b)!.name), h("span.small.muted", null, `${got} of ${all.length}`)),
+    h("div.strow", null, all.map((l) => { const c = saw(l.id), el = why(`plan:${l.id}`, `st1${c ? "" : " unseen"}`, h("span.stpic", null, art(`plan_${l.id}`, 76, "map")), h("b", null, l.name), !c && h("i", null, `From line ${l.at}`)); el.setAttribute("aria-label", c ? `${l.name}, ridden ${n(c)} ${c === 1 ? "time" : "times"}` : `${l.name}, not seen yet. From line ${l.at}`); return el; })));
 }
 function steps(app: App, e: Entry, news: Set<string>): HTMLElement {
   const t = standing(app.save, e), w = wordsOf(e), name = e.kind === "tool" ? "Rank " : "";
@@ -101,7 +108,7 @@ function detail(app: App, e: Entry, news: Set<string>): HTMLElement {
     place && place.best > 0 && h("p.weak", null, ic("trophy", 20), h("span", null, `Best stop here: ${n(place.best)}`)),
     steps(app, e, news),
     t.next !== null && bar(t.share, "", `${n(t.have)} of ${n(t.next)}`),
-    e.kind === "place" && h("div.jobs", null, h("div.r", null, h("h3.grow", null, `Jobs done here, ${place?.jobs.length ?? 0} of ${ROUTE_JOBS.length}`), discs(ENTRY[`jobs:${e.id}`], standing(s, ENTRY[`jobs:${e.id}`]))), h("div.jobrow", null, ROUTE_JOBS.map((j) => { const did = !!place?.jobs.includes(j); return h("span", { class: did ? "" : "notyet", role: "img", "aria-label": `${JOBS[j].name}, ${did ? "done" : "not yet"}`, title: JOBS[j].name }, art(`job_${j}`, 40, j)); })), jobHint(place?.jobs.length ?? 0, ROUTE_JOBS.filter((j) => !place?.jobs.includes(j)).map((j) => JOBS[j].name))));
+    e.kind === "place" && h("div.jobs", null, h("div.r", null, h("h3.grow", null, `Jobs done here, ${place?.jobs.length ?? 0} of ${PLACE_JOBS}`), discs(ENTRY[`jobs:${e.id}`], standing(s, ENTRY[`jobs:${e.id}`]))), h("div.jobrow", null, ROUTE_JOBS.map((j) => { const did = !!place?.jobs.includes(j); return h("span", { class: did ? "" : "notyet", role: "img", "aria-label": `${JOBS[j].name}, ${did ? "done" : "not yet"}`, title: JOBS[j].name }, art(`job_${j}`, 40, j)); })), jobHint(place?.jobs.length ?? 0, ROUTE_JOBS.filter((j) => !place?.jobs.includes(j)).map((j) => JOBS[j].name))));
 }
 const jobHint = (done: number, left: string[]) => (left.length && done && left.length < 5 ? h("p.small.muted", null, `Still to do: ${left.join(", ")}`) : null);
 

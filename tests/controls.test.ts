@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { B } from "../src/core/contract";
 import { Controls } from "../src/play/input";
+import { choose, Picker, type Spot } from "../src/play/targets";
+import { Teacher } from "../src/play/lessons";
 import { Floats } from "../src/play/floats";
 import { View } from "../src/render/view";
 import * as THREE from "three";
@@ -58,7 +60,44 @@ describe("shooting by hand", () => {
   });
   it("switches auto-fire and says so", () => { const said: boolean[] = []; c.onAuto = (v) => said.push(v); key("keydown", "KeyC"); expect(c.take().b).toBe(0); key("keydown", "KeyC"); expect(c.take().b).toBe(B.hold); expect(said).toEqual([true, false]); });
 });
+describe("setting things off", () => {
+  /** things drawn on the glass, by number */
+  const drawn: Record<number, [number, number]> = { 3: [120, 400], 7: [160, 405] }, fired = () => { const i = c.take(); return i.pick === 7 ? i.aim - 2 : null; };
+  const L = [3, 7].map((i): Spot => ({ i, n: 3, label: "drum", d: 5, near: false, dx: i === 3 ? -5 : 5, dy: 0, ex: 0, ey: 0 })), look = () => { c.chosen = choose(L, L[0], c.chosen === null ? null : { i: c.chosen, idle: 0 }, c.point)?.i ?? null; };
+  beforeEach(() => { c.hit = (x, y, tight) => { let b = -1, bv = tight ? 26 : 44; for (const k in drawn) { const d = Math.hypot(drawn[k][0] - x, drawn[k][1] - y); if (d < bv) { bv = d; b = +k; } } return b; }; });
+  it("takes the one of two close things that was tapped, once", () => {
+    ev(pad, "pointerdown", 1, 155, 400); ev(window, "pointerup", 1, 157, 401); expect(fired()).toBe(7); expect(fired()).toBe(null); ev(pad, "pointerdown", 1, 122, 398); ev(window, "pointerup", 1, 122, 398); expect(fired()).toBe(3); expect(fired()).toBe(null);
+  });
+  it("still walks when the tap misses, is slow or turns into a drag", () => {
+    ev(pad, "pointerdown", 1, 60, 600); ev(window, "pointerup", 1, 60, 600); expect(fired()).toBe(null); ev(pad, "pointerdown", 1, 120, 400); ev(window, "pointermove", 1, 190, 400); let i = c.take(); expect(i.mag).toBe(2); expect(i.pick).toBe(0); ev(window, "pointermove", 1, 121, 400); ev(window, "pointerup", 1, 121, 400); expect(fired()).toBe(null);
+    ev(pad, "pointerdown", 1, 120, 400); const t = performance.now; performance.now = () => t.call(performance) + 400; ev(window, "pointerup", 1, 120, 400); performance.now = t; expect(fired()).toBe(null); i = c.take(); expect(i.mag).toBe(0);
+  });
+  it("takes a tap from a second finger while the first keeps walking", () => { ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); ev(pad, "pointerdown", 2, 160, 405); ev(window, "pointerup", 2, 160, 405); const i = c.take(); expect([i.pick, i.aim, i.mag]).toEqual([7, 9, 2]); expect(c.take().mag).toBe(2); });
+  it("throws with one thumb unless the tap is right on a thing", () => {
+    c.thumb = true; drawn[7] = [300, 405]; ev(pad, "pointerdown", 1, 335, 405); ev(window, "pointerup", 1, 335, 405); let i = c.take(); expect([i.b & B.bell, i.pick]).toEqual([B.bell, 0]); ev(pad, "pointerdown", 1, 305, 410); ev(window, "pointerup", 1, 305, 410); i = c.take(); expect([i.b & B.bell, i.pick, i.aim]).toEqual([0, 7, 9]); expect(c.take().b).toBe(0); drawn[7] = [160, 405];
+  });
+  it("fires what the button showed at the press, or the thing the drag points at, or nothing", () => {
+    const btn = document.createElement("button"); document.body.append(btn); c.bindSet(btn); look(); expect(c.chosen).toBe(3); ev(btn, "pointerdown", 1, 250, 600); c.chosen = 7; look(); expect(c.chosen).toBe(3); ev(window, "pointerup", 1, 250, 602); expect(fired()).toBe(3); for (let k = 0; k < 9; k++) expect(fired()).toBe(null);
+    ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointermove", 1, 300, 598); look(); expect(c.grip?.mode).toBe("aim"); expect(c.chosen).toBe(7); ev(window, "pointermove", 1, 200, 600); look(); expect(c.chosen).toBe(3); ev(window, "pointermove", 1, 300, 600); look(); ev(window, "pointerup", 1, 300, 600); expect(fired()).toBe(7); for (let k = 0; k < 9; k++) c.take();
+    ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointermove", 1, 300, 600); look(); ev(window, "pointermove", 1, 252, 601); expect(c.grip?.mode).toBe("cancel"); ev(window, "pointerup", 1, 252, 601); expect(fired()).toBe(null); ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointercancel", 1, 250, 600); expect(fired()).toBe(null); expect(c.grip).toBe(null);
+    ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointermove", 1, 250, 520); look(); expect(c.chosen).toBe(null); ev(window, "pointerup", 1, 250, 520); expect(fired()).toBe(null);
+  });
+  it("answers a double tap on the button once", () => { const btn = document.createElement("button"); document.body.append(btn); c.bindSet(btn); c.chosen = 3; ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointerup", 1, 250, 600); ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointerup", 1, 250, 600); expect(fired()).toBe(3); c.chosen = 7; ev(btn, "pointerdown", 1, 250, 600); ev(window, "pointerup", 1, 250, 600); expect(fired()).toBe(null); });
+  it("takes what the mouse is on, with G or the middle button", () => {
+    c.touch = false; c.mouse = { dx: 4, dy: 1, used: true }; look(); expect(c.chosen).toBe(7); key("keydown", "KeyG"); expect(fired()).toBe(7); for (let k = 0; k < 9; k++) c.take(); c.mouse.dx = -4.5; look(); pad.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 1 })); expect(fired()).toBe(3);
+  });
+  it("steps with Tab, and a mouse that lies still does not take it back", () => { let n = 0; c.touch = false; c.mouse = { dx: 4, dy: 1, used: true }; c.onNext = () => n++; key("keydown", "Tab"); expect(n).toBe(1); expect(c.point).toBe(null); });
+  it("is taught with a hand that stays on the thing while the street moves", () => {
+    const sign = document.createElement("i"); let x = 100; sign.getBoundingClientRect = () => ({ left: x, top: 200, width: 0, height: 0 }) as DOMRect; const t = new Teacher(true, () => true, (id) => (id === "mark" ? sign : null)); const s = { foes: [], hint: { i: 1, n: 3, label: "drum" }, bellCharges: 0, sites: [], toll: 0, kit: { parts: [] } } as any, m = { walked: 9, crept: 0, bells: 0, dashes: 0, sets: 0, hurts: 0, time: 1, fired: 0, autos: 0, benched: 0, tolls: 0, touch: true };
+    t.frame(s, m, 1, false); expect(t.el.textContent).toContain("Tap the thing itself"); const hand = t.el.querySelector(".tapper") as HTMLElement; expect(hand.classList.contains("on")).toBe(true); x = 140; t.frame(s, m, 1, false); expect(hand.style.left).toBe("140px"); m.sets = 1; t.frame(s, m, 1, false); expect(t.busy).toBe(false);
+  });
+  it("waits a tick for a throw, and forgets it when told to", () => { c.send("bell", 5, 9); c.setOff(3); expect(c.take().b & B.bell).toBeTruthy(); expect(fired()).toBe(3); c.setOff(7, true); c.release(); expect(fired()).toBe(null); });
+});
 describe("gamepad", () => {
+  it("picks with the right stick and sets it off with X", () => {
+    const btn = Array.from({ length: 17 }, () => ({ pressed: false })), axes = [0, 0, 0, 0]; Object.defineProperty(navigator, "getGamepads", { value: () => [{ connected: true, mapping: "standard", buttons: btn, axes }], configurable: true }); const T = (i: number, dx: number, dy: number): Spot => ({ i, n: 2, label: "drum", d: 5, near: false, dx, dy, ex: 0, ey: 0 }), l = [T(4, 5, 0), T(6, 0, -5)], p = new Picker();
+    c.poll(); expect(p.run(l, l[0], c.point, 0.03)?.i).toBe(4); axes[2] = 0.2; axes[3] = -0.9; c.poll(); c.chosen = p.run(l, l[0], c.point, 0.03)!.i; expect(c.chosen).toBe(6); expect(c.look).toBeCloseTo(-1.35, 1); axes[2] = axes[3] = 0; c.poll(); c.chosen = p.run(l, l[0], c.point, 0.03)!.i; btn[2].pressed = true; c.poll(); const i = c.take(); expect([i.pick, i.aim]).toEqual([7, 8]); c.poll(); expect(c.take().pick).toBe(0); Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  });
   it("does nothing behind a plate but answer it", () => {
     const btn = Array.from({ length: 17 }, () => ({ pressed: false })); let ok = 0, pause = 0; Object.defineProperty(navigator, "getGamepads", { value: () => [{ connected: true, mapping: "standard", buttons: btn, axes: [0, 0, 0, 0] }], configurable: true }); c.onOk = () => ok++; c.onPause = () => pause++;
     c.enabled = false; btn[5].pressed = btn[0].pressed = true; c.poll(); c.poll(); expect(ok).toBe(1); btn[9].pressed = true; c.poll(); expect(pause).toBe(1); c.enabled = true; c.poll(); expect(c.take().b).toBe(0); Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });

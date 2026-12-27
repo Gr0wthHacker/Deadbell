@@ -12,6 +12,7 @@ import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
 import { FAMILIES, familyCount, FINDS, FIND_BY_ID, modsFrom, type Family, type Mods } from "./finds";
 import { buildZone, walk } from "./gen/build";
 import { LOW, OPEN, WALL, type Zone } from "./gen/zone";
+import { calm, startJob, stepJob, type JobState } from "./jobs";
 import { Rng } from "./rng";
 import { Street } from "./street";
 
@@ -67,7 +68,7 @@ export class Sim {
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false;
   hint: Target | null = null; /** all that a shot could set off from here */ targets: Target[] = []; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean; goods: Good[]; /** step away before the table opens again */ away: boolean } | null = null;
   marker: { x: number; y: number; k: "cache" | "drop" | "ally" | "trader" } | null = null; supply: { x: number; y: number; at: number } | null = null;
-  /** the surprises of this zone, see street.ts */ street: Street;
+  /** the surprises of this zone, see street.ts */ street: Street; /** how the five later jobs stand, see jobs.ts */ jb: JobState = {};
 
   constructor(public cfg: ZoneConfig, zone?: Zone) {
     const z = (this.zone = zone ?? buildZone(cfg.spec));
@@ -102,7 +103,7 @@ export class Sim {
       for (let i = 0; i < n; i++) this.events.push({ at: 34 + i * 52 + this.rng.range(0, 24), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter();
+    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); this.jb = startJob(this);
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it softer. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1;
@@ -822,7 +823,7 @@ export class Sim {
   /** whatever lies in a cell that has just filled ends up beside it, so nothing a player needs is ever buried */
   private unbury() {
     const out = (q: { x: number; y: number }) => { if (this.sol(Math.floor(q.x), Math.floor(q.y))) { const o = this.landing(q.x, q.y); q.x = o.x; q.y = o.y; } };
-    out(this); this.refreshField(true); for (const f of this.foes) if (f.k !== "nest") out(f); for (const a of this.allies) out(a); for (const q of this.picks) out(q); for (const q of this.caches) out(q); for (const q of this.sites) if (q.k === "cell") out(q); if (this.trader) out(this.trader); this.regrid();
+    out(this); this.refreshField(true); for (const f of this.foes) if (f.k !== "nest") out(f); for (const a of this.allies) out(a); for (const q of this.picks) out(q); for (const q of this.caches) out(q); for (const q of this.sites) if (q.k === "cell" || q.k === "cart" || q.k === "keep") out(q); if (this.trader) out(this.trader); this.regrid();
   }
   private regrid() { this.refreshField(true); for (const a of this.attrs) this.fillField(a.field, a.x, a.y); }
   /** a dash into a drum sends it rolling */
@@ -896,8 +897,8 @@ export class Sim {
       const d = Math.sqrt((h.x - this.x) ** 2 + (h.y - this.y) ** 2); if (d > R || !this.los(this.x, this.y, h.x, h.y)) continue;
       const r = h.k === "drum" ? 4.5 : h.k === "car" ? 5.5 : h.k === "oil" ? 3 : 3; let n = 0;
       if (h.k === "gas") { const dx = dcos(h.r), dy = dsin(h.r); this.near(h.x + dx * 3.6, h.y + dy * 3.6, 3.4, (f) => { const a = f.x - h.x, b = f.y - h.y; if (Math.abs(a * dy - b * dx) < 1.2 && a * dx + b * dy > 0) n++; }); } else if (h.k === "fall") { const dx = dcos(h.r), dy = dsin(h.r), L = h.cells.length + 0.6; this.near(h.x + dx * L * 0.5, h.y + dy * L * 0.5, L * 0.5 + 1, (f) => { const a = f.x - h.x, b = f.y - h.y, on = a * dx + b * dy; if (on > 0 && on < L && Math.abs(a * dy - b * dx) < 1.2) n++; }); } else this.near(h.x, h.y, r * (h.k === "drum" || h.k === "car" ? this.mods.blastR : 1), () => n++);
-      const danger = d < r + 0.3 && h.k !== "gas" && h.k !== "fall" && h.k !== "hydrant" ? 6 : 0; if (h.k === "hydrant") n >>= 1; const v = n * 2 - danger - d * 0.05 + (h.k === "car" && h.st === 0 ? 0.4 : 0);
-      const q = { i: h.i, n, label: h.k === "car" && h.st === 0 ? "alarm" : h.k, d, near: danger > 0 }; this.targets.push(q); if (v > bv) { bv = v; this.hint = q; }
+      const alarm = h.k === "car" && h.st === 0, danger = !alarm && d < r + 0.3 && h.k !== "gas" && h.k !== "fall" && h.k !== "hydrant" ? 6 : 0; if (h.k === "hydrant") n >>= 1; const v = alarm ? 0.4 + Math.min(3, n) * 0.3 - d * 0.05 : n * 2 - danger - d * 0.05; // an alarm catches nobody, so it never stands in front of something that would
+      const q = { i: h.i, n, label: alarm ? "alarm" : h.k, d, near: danger > 0 }; this.targets.push(q); if (v > bv) { bv = v; this.hint = q; }
     }
   }
   /** sets off one thing: the one the player pointed at, or the best one */
@@ -1159,7 +1160,7 @@ export class Sim {
     if (full) this.sc.job += JOBS[this.job].value * this.mult; this.emit({ t: full ? "jobdone" : "jobfail" });
   }
   private stepSites() {
-    let left = 0, total = 0;
+    let left = 0, total = 0; stepJob(this);
     for (const s of this.sites) {
       if (!s.side) total++;
       const d2 = (s.x - this.x) ** 2 + (s.y - this.y) ** 2, close = d2 < 2.1 * 2.1;
@@ -1221,20 +1222,20 @@ export class Sim {
     this.stirMax = Math.max(this.stirMax, this.stir);
     if (this.sextonAt > 0 && this.t > this.sextonAt) { this.sextonAt = -2; const e = this.edge(20); if (e) { const f = this.addFoe("sexton", e.x, e.y, St.hunt); if (f) { f.hp = f.max = Math.round(f.max * 0.7); this.emit({ t: "boss", x: e.x, y: e.y, k: "sexton", id: f.id }); } } }
     const extra = endless ? 0.8 + this.t / 500 : this.tramAt > 0 ? 1.6 : 1;
-    const calm = this.stepHorde(b, extra);
-    this.waveB += calm * STIR_WAVE[b] * DT * (1 + Math.min(0.5, this.cfg.spec.line * 0.02)) * extra * (this.foes.length > 120 ? 0.45 : 1);
+    const trickle = this.stepHorde(b, extra) * calm(this);
+    this.waveB += trickle * STIR_WAVE[b] * DT * (1 + Math.min(0.5, this.cfg.spec.line * 0.02)) * extra * (this.foes.length > 120 ? 0.45 : 1);
     if (this.waveB >= this.packNeed) { this.spawnPack(this.packNeed); this.waveB = 0; this.packNeed = this.rng.range(8, 13 + b * 2.6); if (b >= 4) this.spawnPack(this.packNeed * 0.5); }
     // things that land after a warning
     for (let i = this.danger.length - 1; i >= 0; i--) { const q = this.danger[i]; if (this.t < q.at) continue; this.danger.splice(i, 1); this.emit({ t: "slam", x: q.x, y: q.y, r: q.r }); if (inside(q.x - this.x, q.y - this.y, q.r + 0.15)) { const f = this.foes.find((o) => o.id === q.by) ?? null; if (this.iT <= 0) this.damage(q.dmg, f, "slam"); else this.emit({ t: "dodge", x: this.x, y: this.y }); } if (this.count(() => this.near(q.x, q.y, q.r, (f) => { if (f.id !== q.by && !f.d.boss) this.hurtFoe(f, 40 * this.cfg.foeHp, "hazard", datan2(f.y - q.y, f.x - q.x), true, 2); })) >= 3) this.trick("goal", q.x, q.y); }
     for (const c of this.spores) { c.x += c.vx * DT; c.y += c.vy * DT; if (c.x < 3 || c.x > this.w - 3) c.vx = -c.vx; if (c.y < 3 || c.y > this.h - 3) c.vy = -c.vy; }
     // walking near a dark lamp lights it again
-    if (this.tick % 10 === 0) this.zone.lamps.forEach((l, i) => { if (!this.lampsOn[i] && inside(l.x - this.x, l.y - this.y, 1.7) && this.t > this.cutUntil) { this.lampsOn[i] = true; this.emit({ t: "relight", x: l.x, y: l.y }); } });
+    if (this.tick % 10 === 0) this.zone.lamps.forEach((l, i) => { if (!this.lampsOn[i] && inside(l.x - this.x, l.y - this.y, 1.7) && this.t > this.cutUntil && !this.jb.lamps?.i.includes(i)) { this.lampsOn[i] = true; this.emit({ t: "relight", x: l.x, y: l.y }); } });
   }
   /** Fights come in waves with a breath between them: a trickle, a horde with a warning and a side it comes from, then quiet. Returns how much of the trickle runs. */
   private stepHorde(b: number, extra: number): number {
     const h = this.horde; h.t += DT; if (this.job === "boss" || this.over) return 1;
     if (h.st === 0) {
-      this.hordeB += DT * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1); const due = this.cfg.spec.line < 2 && !this.hordes ? 40 : this.hordes ? 38 : 30;
+      this.hordeB += DT * calm(this) * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1); const due = this.cfg.spec.line < 2 && !this.hordes ? 40 : this.hordes ? 38 : 30;
       if (this.hordeB < due || this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
       this.hordeB = 0; h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; this.emit({ t: "horde", x: e.x, y: e.y, n: 6 }); return 0.3;
     }
@@ -1267,8 +1268,8 @@ export class Sim {
       return k; });
   }
   /** a push of Hushed when something important happens */
-  private beat(n: number) { const k = n + Math.min(7, this.cfg.spec.line * 0.5); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
-  private spawnPack(budget: number, at?: { x: number; y: number }) {
+  beat(n: number) { const k = n + Math.min(7, this.cfg.spec.line * 0.5); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
+  spawnPack(budget: number, at?: { x: number; y: number }) {
     const e = at ?? this.edge(12.5); if (!e) return; const mix = MIXES[this.cfg.spec.mix] ?? MIXES[0], line = this.cfg.spec.line, b = Math.floor(this.stir);
     const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= line && f !== "low" && (b >= 1 || f === "drifter" || f === "blister"));
     if (b >= 1 && line >= 1 && !ids.includes("skitter")) ids.push("skitter");
