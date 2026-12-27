@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { Canvasish } from "./ground";
 
 class Pool {
-  mesh: THREE.Mesh; private i = 0; private attrs: Record<string, THREE.InstancedBufferAttribute> = {}; private lo = 1e9; private hi = -1; 
+  mesh: THREE.Mesh; private i = 0; private attrs: Record<string, THREE.InstancedBufferAttribute> = {}; private lo = 1e9; private hi = -1; /** when the last one is over: nothing is drawn after that */ private end = 0; private shown = 0;
   constructor(public max: number, base: THREE.BufferGeometry, mat: THREE.Material, layout: Record<string, number>, order: number) {
     const g = new THREE.InstancedBufferGeometry(); g.index = base.index; for (const k in base.attributes) g.setAttribute(k, base.attributes[k]);
     for (const k in layout) { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * layout[k]), layout[k]); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); this.attrs[k] = a; }
@@ -13,8 +13,8 @@ class Pool {
   next(): number { const i = this.i; this.i = (i + 1) % this.max; this.lo = Math.min(this.lo, i); this.hi = Math.max(this.hi, i); return i; }
   w(k: string, i: number, a: number, b: number, c = 0, d = 0) { const t = this.attrs[k], r = t.array as Float32Array, n = t.itemSize, o = i * n; r[o] = a; r[o + 1] = b; if (n > 2) { r[o + 2] = c; r[o + 3] = d; } }
   put(v: Record<string, number[]>) { const i = this.i; this.i = (i + 1) % this.max; for (const k in v) this.attrs[k].set(v[k], i * this.attrs[k].itemSize); this.lo = Math.min(this.lo, i); this.hi = Math.max(this.hi, i); }
-  flush() { if (this.hi < 0) return; for (const k in this.attrs) { const a = this.attrs[k]; /* three clears the ranges once they are sent, so a frame that was never drawn loses nothing */ if (a.updateRanges.length > 40) { a.clearUpdateRanges(); a.addUpdateRange(0, this.max * a.itemSize); } a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize); a.needsUpdate = true; } this.lo = 1e9; this.hi = -1; }
-  clear() { const t = this.attrs.aT; for (let k = 0; k < this.max; k++) t.setXY(k, -99, 0.01); this.lo = 0; this.hi = this.max - 1; }
+  flush(now: number) { if (this.shown < 4) this.shown++; /* the first few frames are drawn empty, so its shader is ready before the first shot */ this.mesh.visible = this.shown < 4 || this.hi >= 0 || now < this.end; if (this.hi < 0) return; { const t = this.attrs.aT.array as Float32Array; for (let i = this.lo; i <= this.hi; i++) this.end = Math.max(this.end, t[i * 2] + t[i * 2 + 1]); } for (const k in this.attrs) { const a = this.attrs[k]; /* three clears the ranges once they are sent, so a frame that was never drawn loses nothing */ if (a.updateRanges.length > 40) { a.clearUpdateRanges(); a.addUpdateRange(0, this.max * a.itemSize); } a.addUpdateRange(this.lo * a.itemSize, (this.hi - this.lo + 1) * a.itemSize); a.needsUpdate = true; } this.lo = 1e9; this.hi = -1; }
+  clear() { this.end = 0; this.shown = 0; const t = this.attrs.aT; for (let k = 0; k < this.max; k++) t.setXY(k, -99, 0.01); this.lo = 0; this.hi = this.max - 1; }
 }
 const quad = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
 // both sides: what lies flat on the floor is turned over by its shader, and was never drawn while only the front counted
@@ -22,7 +22,7 @@ const PRE = { transparent: true, side: THREE.DoubleSide, depthWrite: false, blen
 const NOISE = /* glsl */ `float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);} float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}`;
 
 export class Fx {
-  group = new THREE.Group(); private parts: Pool; private rings: Pool; private beams: Pool; private stains: Pool; private c = new THREE.Color(); private time = { value: 0 };
+  group = new THREE.Group(); private parts: Pool; private rings: Pool; private beams: Pool; private stains: Pool; private bits: Pool | null = null; /** how bright solid scraps are: they are not lit by lamps, so the hour of the day sets it */ lit = { value: 1 }; private c = new THREE.Color(); private time = { value: 0 }; private all: Pool[];
   constructor(scene: THREE.Object3D, k = 1) {
     const time = this.time;
     this.parts = new Pool(Math.floor(1800 * k), quad(), new THREE.ShaderMaterial({ ...PRE, uniforms: { uT: time }, vertexShader: `
@@ -38,32 +38,51 @@ export class Fx {
       gl_FragColor=lit?vec4(gl_FragColor.rgb,0.):vec4(gl_FragColor.rgb*a,a); }`.replace("; #include", ";\n#include") }), { aP: 4, aV: 4, aC: 4, aS: 4, aT: 2 }, 12);
     this.rings = new Pool(120, quad(), new THREE.ShaderMaterial({ ...PRE, uniforms: { uT: time }, vertexShader: `
       uniform float uT; attribute vec4 aP; attribute vec4 aC; attribute vec4 aS; attribute vec2 aT; varying vec2 vUv; varying vec4 vC; varying float vK; varying float vR; varying float vStyle;
-      void main(){ float t=uT-aT.x,k=t/aT.y; vUv=position.xy; if(k<0.||k>1.){gl_Position=vec4(2.,2.,2.,1.);return;} vK=k; vC=aC; vStyle=aS.z; float r=mix(aS.x,aS.y,1.-(1.-k)*(1.-k)); if(aS.z>.5&&aS.z<1.5)r=aS.y; vR=r; float c=cos(aS.w),s=sin(aS.w); vec2 q=position.xy; if(aS.z>2.5&&aS.z<3.5){q=vec2(q.x*r,q.y*aS.x);r=1.;} q=mat2(c,s,-s,c)*q; gl_Position=projectionMatrix*viewMatrix*vec4(aP.x+q.x*r,aP.y,aP.z+q.y*r,1.); }`,
-      fragmentShader: `varying vec2 vUv; varying vec4 vC; varying float vK; varying float vR; varying float vStyle; void main(){ float d=length(vUv),a; if(vStyle<.5){ if(d>1.)discard; float w=.16/max(vR,.2); a=smoothstep(1.-w*2.,1.-w,d)*smoothstep(1.,1.-w*.4,d)+.10*smoothstep(.4,1.,d); a*=(1.-vK)*(1.-vK*.3); } else if(vStyle<1.5){ if(d>1.)discard; float w=.09/vR; a=smoothstep(1.-w*2.,1.-w,d)*.95+.22+.42*step(d,vK); a*=smoothstep(0.,.08,vK); } else if(vStyle<2.5){ if(d>1.)discard; float seg=step(.5,fract(atan(vUv.y,vUv.x)*2.55+vK*3.)); float w=.13/vR; a=smoothstep(1.-w*2.,1.-w,d)*(.35+.65*seg)*(1.-vK*.4)*smoothstep(0.,.1,vK); } else { a=(.25+.5*step(.55,fract(vUv.x*4.-vK*4.+abs(vUv.y))))*smoothstep(0.,.1,vK)*step(-1.,vUv.x); } a*=vC.a; float warn=step(.5,vStyle)*step(vStyle,1.5)+step(2.5,vStyle); /* warnings cover the floor, sound only lights it */ gl_FragColor=vec4(vC.rgb*a,1.);\n#include <colorspace_fragment>\ngl_FragColor.a=a*mix(.35,.8,min(warn,1.));}` }), { aP: 4, aC: 4, aS: 4, aT: 2 }, 6);
+      void main(){ float t=uT-aT.x,k=t/aT.y; vUv=position.xy; if(k<0.||k>1.){gl_Position=vec4(2.,2.,2.,1.);return;} vK=k; vC=aC; vStyle=aS.z; float r=mix(aS.x,aS.y,aS.z>3.5?1.-pow(1.-k,3.):1.-(1.-k)*(1.-k)); if(aS.z>.5&&aS.z<1.5)r=aS.y; vR=r; float c=cos(aS.w),s=sin(aS.w); vec2 q=position.xy; if(aS.z>2.5&&aS.z<3.5){q=vec2(q.x*r,q.y*aS.x);r=1.;} q=mat2(c,s,-s,c)*q; gl_Position=projectionMatrix*viewMatrix*vec4(aP.x+q.x*r,aP.y,aP.z+q.y*r,1.); }`,
+      fragmentShader: NOISE + `varying vec2 vUv; varying vec4 vC; varying float vK; varying float vR; varying float vStyle; void main(){ float d=length(vUv),a; if(vStyle>3.5){ /* a wall of air: hard front edge, ragged wake behind it */ if(d>1.)discard; vec2 q=vUv/max(d,.01); float w=clamp(1.3/max(vR,.5),.1,.42), n=n2(q*5.+vR*.35); a=smoothstep(1.-w*(.7+.6*n),1.,d)*smoothstep(1.,1.-.05/max(vR,.5)-.01,d); a=a*a*(.75+.5*n)*clamp(vR*.2,.12,1.)+.025*d; a*=(1.-vK)*(1.-vK); } else if(vStyle<.5){ if(d>1.)discard; float w=.16/max(vR,.2); a=smoothstep(1.-w*2.,1.-w,d)*smoothstep(1.,1.-w*.4,d)+.10*smoothstep(.4,1.,d); a*=(1.-vK)*(1.-vK*.3); } else if(vStyle<1.5){ if(d>1.)discard; float w=.09/vR; a=smoothstep(1.-w*2.,1.-w,d)*.95+.22+.42*step(d,vK); a*=smoothstep(0.,.08,vK); } else if(vStyle<2.5){ if(d>1.)discard; float seg=step(.5,fract(atan(vUv.y,vUv.x)*2.55+vK*3.)); float w=.13/vR; a=smoothstep(1.-w*2.,1.-w,d)*(.35+.65*seg)*(1.-vK*.4)*smoothstep(0.,.1,vK); } else { a=(.25+.5*step(.55,fract(vUv.x*4.-vK*4.+abs(vUv.y))))*smoothstep(0.,.1,vK)*step(-1.,vUv.x); } a*=vC.a; float warn=step(.5,vStyle)*step(vStyle,1.5)+step(2.5,vStyle)*step(vStyle,3.5); /* warnings cover the floor, sound only lights it */ gl_FragColor=vec4(vC.rgb*a,1.);\n#include <colorspace_fragment>\ngl_FragColor.a=a*mix(.35,.8,min(warn,1.));}` }), { aP: 4, aC: 4, aS: 4, aT: 2 }, 6);
     this.beams = new Pool(160, quad(), new THREE.ShaderMaterial({ ...PRE, side: THREE.DoubleSide, uniforms: { uT: time }, vertexShader: `
       uniform float uT; attribute vec4 aP; attribute vec4 aQ; attribute vec4 aC; attribute vec2 aT; varying vec2 vUv; varying vec4 vC; varying float vK; varying float vS; varying float vL;
       void main(){ float t=uT-aT.x,k=t/aT.y; vUv=position.xy; if(k<0.||k>1.){gl_Position=vec4(2.,2.,2.,1.);return;} vK=k; vC=aC; vS=aQ.w; vec3 a=aP.xyz,b=aQ.xyz; vL=length(b-a); float u=position.x*.5+.5; vec4 A=viewMatrix*vec4(a,1.),B=viewMatrix*vec4(b,1.); vec4 m=mix(A,B,u); vec2 d=normalize(B.xy-A.xy+1e-5); m.xy+=vec2(-d.y,d.x)*position.y*aP.w; gl_Position=projectionMatrix*m; }`,
       fragmentShader: NOISE + `uniform float uT; varying vec2 vUv; varying vec4 vC; varying float vK; varying float vS; varying float vL; void main(){ float y=vUv.y,a; if(vS<.5){ a=smoothstep(1.,0.,abs(y))*smoothstep(-1.,.9,vUv.x); a*=1.-vK; } else { float w=(n2(vec2(vUv.x*vL*2.2+vC.r*9.,floor(vK*7.)*5.3))-.5)*1.3; a=smoothstep(.34,0.,abs(y-w*(1.-vUv.x*vUv.x)))+.25*smoothstep(1.,0.,abs(y)); a*=1.-vK*vK; } a*=vC.a; gl_FragColor=vec4(vC.rgb*a,0.);\n#include <colorspace_fragment>\n}` }), { aP: 4, aQ: 4, aC: 4, aT: 2 }, 11);
-    this.stains = new Pool(180, quad(), new THREE.ShaderMaterial({ ...PRE, uniforms: { uT: time }, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: `
+    this.stains = new Pool(260, quad(), new THREE.ShaderMaterial({ ...PRE, uniforms: { uT: time }, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: `
       uniform float uT; attribute vec4 aP; attribute vec4 aC; attribute vec2 aT; varying vec2 vUv; varying vec4 vC; varying float vK; varying float vSeed;
       void main(){ float t=uT-aT.x,k=t/aT.y; vUv=position.xy; if(k<0.||k>1.){gl_Position=vec4(2.,2.,2.,1.);return;} vK=k; vC=aC; vSeed=fract(aP.x*7.3+aP.z*3.1); float r=aP.w*min(1.,.4+t*4.); gl_Position=projectionMatrix*viewMatrix*vec4(aP.x+position.x*r,aP.y,aP.z+position.y*r,1.); }`,
-      fragmentShader: NOISE + `varying vec2 vUv; varying vec4 vC; varying float vK; varying float vSeed; void main(){ float d=length(vUv),n=n2(vUv*3.+vSeed*40.)*.6+n2(vUv*8.+vSeed*17.)*.4; float a=smoothstep(.62,.38,d*.75+n*.45-.06)*vC.a*(1.-smoothstep(.8,1.,vK)); gl_FragColor=vec4(vC.rgb,1.);\n#include <colorspace_fragment>\ngl_FragColor=vec4(gl_FragColor.rgb*a,a);}` }), { aP: 4, aC: 4, aT: 2 }, 2);
-    this.group.add(this.stains.mesh, this.rings.mesh, this.beams.mesh, this.parts.mesh); scene.add(this.group);
+      fragmentShader: NOISE + `varying vec2 vUv; varying vec4 vC; varying float vK; varying float vSeed; void main(){ float d=length(vUv),n=n2(vUv*3.+vSeed*40.)*.6+n2(vUv*8.+vSeed*17.)*.4; float a,A=vC.a; vec3 c=vC.rgb; if(A>1.){ /* a scorch: burnt through in the middle, soot thrown outward in tongues */ A-=1.; vec2 q=vUv/max(d,.01); float e=.46+.6*n2(q*4.5+vSeed*30.)*(.6+.6*n2(q*13.+vSeed*9.)); a=smoothstep(e,e*.35,d)*(.72+.4*n)*A; } else a=smoothstep(.62,.38,d*.75+n*.45-.06)*A; a*=1.-smoothstep(.8,1.,vK); gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\ngl_FragColor=vec4(gl_FragColor.rgb*a,a);}` }), { aP: 4, aC: 4, aT: 2 }, 2);
+    this.all = [this.parts, this.rings, this.beams, this.stains]; this.group.add(this.stains.mesh, this.rings.mesh, this.beams.mesh, this.parts.mesh); scene.add(this.group);
+  }
+  /** makes room for solid scraps: only the main effects throw any */
+  withBits(k: number) {
+    // solid scraps: cobbles, splinters, empty shells. They fly, hop once and lie where they fell, all worked out on the GPU from the moment of birth
+    const box = new THREE.BoxGeometry(1, 1, 1); box.deleteAttribute("uv");
+    this.bits = new Pool(Math.floor(300 * k) + 4, box, new THREE.ShaderMaterial({ uniforms: { uT: this.time, uL: this.lit }, vertexShader: `
+      uniform float uT; uniform float uL; attribute vec4 aP; attribute vec4 aV; attribute vec4 aC; attribute vec4 aS; attribute vec2 aT; varying vec3 vC;
+      void main(){ float t=uT-aT.x; if(t<0.||t>aT.y){gl_Position=vec4(2.,2.,2.,1.);return;} float g=17., y0=aP.y, m=min(aS.x,min(aS.y,aS.z))*.5, v=aV.y, t1=(v+sqrt(v*v+2.*g*max(.01,y0-m)))/g, v2=(g*t1-v)*.34, t2=2.*v2/g, u=min(t,t1), w=clamp(t-t1,0.,t2);
+        vec3 p=vec3(aP.x+aV.x*(u+w*.45),t<t1?y0+v*t-.5*g*t*t:m+v2*w-.5*g*w*w,aP.z+aV.z*(u+w*.45)); float rest=smoothstep(t1,t1+t2+.05,t), a=aV.w*(u+w*.6), b=a*.7*(1.-rest), h=aP.w*6.283+a*.4; vec3 q=position*aS.xyz*(1.-smoothstep(aT.y-.8,aT.y,t)), n=normal;
+        float c=cos(b),s=sin(b); q.yz=mat2(c,s,-s,c)*q.yz; n.yz=mat2(c,s,-s,c)*n.yz; c=cos(b*1.3); s=sin(b*1.3); q.xy=mat2(c,s,-s,c)*q.xy; n.xy=mat2(c,s,-s,c)*n.xy; c=cos(h); s=sin(h); q.xz=mat2(c,s,-s,c)*q.xz; n.xz=mat2(c,s,-s,c)*n.xz;
+        vC=aC.rgb*mix(uL,1.,aC.a)*(.5+.5*max(0.,n.y)+.22*max(0.,dot(n,vec3(.5,.3,.8)))); gl_Position=projectionMatrix*viewMatrix*vec4(p+q,1.); }`,
+      fragmentShader: `varying vec3 vC; void main(){ gl_FragColor=vec4(vC,1.);\n#include <colorspace_fragment>\n}` }), { aP: 4, aV: 4, aC: 4, aS: 4, aT: 2 }, 0);
+    this.all.push(this.bits); this.group.add(this.bits.mesh); return this;
   }
   /** the clock new effects start from. Call it before adding any */
   at(t: number) { this.time.value = t; }
-  tick(t: number) { this.time.value = t; for (const p of [this.parts, this.rings, this.beams, this.stains]) p.flush(); }
-  clear() { for (const p of [this.parts, this.rings, this.beams, this.stains]) p.clear(); }
+  tick(t: number) { this.time.value = t; for (const p of this.all) p.flush(t); }
+  clear() { for (const p of this.all) p.clear(); }
   private rgb(h: number) { const c = this.c.setHex(h); return [c.r, c.g, c.b]; }
   /** one particle. add 1 = light, 0 = smoke or matter, 2 = flame */
   p(x: number, y: number, z: number, vx: number, vy: number, vz: number, g: number, col: number, a: number, s0: number, s1: number, life: number, add = 1, drag = 2, delay = 0) { const c = this.c.setHex(col), q = this.parts, i = q.next(); q.w("aP", i, x, y, z, Math.random()); q.w("aV", i, vx, vy, vz, g); q.w("aC", i, c.r, c.g, c.b, a); q.w("aS", i, s0, s1, drag, add); q.w("aT", i, this.time.value + delay, life); }
   burst(x: number, y: number, z: number, n: number, sp: number, col: number, o: { up?: number; g?: number; s0?: number; s1?: number; life?: number; add?: number; a?: number; drag?: number; ang?: number; cone?: number } = {}) {
     for (let i = 0; i < n; i++) { const a = o.ang !== undefined ? o.ang + (Math.random() - 0.5) * (o.cone ?? 1) : Math.random() * 6.283, v = sp * (0.35 + Math.random() * 0.8), u = (o.up ?? 1) * (0.4 + Math.random()); this.p(x, y, z, Math.cos(a) * v, u, Math.sin(a) * v, o.g ?? 5, col, o.a ?? 1, (o.s0 ?? 0.1) * (0.6 + Math.random() * 0.8), (o.s1 ?? 0.02) * (0.6 + Math.random() * 0.8), (o.life ?? 0.5) * (0.6 + Math.random() * 0.8), o.add ?? 1, o.drag ?? 2); }
   }
-  /** style 0 spreading ring, 1 warning disc that fills, 2 dashed ring, 3 arrow strip */
+  /** style 0 spreading ring, 1 warning disc that fills, 2 dashed ring, 3 arrow strip, 4 a wall of air with a hard front */
   ring(x: number, z: number, r0: number, r1: number, col: number, life: number, a = 1, style = 0, rot = 0) { const c = this.rgb(col); this.rings.put({ aP: [x, 0.05 + Math.random() * 0.01, z, 0], aC: [c[0], c[1], c[2], a], aS: [r0, r1, style, rot], aT: [this.time.value, life] }); }
   beam(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number, col: number, life: number, a = 1, jag = 0) { const c = this.rgb(col); this.beams.put({ aP: [x0, y0, z0, w], aQ: [x1, y1, z1, jag], aC: [c[0], c[1], c[2], a], aT: [this.time.value, life] }); }
   stain(x: number, z: number, r: number, col: number, a = 0.7, life = 60) { const c = this.rgb(col); this.stains.put({ aP: [x, 0.02 + Math.random() * 0.012, z, r], aC: [c[0], c[1], c[2], a], aT: [this.time.value, life] }); }
+  /** burnt ground that stays, with soot thrown outward */
+  scorch(x: number, z: number, r: number, a = 0.8, life = 240) { this.stain(x, z, r, 0x14100d, 1 + a, life); }
+  /** one solid scrap. glow 1 = hot, shown at full brightness at any hour */
+  bit(x: number, y: number, z: number, vx: number, vy: number, vz: number, sx: number, sy: number, sz: number, col: number, life: number, glow = 0) { const c = this.c.setHex(col), q = this.bits; if (!q) return; const i = q.next(); q.w("aP", i, x, y, z, Math.random()); q.w("aV", i, vx, vy, vz, 6 + Math.random() * 14); q.w("aC", i, c.r, c.g, c.b, glow); q.w("aS", i, sx, sy, sz); q.w("aT", i, this.time.value, life); }
+  /** a spray of broken stone, wood or brick */
+  rubble(x: number, z: number, n: number, sp: number, col: number, size = 0.16, ang?: number, cone = 1.2) { for (let i = 0; i < n; i++) { const a = ang === undefined ? Math.random() * 6.283 : ang + (Math.random() - 0.5) * cone, v = sp * (0.3 + Math.random() * 0.8), k = size * (0.5 + Math.random()); this.bit(x + Math.cos(a) * 0.4, 0.2 + Math.random() * 0.5, z + Math.sin(a) * 0.4, Math.cos(a) * v, 3 + Math.random() * sp * 0.75, Math.sin(a) * v, k, k * (0.5 + Math.random() * 0.4), k * (0.7 + Math.random() * 0.6), col, 7 + Math.random() * 6); } }
   dispose() { this.group.removeFromParent(); this.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material)?.dispose?.(); }); }
 }
 /** Soft light sprites and pools on the floor, rewritten each frame. */

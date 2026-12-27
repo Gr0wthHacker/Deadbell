@@ -2,7 +2,7 @@
 import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
 import { Rng } from "../rng";
 import { galleria, oldtown, pinewood, port, rows, switchyard } from "./places";
-import { Draft, FALLS, LOW, OPEN, S, WALL, type Site, type Zone, type ZoneSpec } from "./zone";
+import { Draft, FALLS, LOW, OPEN, S, WALL, type Building, type Site, type Zone, type ZoneSpec } from "./zone";
 
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
 const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
@@ -172,15 +172,15 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const clear = (next: Uint8Array): boolean => { walk(d.solid, w, h, start.x, start.y, probe, next); for (let i = 0; i < n; i++) if (field[i] < 65535 && !d.solid[i] && !next[i] && probe[i] === 65535) return false; return true; };
   type Made = "drum" | "cable" | "oil" | "crane" | "gas" | "fall" | "hydrant";
   const nine = (x: number, y: number) => { for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (!d.inb(a, b) || d.solid[d.i(a, b)] || d.keep[d.i(a, b)]) return false; return true; };
-  const addHaz = (k: Made, p: { x: number; y: number }, R = 3.4, indoors = false): boolean => {
-    for (let q = 0; q < 24; q++) {
+  const addHaz = (k: Made, p: { x: number; y: number }, R = 3.4, indoors = false, tries = 24): boolean => {
+    for (let q = 0; q < tries; q++) {
       const x = Math.floor(p.x + g.range(-R, R)), y = Math.floor(p.y + g.range(-R, R));
       if (!d.inb(x, y) || !inMain(x, y) || onRail(d, y)) continue;
       const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
       if (!(indoors && (k === "drum" || k === "gas" || k === "hydrant") ? nine(x, y) : d.free(x - 1, y - 1, 3, 3, false)) || clr[d.i(x, y)] < Math.min(3, need)) continue;
       if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 4)) continue;
       if (k === "crane") { // its load blocks three by six meters when it lands, so there must be a way round and nothing to bury
-        let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)]) room = false;
+        let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)] || d.keep[d.i(x + ox, y + oy)]) room = false;
         if (!room || taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 36)) continue;
       }
       if (d.hazards.some((z) => z.k !== "wall" && (z.x - x) ** 2 + (z.y - y) ** 2 < (z.k === "crane" || k === "crane" ? 49 : 9)) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
@@ -209,12 +209,53 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     oldtown: [["drum", 5], ["cable", 2], ["gas", 2], ["oil", 1.4], ["hydrant", 2], ["fall", 1.6]], rows: [["drum", 5], ["cable", 2.4], ["gas", 1.6], ["oil", 1], ["hydrant", 1.8], ["fall", 2.4]], port: [["drum", 4], ["crane", 3], ["oil", 2], ["fall", 2], ["hydrant", 1]],
     switchyard: [["drum", 5], ["oil", 2], ["cable", 1.6], ["fall", 2], ["hydrant", 1]], pinewood: [["drum", 4.5], ["oil", 1.6], ["cable", 1.6], ["fall", 3.4]], galleria: [["drum", 4], ["cable", 2.6], ["gas", 2.2], ["hydrant", 1.8], ["fall", 1.4]],
   };
+  const locked: Zone["caches"] = [], asleep: Zone["foes"] = []; sealRooms();
+  /** Turns one or two small closed buildings into loot rooms: a cracked wall is the only way in, and there is always a drum or a car near enough to open it. */
+  function sealRooms() {
+    const far = (x: number, y: number, p: { x: number; y: number }, r: number) => (p.x - x) ** 2 + (p.y - y) ** 2 >= r * r, most = g.chance(0.4) ? 2 : 1;
+    const inner = (b: Building) => (b.w - 2) * (b.h - 2), list = g.shuffle(d.buildings.filter((b) => !b.open && b.w >= 4 && b.h >= 4 && b.w + b.h >= 9 && inner(b) <= 36)).sort((a, b) => Number(inner(a) > 20) - Number(inner(b) > 20)); // small ones first
+    // a wall facing the camera reads best, so those are tried first. The north side is hidden, so it is never used
+    for (const south of [true, false]) for (const b of list) {
+      if (d.sealed.length >= most || (!south && d.sealed.length)) return;
+      if (b.open || d.sealed.some((o) => !far(b.x, b.y, o, 18))) continue;
+      // two cells of wall with open ground before them
+      const spots: { cells: number[]; x: number; y: number; ox: number; oy: number }[] = [];
+      for (const [ox, oy] of south ? [[0, 1]] : [[1, 0], [-1, 0]]) for (let o = 1; o < (oy ? b.w : b.h) - 2; o++) {
+        const px = oy ? b.x + o : ox > 0 ? b.x + b.w - 1 : b.x, py = oy ? b.y + b.h - 1 : b.y + o, qx = px + (oy ? 1 : 0), qy = py + (oy ? 0 : 1), x = oy ? px + 1 : px + 0.5, y = oy ? py + 0.5 : py + 1;
+        let ok = far(x, y, start, 15) && far(x, y, exit, 7) && [...sites, ...sides].every((s) => far(x, y, s, 4));
+        for (let k = 1; k <= 2 && ok; k++) for (const [cx, cy] of [[px, py], [qx, qy]]) { const a = cx + ox * k, c = cy + oy * k; if (!inMain(a, c) || d.solid[d.i(a, c)] || field[d.i(a, c)] === 65535 || onRail(d, c)) ok = false; }
+        if (ok) spots.push({ cells: [d.i(px, py), d.i(qx, qy)], x, y, ox, oy });
+      }
+      for (const q of g.shuffle(spots)) {
+        // the ground before it stays clear, then something that blows up goes close by
+        const mine: number[] = []; for (const c of q.cells) for (let k = 1; k <= 2; k++) { const i = c + (q.ox + q.oy * w) * k; if (!d.keep[i]) { d.keep[i] = 1; mine.push(i); } }
+        const near2: { x: number; y: number }[] = []; for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) { const X = Math.floor(q.x) + x, Y = Math.floor(q.y) + y, D = (X + 0.5 - q.x) ** 2 + (Y + 0.5 - q.y) ** 2; if (D > 5 && D < 21 && (X + 0.5 - q.x) * q.ox + (Y + 0.5 - q.y) * q.oy > 1) near2.push({ x: X + 0.5, y: Y + 0.5 }); }
+        const ready = g.shuffle(near2).some((p) => addHaz("drum", p, 0, true, 1)) || d.hazards.some((z) => z.k === "car" && !far(z.x, z.y, q, 5.2) && (z.x - q.x) * q.ox + (z.y - q.y) * q.oy > 0.5);
+        if (!ready) { for (const i of mine) d.keep[i] = 0; continue; }
+        for (const c of q.cells) for (let k = 1; k <= 4; k++) for (const s of [-1, 0, 1]) { const i = c + (q.ox + q.oy * w) * k + (q.oy ? s : s * w); if (i >= 0 && i < n) d.tall[i] = 0; } // no tall grass over the light on the ground
+        fillRoom(b, q); break;
+      }
+    }
+  }
+  function fillRoom(b: Building, q: { cells: number[]; x: number; y: number; ox: number; oy: number }) {
+    const x0 = b.x + 1, y0 = b.y + 1, iw = b.w - 2, ih = b.h - 2, floor = spec.biome === "port" || spec.biome === "switchyard" ? S.concrete : spec.biome === "galleria" ? S.tile : S.wood;
+    b.open = true; b.ht = 2.7; d.rectSolid(x0, y0, iw, ih, OPEN); d.rectSurf(b.x, b.y, b.w, b.h, floor);
+    d.sealed.push({ x: b.x, y: b.y, w: b.w, h: b.h, wall: d.hazards.length }); d.hazards.push({ k: "wall", x: q.x, y: q.y, r: q.oy ? Math.PI / 2 : 0, cells: q.cells });
+    // loot against the far walls, sleepers in between, a lamp that shows through the cracks
+    const all: { x: number; y: number }[] = []; for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++) all.push({ x: x0 + x + 0.5, y: y0 + y + 0.5 }); g.shuffle(all);
+    const from = (p: { x: number; y: number }, o: { x: number; y: number }) => Math.sqrt((p.x - o.x) ** 2 + (p.y - o.y) ** 2), best = (v: (p: { x: number; y: number }) => number) => all.reduce((a, p) => (v(p) > v(a) ? p : a));
+    const one = best((p) => from(p, q)), two = best((p) => Math.min(from(p, q), from(p, one) * 1.1)); locked.push({ ...one, k: "find", sealed: true }, { ...two, k: g.chance(0.5) ? "meds" : "scrap", sealed: true });
+    if (iw > 2 && ih > 2) for (const [x, y] of [[x0, y0], [x0 + iw - 1, y0], [x0, y0 + ih - 1], [x0 + iw - 1, y0 + ih - 1]]) if (from({ x: x + 0.5, y: y + 0.5 }, q) > 1.9 && from({ x: x + 0.5, y: y + 0.5 }, one) > 0.9 && from({ x: x + 0.5, y: y + 0.5 }, two) > 0.9 && g.chance(0.75)) d.block(g.pick(["shelf", "crate", "locker", "barrel"]), x, y, y === y0 ? 0 : Math.PI, g.int(0, 3));
+    const beds = all.filter((p) => !d.solid[d.i(Math.floor(p.x), Math.floor(p.y))] && from(p, one) > 0.9 && from(p, two) > 0.9 && from(p, q) > 1.6).sort((a, p) => Number(from(p, q) > 2.2) - Number(from(a, q) > 2.2)); // out of reach of the falling wall, where there is room
+    for (const p of beds.slice(0, g.int(0, iw * ih < 9 ? 2 : 3))) asleep.push({ k: "drifter", x: p.x, y: p.y, sleep: true });
+    d.lamps.push({ x: q.x - q.ox * 1.4, y: q.y - q.oy * 1.4, c: 4, on: true, ht: 2.1 });
+  }
   // most cracked walls have a drum beside them. The others need one rolled over
   cracks.forEach((q, i) => { if (i % 3 !== 2) addHaz("drum", { x: q.x + (q.r ? 0 : (g.chance(0.5) ? 1 : -1) * 2.6), y: q.y + (q.r ? (g.chance(0.5) ? 1 : -1) * 2.6 : 0) }, 1.6, true); });
   const want = (spec.job === "gather" ? 16 : 10) + Math.min(4, spec.line >> 2);
   for (let k = 0, made = 0; k < want * 3 && made < want && gathers.length; k++) if (addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], gathers[k % gathers.length], 3.4, spec.biome === "galleria")) made++;
   // then the empty corners: no street should be far from something to use
-  { const most = spec.job === "gather" ? 34 : 28, bare: { x: number; y: number }[] = []; for (let y = 3; y < h - 3; y += 3) for (let x = 3; x < w - 3; x += 3) if (field[d.i(x, y)] < 65535) bare.push({ x, y });
+  { const most = (spec.job === "gather" ? 34 : 28) + d.sealed.length, bare: { x: number; y: number }[] = []; for (let y = 3; y < h - 3; y += 3) for (let x = 3; x < w - 3; x += 3) if (field[d.i(x, y)] < 65535) bare.push({ x, y });
     for (let k = 0; k < 40 && d.hazards.length < most; k++) { let far = bare[0], fv = 0; for (const q of bare) { let v = 1e9; for (const z of d.hazards) if (z.k !== "wall") v = Math.min(v, (z.x - q.x) ** 2 + (z.y - q.y) ** 2); if (v > fv) { fv = v; far = q; } } if (fv < (d.hazards.length < 20 ? 50 : 110)) break; if (!addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], far, 3.4, true)) bare.splice(bare.indexOf(far), 1); } }
 
   // caches, mostly indoors
@@ -250,6 +291,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     }
   }
   if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))] && (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 >= 156) foes.push({ k: "drifter", x, y, sleep: true }); }
+  foes.push(...asleep);
 
   // checks
   const f2 = walk(d.solid, w, h, start.x, start.y);
@@ -270,13 +312,13 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const alt = walk(d.solid, w, h, start.x, start.y, undefined, block);
   const narrow = alt[d.i(exit.x, exit.y)] === 65535;
   let nearHazards = 0; for (const z of d.hazards) if (gathers.some((q) => (q.x - z.x) ** 2 + (q.y - z.y) ** 2 < 144)) nearHazards++;
-  if (nearHazards + d.rails.length * 2 < 3) why = "too few hazards";
+  if (nearHazards + d.rails.length * 2 < 3 || d.hazards.filter((z) => z.k !== "wall").length + d.rails.length * 2 < 10) why = "too few hazards";
   if (!cracks.length) why = "no wall to open";
   const deadEnds = countDeadEnds(d);
   if (deadEnds > 6) why = "dead ends";
   if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 144)) why = "crowded start";
   const zone = finish(d, spec, t, { x: start.x + 0.5, y: start.y + 0.5 }, { x: exit.x + 0.5, y: exit.y + 0.5 }, foes, edges, narrow, gathers);
-  zone.sites = sites; zone.sides = sides; zone.caches = caches;
+  zone.sites = sites; zone.sides = sides; zone.caches = [...caches, ...locked]; // the locked ones come last and are never counted on
   return { zone, rep: { ok: !why, playable, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
 }
 function onRail(d: Draft, y: number) { return d.rails.some((r) => Math.abs(r.y - y - 0.5) < 2.6); }
@@ -296,6 +338,6 @@ function countDeadEnds(d: Draft): number {
   return count;
 }
 function finish(d: Draft, spec: ZoneSpec, tries: number, start: { x: number; y: number }, exit: { x: number; y: number }, foes: Zone["foes"], edges: Zone["edges"], narrow: boolean, gathers: Zone["gathers"]): Zone {
-  return { spec, tries, narrow, w: d.w, h: d.h, solid: d.solid, surf: d.surf, room: d.room, tall: d.tall, lane: d.lane, buildings: d.buildings, props: d.props, hazards: d.hazards, rails: d.rails, caches: d.caches, sites: [], sides: [], lamps: d.lamps, foes, edges, gathers, start, exit };
+  return { spec, tries, narrow, w: d.w, h: d.h, solid: d.solid, surf: d.surf, room: d.room, tall: d.tall, lane: d.lane, buildings: d.buildings, props: d.props, hazards: d.hazards, rails: d.rails, caches: d.caches, sites: [], sides: [], lamps: d.lamps, sealed: d.sealed, foes, edges, gathers, start, exit };
 }
 void WALL;

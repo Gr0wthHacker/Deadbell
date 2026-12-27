@@ -55,7 +55,7 @@ An edited save can still claim the best luck its runs allow. Equal-kit boards ar
 
 ## Gear, prizes and replays
 
-* `POST /act` with `{do, args}` makes every gear, depot and title change. The answer is the whole checked save.
+* `POST /act` with `{do, args}` makes every gear, depot and title change. The answer is the whole checked save. Buying in the scrap shop goes through here too (`shopBuy` with the day, restock and place it saw, such as `2026-12-28.0.3`): the server works out the same stock from its own clock and record, and refuses anything else.
 * `/run/submit` pays board prizes (marks and titles) by the targets in `parFor`. If the game replaces those with `setPar`, the server must do the same.
 * Guild prizes wait in the guild record until the member collects them with `{a: "claim"}`.
 * `/board/<id>/1` is yesterday's or last week's board. Other players' runs can be watched there, and on the Deep Line at any time. Your own can always be watched. Replays from older versions are refused, because they would not play back the same.

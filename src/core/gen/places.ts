@@ -1,6 +1,6 @@
 /** One generator per place type. Each draws streets, buildings, cover and dressing on a Draft. */
 import { dcos, dsin, TAU } from "../dmath";
-import { clutter, doorAt, Draft, enterable, furnish, LOW, mass, OPEN, rim, S, VOID, WALL, type Building } from "./zone";
+import { clutter, doorAt, Draft, enterable, furnish, lockup, LOW, mass, OPEN, rim, S, VOID, WALL, type Building } from "./zone";
 
 const Q = Math.PI / 2;
 /** Rough prop sizes in cells, for things bigger than one cell. */
@@ -209,6 +209,8 @@ export function port(d: Draft) {
     if (!d.free(x - 2, y - 2, w + 4, h + 4)) continue;
     const b = enterable(d, x, y, w, h, S.concrete, "work", 3, 3, 3.4); furnish(d, b, ["crate", "pallet_goods", "barrel", "locker", "shelf", "spool"], 0.38); made++;
   }
+  // customs lockups: blank concrete boxes that may turn out to hold something
+  for (let t = 0, made = 0; t < 400 && made < 3; t++) { const w = g.int(5, 7), h = g.int(4, 5), x = g.int(4, d.w - w - 5), y = g.int(y0 + 6, Math.max(y0 + 7, y1 - h - 5)); if (!d.free(x - 2, y - 2, w + 4, h + 6)) continue; lockup(d, x, y, w, h, 5, "lockup"); made++; }
   // stacks in lanes, all one way, with random breaks
   const vert = g.chance(0.35), laneW = g.int(3, 4);
   for (let y = y0 + 6; y < y1 - 3; y += (vert ? 6 : 3) + laneW - (g.chance(0.3) ? 1 : 0)) for (let x = 3; x < d.w - 8; ) {
@@ -326,6 +328,15 @@ export function pinewood(d: Draft) {
     else { bigProp(d, "tent", x - 4, y - 3, 3, 3, g.range(-0.3, 0.3), WALL, 0, 0, false); bigProp(d, "picnic", x + 2, y + 1, 2, 2, 0, LOW, 0, 0, false); }
     if (d.free(x + 4, y - 3, 1, 1, false)) { d.block("campfire", x + 4, y - 3); d.lamps.push({ x: x + 4.5, y: y - 2.5, c: 1, on: true, ht: 0.8 }); }
   });
+  // shut-up huts at the edge of the trees, facing a clearing or a trail
+  for (let t = 0, made = 0; t < 3000 && made < 3; t++) {
+    const w = g.int(5, 7), h = g.int(4, 5), x = g.int(3, d.w - w - 4), y = g.int(3, d.h - h - 7); let trees = 0, clean = true, front = 0;
+    for (let b = y; b < y + h + 2 && clean; b++) for (let c = x; c < x + w; c++) { const i = d.i(c, b); if (d.room[i] || d.keep[i] || (b < y + h && d.lane[i]) || d.solid[i] === LOW) clean = false; else if (b < y + h && d.solid[i]) trees++; }
+    for (let c = x + 1; c < x + w - 1; c++) if (!d.sol(c, y + h + 2) && !d.sol(c, y + h + 3)) front++;
+    if (!clean || trees < w * h * 0.7 || front < w - 2 || d.props.some((p) => p.x > x - 2 && p.x < x + w + 2 && p.y > y - 2 && p.y < y + h + 2) || d.buildings.some((b) => (b.x - x) ** 2 + (b.y - y) ** 2 < 144)) continue;
+    for (let b = y + h; b < y + h + 2; b++) for (let c = x + 1; c < x + w - 1; c++) { d.set(c, b, OPEN); d.surf[d.i(c, b)] = S.dirt; }
+    lockup(d, x, y, w, h, 2, "cabin"); made++;
+  }
   // trees where the solid mass is, dense at its edge
   for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) {
     const i = d.i(x, y);
@@ -398,7 +409,15 @@ export function galleria(d: Draft) {
   }
   // every shop starts as solid mass, so a door can only open onto a hall or a finished shop
   for (const [x, y, w, h] of cells) d.rectSolid(x, y, w, h, WALL);
-  const shops = cells.map(([x, y, w, h]) => {
+  // one or two small ones on a hall never opened: their shutters are walled up
+  const dark = new Set<number>(), order = g.shuffle(cells.map((_, i) => i)), hallAt = (x: number, y: number) => d.inb(x, y) && d.lane[d.i(x, y)] > 0;
+  for (const side of [0, 1, -1]) for (const k of order) { // the south wall on a hall, or else a side wall
+    const [x, y, w, h] = cells[k]; if (w > 8 || h > 8 || dark.size >= 2 || dark.has(k)) continue; let on = true;
+    if (side) for (let q = y + 1; q < y + h - 1; q++) { const a = side > 0 ? x + w : x - 1; if (!hallAt(a, q) || !hallAt(a + side, q)) on = false; } else for (let q = x + 1; q < x + w - 1; q++) if (!hallAt(q, y + h) || !hallAt(q, y + h + 1)) on = false;
+    if (on) dark.add(k);
+  }
+  for (const k of dark) lockup(d, ...cells[k], 5, "store");
+  const shops = cells.filter((_, i) => !dark.has(i)).map(([x, y, w, h]) => {
     const kind = g.pick(["shop", "shop", "wear", "food", "store"]);
     d.rectSolid(x, y, w, h, OPEN);
     return enterable(d, x, y, w, h, kind === "food" ? S.tile : S.wood, kind, g.pick([4, 4, 5]), g.int(2, 3));

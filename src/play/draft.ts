@@ -20,7 +20,7 @@ export class Draft {
     let el: HTMLElement; const go = () => this.pick(i + 1, el), at = `--i:${i}`, k = h("kbd", null, String(i + 1));
     if (o.kind !== "find") {
       const w = o.kind === "weapon" ? WEAPONS[o.id as keyof typeof WEAPONS] : null, b = w ?? BELLS[o.id as keyof typeof BELLS] ?? GADGETS[o.id as keyof typeof GADGETS], was = w ? s.weapon.name : "";
-      return (el = h("button.dc", { class: "f-iron", style: at, onclick: go }, h("div.di", null, thing(o.id, 64, o.id)), h("div.dt", null, h("div.dh", null, h("em", null, w ? "Weapon" : o.kind === "bell" ? "Bell" : "Gadget"), h("mark", null, "New")), h("b", null, b?.name ?? o.id), h("p", null, b?.line ?? ""), h("small", null, was ? `Replaces your ${was}` : "Replaces the one you carry")), k));
+      return (el = h("button.dc", { class: "f-iron", style: at, onclick: go }, h("div.di", null, thing(o.id, 64, o.id)), h("div.dt", null, h("div.dh", null, h("em", null, w ? "Weapon" : o.kind === "bell" ? "Bell" : "Gadget"), h("mark", null, "New")), h("b", null, b?.name ?? o.id), h("p", null, b?.line ?? ""), h("small", null, was ? (s.kit.builds.length < 2 || s.kit.guns.length < 2 ? "Goes in your bag" : `Takes the place of your ${was}`) : "Replaces the one you carry")), k));
     }
     const f = FIND_BY_ID[o.id], F = FAMILIES[f.fam], c = familyCount(s.finds, f.fam), have = s.finds.filter((q) => q === f.id).length, full = c === 2;
     return (el = h("button.dc", { class: `f-${f.fam}${full ? " set" : ""}`, style: at, onclick: go }, h("div.di", null, findArt(f.id, f.fam, 64)), h("div.dt", null, h("div.dh", null, h("em", null, F.name), h("mark", { class: have ? "up" : "" }, have ? `Level ${have + 1}` : "New")), h("b", null, f.name), h("p", null, numbers(f.line)),

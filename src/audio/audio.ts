@@ -125,7 +125,7 @@ export class GameAudio {
     this.applyVolumes();
   }
 
-  private dull: BiquadFilterNode | null = null; private hurt = false; private away = false; private ends: number[] = [];
+  private dull: BiquadFilterNode | null = null; private hurt = false; private thin = 1; private away = false; private ends: number[] = [];
   /** badly hurt: music and place sound go dull, so the heartbeat and the dead stand out */
   setHurt(on: boolean): void { if (on === this.hurt) return; this.hurt = on; if (this.ctx && this.dull) this.dull.frequency.setTargetAtTime(on ? 750 : 20000, this.ctx.currentTime, on ? 0.25 : 0.5); }
 
@@ -280,6 +280,32 @@ export class GameAudio {
     act.push(v); this.voices.set(name, act); this.ends.push(v.end);
   }
 
+  /** A made sound: a tone that slides from one pitch to another and dies away. For weight under a blast, and for notes that must be exactly in tune. */
+  tone(o: { f0: number; f1?: number; dur: number; vol: number; type?: OscillatorType; delay?: number; attack?: number; x?: number; y?: number; far?: number }): void {
+    const c = this.ctx; if (!c || c.state !== "running" || typeof c.createOscillator !== "function") return;
+    const [lv, pn] = this.spatial(o, { ...RULE, near: 8, far: o.far ?? 45 }), v = o.vol * lv, t = c.currentTime + (o.delay ?? 0); if (v < 0.01 || this.made >= 14) return; this.made++;
+    const s = c.createOscillator(), g = c.createGain(), p = this.panner(pn), a = o.attack ?? 0.005; s.type = o.type ?? "sine"; s.frequency.setValueAtTime(o.f0, t); if (o.f1) s.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur * 0.8);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0008, t + o.dur); s.connect(g); if (p) { g.connect(p); p.connect(this.out.sfx); } else g.connect(this.out.sfx);
+    s.start(t); s.stop(t + o.dur + 0.03); s.onended = () => { this.made--; g.disconnect(); p?.disconnect(); };
+  }
+  private made = 0; private air: AudioBuffer | null = null; private low: { gain: GainNode; f: BiquadFilterNode; pan: StereoPannerNode | null; src: AudioBufferSourceNode } | null = null;
+  private noise(): AudioBuffer | null {
+    const c = this.ctx!; if (this.air || typeof c.createBuffer !== "function") return this.air; const n = Math.floor(c.sampleRate * 2.2), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); let q = 0; for (let i = 0; i < n; i++) { q = (q + (Math.random() * 2 - 1) * 0.06) / 1.012; d[i] = q * 2.4; } const e = Math.floor(n * 0.08); for (let i = 0; i < e; i++) d[i] = d[i] * (i / e) + d[n - e + i] * (1 - i / e); return (this.air = b); // the end is folded into the start, so the loop has no seam
+  }
+  /** A breath of dull noise: the push of air after a blast, a swirl, a roar far away. f0 to f1 is how bright it is. */
+  gust(o: { f0: number; f1: number; dur: number; vol: number; delay?: number; attack?: number; x?: number; y?: number; far?: number }): void {
+    const c = this.ctx; if (!c || c.state !== "running" || this.made >= 14) return; const b = this.noise(); if (!b) return;
+    const [lv, pn] = this.spatial(o, { ...RULE, near: 8, far: o.far ?? 45 }), v = o.vol * lv, t = c.currentTime + (o.delay ?? 0); if (v < 0.01) return; this.made++;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = this.panner(pn); s.buffer = b; s.loop = true; f.type = "lowpass"; f.Q.value = 0.8; f.frequency.setValueAtTime(o.f0, t); f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + (o.attack ?? 0.01)); g.gain.exponentialRampToValueAtTime(0.0008, t + o.dur); s.connect(f); f.connect(g); if (p) { g.connect(p); p.connect(this.out.sfx); } else g.connect(this.out.sfx);
+    s.start(t, Math.random()); s.stop(t + o.dur + 0.03); s.onended = () => { this.made--; f.disconnect(); g.disconnect(); p?.disconnect(); };
+  }
+  /** The rumble of many feet, from 0 to 1, and which side it comes from, -1 to 1. Call it a few times a second. */
+  rumble(v: number, side = 0): void {
+    const c = this.ctx; if (!c || c.state !== "running") return; if (!this.low) { if (v < 0.02) return; const b = this.noise(); if (!b) return; const src = c.createBufferSource(), f = c.createBiquadFilter(), gain = c.createGain(), pan = this.panner(0); src.buffer = b; src.loop = true; f.type = "lowpass"; f.frequency.value = 90; f.Q.value = 1.1; gain.gain.value = 0; src.connect(f); f.connect(gain); if (pan) { gain.connect(pan); pan.connect(this.out.sfx); } else gain.connect(this.out.sfx); src.start(); this.low = { gain, f, pan, src }; }
+    const q = this.low, t = c.currentTime; v = Math.min(1, Math.max(0, v)); q.gain.gain.setTargetAtTime(v * 0.85, t, 0.35); q.f.frequency.setTargetAtTime(70 + v * 130, t, 0.35); q.pan?.pan.setTargetAtTime(Math.max(-0.7, Math.min(0.7, side)), t, 0.3);
+  }
+
   /** Starts a named loop under an id, or moves and re-levels it if that id is already running. */
   loop(name: string, id: string, o: LoopOpts = {}): void {
     const old = this.wanted.get(id);
@@ -383,7 +409,12 @@ export class GameAudio {
     for (const f of [...this.ready.keys()]) if (/^(mus|amb)_/.test(f) && !keep.has(f)) { this.ready.delete(f); this.bufs.delete(f); }
   }
 
-  private trackLevels(): number[] { return this.mode === "zone" ? layerGains(this.stir, this.hidden) : [1]; }
+  private trackLevels(): number[] { if (this.mode !== "zone") return [1]; const g = layerGains(this.stir, this.hidden), k = this.thin; return [g[0] * (0.6 + 0.4 * k), g[1] * k, g[2] * k, g[3] * k]; }
+  /** the crowd is beaten: the upper layers fall away and creep back over some seconds */
+  breathe(sec: number): void { this.thin = 0.12; this.relevel(0.5); clearTimeout(this.thinT); this.thinT = setTimeout(() => { this.thin = 1; this.relevel(2.2); }, sec * 1000); }
+  /** at once back to full, when the next crowd comes */
+  wake(): void { if (this.thin === 1) return; clearTimeout(this.thinT); this.thin = 1; this.relevel(0.3); }
+  private thinT: ReturnType<typeof setTimeout> | undefined;
 
   private relevel(tc: number): void {
     if (!this.ctx || this.mode !== "zone") return;

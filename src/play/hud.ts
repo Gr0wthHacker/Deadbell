@@ -6,6 +6,9 @@ import { St } from "../core/sim";
 import { h, ic, n } from "../ui/screens/dom";
 import { B } from "../core/contract";
 import type { View } from "../render/view";
+import { TRICKS, type TrickId } from "../core/tricks";
+import { gunOf, PARTS, tryWeld } from "../core/parts";
+import { Bench, gunArt, Table } from "./bench";
 import { mouse, hazard, stirBell, thing } from "./art";
 import { Draft } from "./draft";
 import { Floats } from "./floats";
@@ -16,7 +19,15 @@ import { Teacher, type Memo } from "./lessons";
 const STIR_LINE = ["", "They are listening", "They are gathering", "Every street hears you", "The dead are pouring in", "Something old has woken"];
 /** what the city offers, told once each when it is first close */
 const TELL: [string, Haz["k"], number, string, string][] = [["h_drum", "drum", 4, "Drum", "Shoot it, or dash into it and it rolls"], ["h_wall", "wall", 5, "Cracked wall", "A drum, a car or a mine beside it opens a way through"], ["h_fall", "fall", 5, "It can come down", "It falls on a crowd, then blocks the way"], ["h_hydrant", "hydrant", 5, "Hydrant", "Water slows them, stops fires and carries current"]];
-const EVENTS: Record<string, [string, string]> = { drop: ["Supply drop", "Everyone heard it"], herd: ["A herd is crossing", "Stay quiet, or steer it"], cut: ["Lights out", "They come back in a while"], ally: ["A Ringer needs help", "Follow the green pointer"], dog: ["A dog found you", "It sniffs out caches"], trader: ["A trader is here", "12 scrap buys a find"] };
+/** each Ringer's signature move */
+export const BIG: Record<string, { name: string; line: string; pic: string }> = {
+  mara: { name: "The Great Bell", line: "Flings everything away and stuns it", pic: "bell_ship" },
+  wren: { name: "Gone", line: "Six seconds unseen. Walk up and take them down", pic: "smoke" },
+  odell: { name: "Crescendo", line: "Seven seconds of double speed and no reloading", pic: "musicbox" },
+  ash: { name: "Ring of Fire", line: "Fire bursts out and keeps burning around you", pic: "firebomb" },
+};
+const SIDE = (dx: number, dy: number) => (Math.abs(dx) > Math.abs(dy) * 1.8 ? (dx > 0 ? "the right" : "the left") : Math.abs(dy) > Math.abs(dx) * 1.8 ? (dy > 0 ? "below" : "above") : `${dy > 0 ? "below" : "above"} on the ${dx > 0 ? "right" : "left"}`);
+const EVENTS: Record<string, [string, string]> = { drop: ["Supply drop", "Everyone heard it"], herd: ["A herd is crossing", "Stay quiet, or steer it"], cut: ["Lights out", "They come back in a while"], ally: ["A Ringer needs help", "Follow the green pointer"], dog: ["A dog found you", "It sniffs out caches"], trader: ["A trader is here", "Spend scrap from this ride"] };
 const HINT: Record<string, string> = { drum: "Blow the drum", car: "Blow the car", alarm: "Car alarm", oil: "Light the oil", crane: "Drop the crane", gas: "Light the gas", hydrant: "Burst the hydrant" };
 const FELL: Record<string, string> = { oldtown: "Topple the statue", galleria: "Topple the statue", rows: "Fell the tree", pinewood: "Fell the tree", port: "Drop the light mast", switchyard: "Drop the signal" };
 /** what to do about harm that is not a bite, said once in a while */
@@ -33,7 +44,7 @@ export class Hud {
   onPause: () => void = () => {}; onMet: (id: string) => void = () => {}; onLesson: (done: boolean) => void = () => {};
   constructor(root: HTMLElement, private c: Controls, private o: { left: boolean; teach: boolean; met: string[]; buttons: number }) {
     const q = this.q; for (const m of o.met) this.met.add(m); this.floats.still = this.still;
-    const PAD: Record<string, string> = { trig: "X", gad: "LB", gun: "RT", swap: "Y", dash: "A", bell: "RB" }, token = (k: string, cls: string, label: string, kc: string, ...kids: any[]) => (q[k] = h("button.rb." + cls, { "aria-label": label }, ...kids, kc && h("kbd", null, kc), h("kbd.pb", null, PAD[k]))), word = (t: string) => h("em.w", null, t), sweep = (k: string) => (q[k] = circle("cd", 21, PIE));
+    const PAD: Record<string, string> = { trig: "X", gad: "LB", gun: "RT", swap: "Y", dash: "A", bell: "RB", toll: "L3" }, token = (k: string, cls: string, label: string, kc: string, ...kids: any[]) => (q[k] = h("button.rb." + cls, { "aria-label": label }, ...kids, kc && h("kbd", null, kc), h("kbd.pb", null, PAD[k]))), word = (t: string) => h("em.w", null, t), sweep = (k: string) => (q[k] = circle("cd", 21, PIE));
     this.map = document.createElement("canvas"); this.map.width = this.map.height = 176;
     this.el = h("div.hud", { class: o.left ? "lefty" : "" },
       (q.vig = div("vig", h("i"))), this.floats.el, (q.arrows = div("edge")), (q.goal = h("div.goal", { "aria-hidden": "true" }, h("i.ptr"), (q.goalp = h("span.gp")), (q.goald = h("b"))), (q.errand = h("div.goal.errand", { "aria-hidden": "true" }, h("i.ptr"), (q.errandp = h("span.gp")), (q.errandd = h("b"))))), (this.threats = Array.from({ length: 3 }, () => { const p = h("span.gp"); return { e: h("div.threat", { "aria-hidden": "true" }, h("i.ptr"), p), p, k: "" }; })).map((t) => t.e),
@@ -44,11 +55,13 @@ export class Hud {
       (q.tip = div("tip", (q.tipp = h("span.gp")), (q.tipt = h("span.tt")))), (q.work = div("work", (q.workt = h("span")), div("wb", (q.workb = h("i"))))), (q.hear = div("hear", ic("noise", 22), (q.hearn = h("b")), (q.heart = h("span")))),
       (q.stick = div("stick", h("i.zone"), (q.knob = h("i.knob")))),
       (q.pad = h("div.btns", { style: `--b:${o.buttons}` }, token("trig", "trig", "Set off", "G", (q.trigi = h("span.i")), (q.trign = h("b.n")), (q.trigt = h("span.tl2"))), token("gad", "gad", "Gadget", "Q", (q.gadi = h("span.i")), (q.gadn = h("b.n")), word("Gadget")), token("gun", "gun", "Shoot", "", (q.swi = h("span.i")), sweep("scd"), (q.ammo = h("b.n")), h("span.kb", null, mouse()), word("Shoot")), token("swap", "swap", "Swap weapon", "X", (q.oth = h("span.i")), ic("swap", 20), word("Swap")), token("dash", "dash", "Dash", "Space", h("span.i", null, ic("dash", 40)), sweep("dcd"), word("Dash")), token("bell", "bell", "Throw bell", "", (q.belli = h("span.i")), sweep("bcd"), (q.belln = h("b.n")), h("span.kb", null, mouse(true), h("kbd", null, "E")), word("Bell")),
+        token("toll", "toll", "Big move", "V", (q.tolli = h("span.i")), (q.tollr = circle("tr2", 46, RING)), word("Big move")),
+        (q.benchb = h("button.auto.benchb", { "aria-label": "Weld bench" }, h("kbd", null, "T"), h("kbd.pb", null, "Down"), h("span", null, "Bench"), (q.benchn = h("b")))),
         (q.autob = h("button.auto", { role: "switch", "aria-label": "Auto-fire" }, h("kbd", null, "C"), h("kbd.pb", null, "B"), h("span", null, "Auto-fire"), (q.autov = h("b")))), h("div.more", null, h("span", null, h("kbd", null, "Shift"), "Creep"), h("span", null, h("kbd", null, "R"), "Reload")))));
     this.teach = new Teacher(o.teach, () => c.touch, (id) => (id === "stick" ? q.stick : id === "job" ? q.job : q[id] ?? null)); this.teach.onDone = () => this.onLesson(true); this.el.append(this.teach.el, this.street.el); root.append(this.el);
     for (let i = 0; i < 7; i++) { const d = h("i.dg", null, h("em", null, "0123456789".split("").map((x) => h("u", null, x)))); this.digits.push(d); q.score.append(d); if (i === 0 || i === 3) q.score.append(h("s", null, ",")); }
     c.bindAim(q.bell, "bell"); c.bindAim(q.gad, "gadget"); c.bindTap(q.dash, () => c.tap(B.dash)); c.bindTap(q.trig, () => { this.memo.sets++; c.tap(B.trigger); }); c.bindTap(q.pause, () => this.onPause()); c.bindTap(q.mapbox, () => { this.big = !this.big; q.mapbox.classList.toggle("big", this.big); });
-    c.bindFire(q.gun); c.bindTap(q.swap, () => c.tap(B.swap)); c.bindTap(q.autob, () => c.setAuto(!c.auto));
+    c.bindFire(q.gun); c.bindTap(q.swap, () => c.tap(B.swap)); c.bindTap(q.autob, () => c.setAuto(!c.auto)); c.bindTap(q.toll, () => { c.call = 1; }); c.bindTap(q.benchb, () => { c.call = 2; });
     c.onStick = (s) => { q.stick.classList.toggle("on", s.on); if (s.on) { q.stick.style.left = `${s.x}px`; q.stick.style.top = `${s.y}px`; q.stick.style.right = q.stick.style.bottom = "auto"; } else q.stick.style.left = q.stick.style.right = q.stick.style.top = q.stick.style.bottom = ""; q.knob.style.transform = `translate(${s.dx}px,${s.dy}px)`; };
   }
   /** the player turned shooting on its own on or off */
@@ -60,7 +73,7 @@ export class Hud {
   private kick(k: string, c: string) { const e = this.q[k]; e.classList.remove(c); void e.offsetWidth; e.classList.add(c); }
   /** a press that could not work: the button shakes its head */
   deny(k: string) { if (this.clock - this.denyAt < 0.25) return; this.denyAt = this.clock; this.q[k].animate?.(this.still ? [{ opacity: 0.4 }, { opacity: 1 }] : [{ transform: "translateX(-5px)" }, { transform: "translateX(5px)" }, { transform: "translateX(-3px)" }, { transform: "none" }], { duration: 170 }); }
-  private denyAt = -9; private tellAt = 0;
+  private desk: Bench | Table | null = null; private deskKey: unknown = null; private weldT = 0; private denyAt = -9; private tellAt = 0;
   private turn(e: HTMLElement, k: string, a: number) { const v = `rotate(${a.toFixed(2)}rad)`; if (this.was[k + "r"] !== v) { this.was[k + "r"] = v; (e.firstElementChild as HTMLElement).style.transform = v; } }
   private put(k: string, name: string, make: () => HTMLElement) { const id = k + "#"; if (this.was[id] !== name) { this.was[id] = name; this.q[k].replaceChildren(make()); } }
   private sweep(k: string, left: number) { const v = `${(Math.max(0, Math.min(1, left)) * PIE).toFixed(1)} ${PIE.toFixed(1)}`; if (this.was[k] !== v) { this.was[k] = v; (this.q[k].firstElementChild as SVGElement).setAttribute("stroke-dasharray", v); } }
@@ -75,11 +88,14 @@ export class Hud {
   private intro(dt: number, moved: boolean) { if (this.introT < 0) return; this.introT += dt; if (this.introT > 1.75 || (moved && this.introT > 0.35)) { this.introT = -1; this.q.intro.classList.replace("show", "gone"); setTimeout(() => this.q.intro.remove(), 320); } }
 
   events(evs: Ev[], s: Sim) {
-    this.floats.events(evs, s, this.clock);
+    this.floats.events(evs, s, this.clock); if (this.desk) this.desk.update(evs);
     for (const e of evs) streetSay(e, (t, sub, k) => this.say(t, sub, k));
     for (const e of evs) switch (e.t) {
       case "stir": this.say(STIR_LINE[e.n!], `Score ×${STIR_MULT[e.n!]}`, "stir"); this.kick("stir", "pop"); break;
-      case "event": { const [t, sub] = EVENTS[e.k!] ?? ["", ""]; this.say(t, e.k === "trader" ? `${sub}. You have ${s.scrap}` : sub, "event"); break; } case "peal": this.pealSlam(e.k === "Ring" ? "Ring" : e.k!, (PEALS.find((p) => p.n === e.r)?.score ?? 0) * s.mult); break;
+      case "event": { const [t, sub] = EVENTS[e.k!] ?? ["", ""]; this.say(t, e.k === "trader" ? `${sub}. You have ${s.scrap}` : sub, "event"); break; }
+      case "horde": this.say("A horde is coming", `From ${SIDE(e.x! - s.x, e.y! - s.y)}. Get ready`, "boss"); this.callUntil = Math.min(this.callUntil, this.clock); break; case "hordein": this.say(s.cfg.spec.line > 1 ? "Here they come" : "Here they come", s.cfg.spec.line > 1 ? "Their leader carries a gun" : "", "stir"); break; case "lull": this.say(e.n ? "You broke them" : "The street goes quiet", e.n ? `+${n(e.n)}. A moment to breathe` : "A moment to breathe", e.n ? "peal" : ""); break;
+      case "tollready": this.kick("toll", "ready"); this.say(BIG[s.cfg.ringer].name, this.c.touch ? "Your big move is ready" : `Your big move is ready. Press ${this.c.pads ? "the left stick" : "V"}`, "peal"); break; case "toll": this.say(BIG[s.cfg.ringer].name, e.n && e.n > 4 ? `${e.n} at once` : "", "peal"); break;
+      case "trick": this.say(TRICKS[e.k as TrickId].name, `+${n(e.n!)}${e.r === 1 ? `. ${TRICKS[e.k as TrickId].line}` : ""}`, "peal"); break; case "gotgun": this.say(e.k!, "In your bag. Weld it or swap it on the bench", "event"); break; case "bagfull": this.say("No room for another gun", "Weld one or take it apart on the bench", ""); break; case "leaddown": this.say("Leader down", "Pick up the gun", "peal"); break; case "peal": this.pealSlam(e.k === "Ring" ? "Ring" : e.k!, (PEALS.find((p) => p.n === e.r)?.score ?? 0) * s.mult); break;
       case "boss": this.say(FOES[e.k as FoeId]?.name ?? "", FOES[e.k as FoeId]?.line ?? "", "boss"); break; case "bossdown": this.say("It is down", "", "peal"); break;
       case "jobdone": this.say("Job done", "Ride home from the tram stop", "peal"); break; case "jobfail": this.say("The job is lost", "You can still ride out from the tram stop", "boss"); break;
       case "calltram": this.say("Tram is coming", `Hold the stop for ${Math.round(e.n!)} seconds`, "stir"); break; case "tram": this.say("Get on", "", "peal"); break; case "tramgone": this.say("It left without you", "Call the next one", "boss"); break;
@@ -114,12 +130,13 @@ export class Hud {
     // callouts, one at a time, never over the blind
     if (now > this.callUntil && this.introT < 0) { const c = this.calls.shift(); if (c) { q.callt.textContent = c.t; q.calls.textContent = c.s; q.call.className = "call"; void q.call.offsetWidth; q.call.className = `call show${c.k ? " k-" + c.k : ""}`; this.sayAt = now; this.callUntil = now + (c.s ? 2 : 1.2) * (this.calls.length ? 0.7 : 1); } else if (this.sayAt) { this.sayAt = 0; q.call.classList.remove("show"); } }
     // hints and first meetings
-    this.teach.frame(s, this.memo, dt, this.introT >= 0 || !!s.draft || !!s.over || !!boss); this.el.classList.toggle("teaching", this.teach.busy && !boss);
-    if (!this.teach.on && this.metT <= 0 && !s.draft && !s.over && now > this.tellAt) for (const [id, k, r, t, line] of TELL) if (!this.met.has(id) && s.haz.some((h) => h.k === k && !h.st && (h.x - s.x) ** 2 + (h.y - s.y) ** 2 < r * r && s.los(s.x, s.y, h.x + (k === "wall" ? Math.sign(s.x - h.x) * 0.8 : 0), h.y + (k === "wall" ? Math.sign(s.y - h.y) * 0.8 : 0)))) {
+    this.teach.frame(s, this.memo, dt, this.introT >= 0 || !!s.held || !!s.over || !!boss); this.el.classList.toggle("teaching", this.teach.busy && !boss);
+    if (!this.teach.on && this.metT <= 0 && !s.held && !s.over && now > this.tellAt) for (const [id, k, r, t, line] of TELL) if (!this.met.has(id) && s.haz.some((h) => h.k === k && !h.st && (h.x - s.x) ** 2 + (h.y - s.y) ** 2 < r * r && s.los(s.x, s.y, h.x + (k === "wall" ? Math.sign(s.x - h.x) * 0.8 : 0), h.y + (k === "wall" ? Math.sign(s.y - h.y) * 0.8 : 0)))) {
       this.met.add(id); this.onMet(id); this.tellAt = now + 25; this.put("tipp", id, () => hazard(k)); q.tipt.replaceChildren(h("b", null, t), h("span", null, line)); q.tip.classList.add("show"); this.metT = 5; break; }
     if (!this.teach.on) { if (this.metT <= 0) { for (const f of s.foes) if (f.k !== "drifter" && !this.met.has(f.k) && !f.d.boss && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < 60) { this.met.add(f.k); this.onMet(f.k); this.put("tipp", f.k, () => thing("foe_" + f.k, 48, "boss")); q.tipt.replaceChildren(h("b", null, f.d.name), h("span", null, f.d.line)); q.tip.classList.add("show"); this.metT = 4; break; } if (this.metT <= 0) this.cls("tip", "show", false); } else { this.metT -= dt; if (this.metT <= 0) q.tip.classList.remove("show"); } }
     this.mapT -= dt; if (this.mapT <= 0) { this.mapT = 0.15; this.drawMap(s, tgt); }
-    if (s.draft !== this.draftKey) { this.draftKey = s.draft; this.draft?.leave(!!s.draft); this.draft = null; if (s.draft) { this.draft = new Draft(s, (k) => { this.c.pick = k; }); this.el.append(this.draft.el); } }
+    if (s.draft !== this.draftKey) { this.draftKey = s.draft; this.draft?.leave(!!s.held); this.draft = null; if (s.draft) { this.draft = new Draft(s, (k) => { this.c.pick = k; }); this.el.append(this.draft.el); } }
+    const at = s.draft ? null : s.bench ? s.kit : s.deal; if (at !== this.deskKey) { this.deskKey = at; this.desk?.leave(); this.desk = null; if (at) { const send = (pick: number, aim = 0, dist = 0) => { this.c.order = { pick, aim, dist }; }; this.desk = s.bench ? new Bench(s, send) : new Table(s, send); this.el.append(this.desk.el); } }
   }
   private roll(v: number) {
     const t = String(Math.min(9999999, Math.max(0, v))).padStart(7, "0"), len = String(v).length; if (this.was.rolled === t) return; this.was.rolled = t;
@@ -134,11 +151,14 @@ export class Hud {
   private buttons(s: Sim) {
     const bm = s.bellMax(), full = s.bellCharges >= bm; this.put("belli", s.bell, () => thing(s.bell, 76, s.bell)); this.set("belln", bm > 1 ? String(s.bellCharges) : ""); this.sweep("bcd", full ? 0 : 1 - Math.min(1, s.bellCd / s.bellCdMax())); this.cls("bell", "off", s.bellCharges < 1); this.cls("bell", "lit", s.bellCharges > 0);
     this.sweep("dcd", s.dashCd > 0 ? s.dashCd / s.dashCdMax() : 0); this.cls("dash", "off", s.dashCd > 0); if (s.gadget) this.put("gadi", s.gadget, () => thing(s.gadget!, 50, s.gadget!)); this.cls("gad", "none", !s.gadget); this.set("gadn", String(s.gadgets)); this.cls("gad", "off", s.gadgets < 1);
-    this.put("swi", s.weapon.id, () => thing(s.weapon.id, 54, s.weapon.id)); const am = s.ammo[s.wi]; this.set("ammo", s.reload > 0 ? "" : String(am)); this.cls("ammo", "few", am <= Math.ceil(s.weapon.mag * 0.25)); this.sweep("scd", s.reload > 0 ? s.reload / (s.weapon.reload * s.mods.reload) : 0); this.cls("gun", "off", s.reload > 0); this.cls("gun", "on", this.c.firing && !s.carry); const two = s.weapons.length > 1; this.cls("swap", "none", !two); if (two) this.put("oth", s.weapons[s.wi ^ 1], () => thing(s.weapons[s.wi ^ 1], 34, s.weapons[s.wi ^ 1])); const auto = this.c.auto ? "On" : "Off"; if (this.was.autov !== auto) { this.set("autov", auto); this.cls("autob", "on", this.c.auto); this.q.autob.setAttribute("aria-checked", String(this.c.auto)); } this.cls("pad", "carry", s.carry);
+    const b0 = s.kit.builds[s.wi], b1 = s.kit.builds[s.wi ^ 1]; this.put("swi", s.weapon.name + b0.parts.length, () => gunArt(b0, 54)); const am = s.ammo[s.wi]; this.set("ammo", s.reload > 0 ? "" : String(am)); this.cls("ammo", "few", am <= Math.ceil(s.weapon.mag * 0.25)); this.sweep("scd", s.reload > 0 ? s.reload / (s.weapon.reload * s.mods.reload) : 0); this.cls("gun", "off", s.reload > 0); this.cls("gun", "on", this.c.firing && !s.carry); const two = s.weapons.length > 1; this.cls("swap", "none", !two); if (two) this.put("oth", gunOf(b1).name + b1.parts.length, () => gunArt(b1, 34)); const auto = this.c.auto ? "On" : "Off"; if (this.was.autov !== auto) { this.set("autov", auto); this.cls("autob", "on", this.c.auto); this.q.autob.setAttribute("aria-checked", String(this.c.auto)); } this.cls("pad", "carry", s.carry);
+    // the big move fills a ring; the bench lights when something fits
+    this.put("tolli", s.cfg.ringer, () => thing(BIG[s.cfg.ringer].pic, 46, "bell")); const tk = s.tollT > 0 ? s.tollT / 7 : s.toll, tv = `${(tk * RING).toFixed(1)} ${RING.toFixed(1)}`; if (this.was.tollr !== tv) { this.was.tollr = tv; (this.q.tollr.firstElementChild as SVGElement).setAttribute("stroke-dasharray", tv); } this.cls("toll", "lit", s.toll >= 1 || s.tollT > 0); this.cls("toll", "off", s.toll < 1 && s.tollT <= 0);
+    const junk = s.kit.parts.length + s.kit.guns.length; this.set("benchn", String(junk)); this.cls("benchb", "none", !junk && !this.met.has("t_bench")); if (this.clock > this.weldT) { this.weldT = this.clock + 0.5; let fit = false; for (let i = 0; i < 4 && !fit; i++) for (let j = 4; j < 12 && !fit; j++) if (j < 6 ? j - 4 < s.kit.guns.length : j - 6 < s.kit.parts.length) fit = tryWeld(s.kit, s.bell, s.gadget, i, j).ok; this.cls("benchb", "on", fit); }
     const hn = s.hint && (s.hint.n > 0 || s.hint.label === "alarm") && !s.over ? s.hint : null; this.cls("trig", "show", !!hn); if (hn) { this.put("trigi", hn.label, () => hazard(hn.label)); this.set("trigt", hn.label === "fall" ? FELL[s.cfg.spec.biome] : HINT[hn.label] ?? "Set off"); this.set("trign", hn.n ? String(hn.n) : ""); this.cls("trig", "hot", hn.n >= 4); }
   }
   private work(s: Sim, view: View) {
-    let w: { p: number; t: string } | null = null; for (const x of s.sites) if (!x.done && x.p > 0.05 && (x.x - s.x) ** 2 + (x.y - s.y) ** 2 < 7.5) { if (x.k === "breaker") w = { p: x.p / x.need, t: "Restarting" }; if (x.k === "stash") w = { p: x.p / x.need, t: "Opening the stash" }; if (x.k === "radio") w = { p: x.p / x.need, t: "Tuning the radio" }; if (x.k === "bigbell") w = { p: x.p / x.need, t: "Holding the bell still" }; if (x.k === "vault" && !x.on) w = { p: x.p / 1.2, t: "Starting the drill" }; } w ??= streetWork(s); if (!w && s.exitP > 0.05 && s.tramAt < 0) w = { p: s.exitP, t: "Ringing for the tram" }; if (s.trader && s.trader.p > 0 && !s.trader.used) w = { p: s.trader.p / 1.2, t: "Trading 12 scrap" }; if (!w && s.trader && !s.trader.used && s.scrap < 12 && (s.trader.x - s.x) ** 2 + (s.trader.y - s.y) ** 2 < 6) w = { p: s.scrap / 12, t: `${12 - s.scrap} more scrap for a find` };
+    let w: { p: number; t: string } | null = null; for (const x of s.sites) if (!x.done && x.p > 0.05 && (x.x - s.x) ** 2 + (x.y - s.y) ** 2 < 7.5) { if (x.k === "breaker") w = { p: x.p / x.need, t: "Restarting" }; if (x.k === "stash") w = { p: x.p / x.need, t: "Opening the stash" }; if (x.k === "radio") w = { p: x.p / x.need, t: "Tuning the radio" }; if (x.k === "bigbell") w = { p: x.p / x.need, t: "Holding the bell still" }; if (x.k === "vault" && !x.on) w = { p: x.p / 1.2, t: "Starting the drill" }; } w ??= streetWork(s); if (!w && s.exitP > 0.05 && s.tramAt < 0) w = { p: s.exitP, t: "Ringing for the tram" }; if (s.trader && s.trader.p > 0 && !s.trader.used) w = { p: s.trader.p / 0.7, t: "Looking over the table" };
     this.cls("work", "show", !!w); if (w) { const p = view.project(s.x, s.y, 0); this.sty("work", "top", `${(p.y + 26).toFixed(0)}px`); this.sty("work", "left", `${p.x.toFixed(0)}px`); this.set("workt", w.t); this.sty("workb", "width", `${Math.min(100, w.p * 100).toFixed(0)}%`); }
   }
   /** where a mark for something out of the picture sits: on the edge, clear of the plates and the buttons */
@@ -149,14 +169,14 @@ export class Hud {
   /** hunters you can't see yet, and the way to the job, at the edge of the picture */
   private edges(s: Sim, dt: number, view: View, tgt: { x: number; y: number; d: number } | null) {
     const W = view.width, H = view.height, me = view.project(s.x, s.y, 0.8), out = (p: { x: number; y: number }, m = -4) => p.x < m || p.x > W - m || p.y < m || p.y > H - m, g = this.q.goal;
-    const gp = tgt && !s.over && !s.draft ? view.project(tgt.x, tgt.y, 0.5) : null, on = !!gp && tgt!.d > 5 && out(gp, 26); this.cls("goal", "show", on);
+    const gp = tgt && !s.over && !s.held ? view.project(tgt.x, tgt.y, 0.5) : null, on = !!gp && tgt!.d > 5 && out(gp, 26); this.cls("goal", "show", on);
     if (on) { const e = this.rim(view, me, gp!.x, gp!.y, 34), name = s.exitOpen || s.carry ? "tab_ride" : "job_" + s.job; this.put("goalp", name, () => thing(name, 36, s.exitOpen || s.carry ? "tram" : s.job)); this.set("goald", `${Math.round(tgt!.d)} m`); this.cls("goal", "up", e.y > H * 0.6); this.sty("goal", "transform", `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`); this.turn(g, "goal", e.a); }
     this.street.frame(s, view, (x, y) => this.rim(view, me, x, y, 34), on ? gp : null);
     // the way to a trader, a supply drop or a Ringer in trouble, apart from the way to the job
-    const mk = !s.over && !s.draft ? s.marker : null, mp = mk ? view.project(mk.x, mk.y, 0.8) : null, far = !!mp && out(mp, 26); this.cls("errand", "show", far);
+    const mk = !s.over && !s.held ? s.marker : null, mp = mk ? view.project(mk.x, mk.y, 0.8) : null, far = !!mp && out(mp, 26); this.cls("errand", "show", far);
     if (mk && mp && far) { const e = this.rim(view, me, mp.x, mp.y, 34); if (on) { const g0 = this.rim(view, me, gp!.x, gp!.y, 34); if (Math.hypot(g0.x - e.x, g0.y - e.y) < 58) e.y += e.y > H / 2 ? -62 : 62; } this.put("errandp", mk.k, () => (mk.k === "trader" ? thing("scrap", 32, "scrap") : mk.k === "ally" ? thing("face_" + (s.cfg.ringer === "wren" ? "mara" : "wren"), 40, "person") : thing(mk.k === "drop" ? "chest" : "cache_none", 34, "lock"))); this.set("errandd", `${Math.round(Math.hypot(mk.x - s.x, mk.y - s.y))} m`); this.cls("errand", "up", e.y > H * 0.6); this.sty("errand", "transform", `translate(${e.x.toFixed(0)}px,${e.y.toFixed(0)}px)`); this.turn(this.q.errand, "errand", e.a); }
     this.threatT -= dt; if (this.threatT > 0) return; this.threatT = 0.1; const by = new Map<number, { w: number; k: string; kw: number; x: number; y: number; d: number }>();
-    if (!s.over && !s.draft) for (const f of s.foes) {
+    if (!s.over && !s.held) for (const f of s.foes) {
       const heavy = f.d.boss ? 40 : f.k === "marked" ? 20 : f.k === "slab" ? 6 : f.k === "crier" || f.k === "gob" ? 3 : f.d.speed > 4 ? 2 : 1; if (f.st !== St.hunt && f.st !== St.wind && !(f.d.boss && f.st !== St.sleep)) continue; const d = Math.hypot(f.x - s.x, f.y - s.y); if (d > (f.d.boss ? 60 : 22)) continue; const p = view.project(f.x, f.y, 0.9); if (!out(p, -6)) continue;
       const k = Math.round((Math.atan2(f.y - s.y, f.x - s.x) / (Math.PI * 2)) * 8), q = by.get(k) ?? { w: 0, k: f.k, kw: 0, x: 0, y: 0, d: 99 }; q.w += heavy; if (heavy > q.kw) { q.kw = heavy; q.k = f.k; } if (d < q.d) { q.d = d; q.x = p.x; q.y = p.y; } by.set(k, q);
     }

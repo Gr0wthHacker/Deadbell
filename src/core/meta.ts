@@ -7,6 +7,7 @@ import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Bo
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
+import { buyGood, newShop, openShop, readShop, restock, type ShopState } from "./shop";
 import { attackValue, early, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
 
 export const SAVE_VERSION = 3;
@@ -114,7 +115,7 @@ export interface Save {
   lineOpen: number; deepest: number; linesDone: Record<string, number>;
   director: DirectorMemory;
   contracts: Contract[]; contractsDone: number;
-  /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land;
+  /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land; /** today's scrap shop and what is packed for the next line ride, see shop.ts */ shop: ShopState;
   cosmetics: Cosmetics; settings: Settings; tutorial: number; /** things explained once on the way home or at home: scrap, bronze, meds, cores, marks, depot */ told: string[];
   stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
 }
@@ -133,7 +134,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
-    director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(),
+    director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
     cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
   };
@@ -166,7 +167,7 @@ export function loadSave(text: string): Save | null {
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
-  s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); // saves from before the book get one from what they still know
+  s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); s.shop = readShop(o.shop); // saves from before the book get one from what they still know
   if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
   if (!Array.isArray(s.contracts) || s.contracts.length < 3 || s.contracts.length > contractSlots(s) || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
@@ -385,6 +386,10 @@ export const Act = {
   /** Collects waiting stamps in the field book: one entry, or all of them. */
   stamp(s: Save, key = ""): Outcome { return takeStamps(s, key) ? "" : "Nothing to stamp yet"; },
   landmark(s: Save, id: LandId): Outcome { const why = buildLand(s, id); if (!why) fillContracts(s); return why; },
+  /** The scrap shop. day is today where the record is kept, never what a phone says it is. */
+  shopOpen(s: Save, day: string): Outcome { return openShop(s, day); },
+  shopBuy(s: Save, ref: string, day: string): Outcome { return buyGood(s, ref, day); },
+  shopRestock(s: Save, ref: string, day: string): Outcome { return restock(s, ref, day); },
 };
 
 /** Best next upgrade the player can pay for now, so no screen is a dead end. */

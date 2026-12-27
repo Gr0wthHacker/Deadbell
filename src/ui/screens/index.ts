@@ -4,6 +4,8 @@ import { mountBook, mountLandmarks } from "./book";
 import { mountBoards, mountEvents } from "./boards";
 import { mountFindGuild, mountGuild, mountGuildSet, mountMembers, mountRaid, mountWar } from "./guild";
 import { mountContracts, mountHome, mountLines, mountPower } from "./play";
+import { mountGuide } from "./guide";
+import { mountShop } from "./shop";
 import { mountProfile, mountSettings, mountStore } from "./you";
 
 export { mountHaul, mountRoute } from "./play";
@@ -31,6 +33,8 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "settings": return mountSettings(root, app);
     case "profile": return mountProfile(root, app);
     case "book": return mountBook(root, app, arg as any);
+    case "guide": return mountGuide(root, app, arg as string | undefined);
+    case "shop": return mountShop(root, app);
     case "landmarks": return mountLandmarks(root, app, arg as any);
   }
 }

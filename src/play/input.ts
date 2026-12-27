@@ -21,7 +21,7 @@ export class Controls {
   padAim: { dx: number; dy: number; d: number } | null = null;
   /** where the mouse points, in world meters from the player */
   mouse: { dx: number; dy: number; used: boolean } = { dx: 0, dy: 0, used: false };
-  pick = 0; quit = false; lefty = false;
+  pick = 0; /** asked for: 1 the big move, 2 the bench */ call: 0 | 1 | 2 = 0; /** an order to the open bench or table */ order: { pick: number; aim: number; dist: number } | null = null; quit = false; lefty = false;
   /** one-thumb play: a tap on the button side throws, a quick swipe dashes */
   thumb = false;
 
@@ -105,10 +105,10 @@ export class Controls {
     const k = e.code; if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.pads = false; this.keys.add(k); this.onFirst?.();
     if (k === "Escape" && this.aim) { this.aim = null; this.press = null; return; }
     if (k === "Escape" || k === "KeyP") this.onPause?.();
-    const n = "Digit1 Digit2 Digit3 KeyR Digit0".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1);
+    const n = "Digit1 Digit2 Digit3 KeyR Digit0 Digit4 KeyT".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1);
     if (!this.enabled) return; if (/^(Key[WASD]|Arrow)/.test(k)) this.device(false);
     if (k === "Space") this.tap(B.dash); if (k === "KeyE") this.ready("bell", "keys", k); if (k === "KeyQ" || k === "KeyF") this.ready("gadget", "keys", k);
-    if (k === "KeyX") this.tap(B.swap); if (k === "KeyG") this.tap(B.trigger); if (k === "KeyC") this.setAuto(!this.auto); if (k === "KeyR") this.reload(); if (k === "KeyH") this.onHelp?.(); if (k === "Enter") this.late = 8;
+    if (k === "KeyX") this.tap(B.swap); if (k === "KeyG") this.tap(B.trigger); if (k === "KeyC") this.setAuto(!this.auto); if (k === "KeyR") this.reload(); if (k === "KeyV") this.call = 1; if (k === "KeyT") this.call = 2; if (k === "KeyH") this.onHelp?.(); if (k === "Enter") this.late = 8;
   }
   private mouseShoot(on: boolean) { if (on) { this.pads = false; this.mouse.used = true; this.late = 8; } this.mouseFire = on; }
   reload() { if (this.enabled && !this.pick) this.pick = 6; }
@@ -148,7 +148,7 @@ export class Controls {
   get firing() { return !!this.fire || this.mouseFire || this.padFire || this.keys.has("Enter"); }
 
   /** lets go of everything held: keys, stick, a throw being aimed, and presses not yet used */
-  release() { this.keys.clear(); this.lift(); this.press = this.fire = null; this.aim = null; this.mouseFire = this.padFire = false; this.late = 0; this.queue = this.kept = 0; this.throws = []; this.flick = null; this.pick = 0; this.sx = this.sy = 0; }
+  release() { this.keys.clear(); this.lift(); this.press = this.fire = null; this.aim = null; this.mouseFire = this.padFire = false; this.late = 0; this.queue = this.kept = 0; this.throws = []; this.flick = null; this.pick = 0; this.call = 0; this.order = null; this.sx = this.sy = 0; }
 
   // ---------------------------------------------------------------- buttons on the glass
   /** makes a button that throws on a tap and aims on a drag */
@@ -175,7 +175,7 @@ export class Controls {
     // hold a bumper to aim with the right stick, let go to throw
     for (const [i, what] of [[5, "bell"], [6, "bell"], [4, "gadget"]] as const) { if (hit(i)) this.ready(what, "pad", String(i)); if (let_(i) && this.aim?.by === "pad" && this.aim.key === String(i)) this.finish(); }
     if (hit(7)) this.late = 8; this.padFire = now[7] ?? false;
-    if (hit(14)) this.onKeyPick?.(1); if (hit(12)) this.onKeyPick?.(2); if (hit(15)) this.onKeyPick?.(3); if (hit(11)) this.reload();
+    if (hit(14)) this.onKeyPick?.(1); if (hit(12)) this.onKeyPick?.(2); if (hit(15)) this.onKeyPick?.(3); if (hit(11)) this.reload(); if (hit(10)) this.call = 1; if (hit(13)) this.call = 2;
     this.padWas = now; const x = g.axes[0] ?? 0, y = g.axes[1] ?? 0; return Math.hypot(x, y) > 0.2 ? { x, y } : null;
   }
   poll() { this.padXY = this.gamepad(); }
@@ -193,7 +193,7 @@ export class Controls {
     // a quick tap on fire gets its one shot even if the gun needs a moment
     const now = this.shooting(); if (now) this.lastFire = now; const shoot = now ?? (this.late > 0 ? this.lastFire : null); if (this.late > 0) { this.late--; if (!this.can || this.can(B.fire) === "yes") this.late = 0; }
     const i: Input = { dir: mag ? q64(x, y) : 0, mag, b: b | (this.auto ? 0 : B.hold) | (shoot ? B.fire : 0) | (this.quit ? B.quit : 0), aim: 0, dist: 0, pick: this.pick }; this.pick = 0;
-    if (thrown) { i.aim = t.a; i.dist = t.d; } else if (shoot) { i.aim = steps(shoot.a, AIM); i.dist = shoot.d ? far(shoot.d) : 0; } return i;
+    if (thrown) { i.aim = t.a; i.dist = t.d; } else if (this.call && !i.pick) { i.pick = 7; i.aim = this.call === 2 ? 1 : 0; i.b &= ~(B.fire | B.bell | B.gadget); this.call = 0; } else if (shoot) { i.aim = steps(shoot.a, AIM); i.dist = shoot.d ? far(shoot.d) : 0; } return i;
   }
   dispose() { for (const f of this.off) f(); }
 }

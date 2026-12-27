@@ -21,6 +21,10 @@ export interface AddOpts {
   far?: boolean;
   /** 0 solid to 1 gone */
   fade?: number;
+  /** tips the whole body about its feet, forward is positive, radians */
+  pitch?: number;
+  /** above 0 flattens and widens, below 0 stretches */
+  squash?: number;
 }
 
 const VERT_PARS = /* glsl */ `
@@ -49,18 +53,19 @@ void bSkin(out vec4 R0, out vec4 R1, out vec4 R2) {
   }
 }
 vec4 gR0, gR1, gR2;
+vec3 bPitch(vec3 p) { if (iUpper.w == 0.0) return p; float c = cos(iUpper.w), s = sin(iUpper.w); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
 vec3 bTurn(vec3 p) { float c = cos(iPos.w), s = sin(iPos.w); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
 `;
 const VERT_NORMAL = /* glsl */ `
 bSkin(gR0, gR1, gR2);
-vec3 objectNormal = bTurn(normalize(vec3(dot(gR0.xyz, normal), dot(gR1.xyz, normal), dot(gR2.xyz, normal))));
+vec3 objectNormal = bTurn(bPitch(normalize(vec3(dot(gR0.xyz, normal), dot(gR1.xyz, normal), dot(gR2.xyz, normal)))));
 `;
 const VERT_POS = /* glsl */ `
 #ifndef HAS_SKIN_ROWS
 bSkin(gR0, gR1, gR2);
 #endif
 vec4 bp = vec4(position, 1.0);
-vec3 transformed = bTurn(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)) * iAnim.w) + iPos.xyz;
+vec3 transformed = bTurn(bPitch(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)) * iAnim.w * vec3(1.0 + iFx.w * 0.6, 1.0 - iFx.w, 1.0 + iFx.w * 0.6))) + iPos.xyz;
 vSurf = aMat; vFx = iFx.xyz; vTintC = iTint; vRest = position;
 `;
 const FRAG_PARS = /* glsl */ `
@@ -179,12 +184,12 @@ export class Crowd {
     const t = this.baked.tracks[name], i = b.n++, k = i * 4;
     b.pos[k] = x; b.pos[k + 1] = y; b.pos[k + 2] = z; b.pos[k + 3] = yaw;
     b.anim[k] = frameAt(t[clip]!, time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
-    b.upper[k + 1] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = 0; b.tint[i * 3] = b.tint[i * 3 + 1] = b.tint[i * 3 + 2] = 1;
+    b.upper[k + 1] = b.upper[k + 3] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = b.fx[k + 3] = 0; b.tint[i * 3] = b.tint[i * 3 + 1] = b.tint[i * 3 + 2] = 1;
     if (!o) return;
     if (o.clipB && o.blend) { b.anim[k + 1] = frameAt(t[o.clipB]!, o.timeB ?? 0); b.anim[k + 2] = o.blend; }
     if (o.scale) b.anim[k + 3] = o.scale;
     if (o.upper) { b.upper[k] = frameAt(t[o.upper]!, o.timeU ?? 0); b.upper[k + 1] = o.upperW ?? 1; b.upper[k + 2] = o.twist ?? 0; }
-    if (o.flash) b.fx[k] = o.flash; if (o.burn) b.fx[k + 1] = o.burn; if (o.fade) b.fx[k + 2] = o.fade;
+    if (o.flash) b.fx[k] = o.flash; if (o.burn) b.fx[k + 1] = o.burn; if (o.fade) b.fx[k + 2] = o.fade; if (o.pitch) b.upper[k + 3] = o.pitch; if (o.squash) b.fx[k + 3] = o.squash;
     if (o.tint !== undefined) { const c = this.c.setHex(o.tint); b.tint[i * 3] = c.r; b.tint[i * 3 + 1] = c.g; b.tint[i * 3 + 2] = c.b; }
   }
   end() {

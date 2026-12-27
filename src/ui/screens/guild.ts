@@ -6,6 +6,7 @@ import { NO_HALL, power } from "../../core/meta";
 import { hashStr } from "../../core/rng";
 import { dayKey, msToNextDay, startRun, weekday } from "../../core/route";
 import { pic } from "../pics";
+import { mark } from "../tips";
 import type { App } from "./app";
 import { bar, h, ic, n, screen, still, sure, ticks, trouble, until } from "./dom";
 
@@ -75,7 +76,7 @@ const who = (g: Guild) => (g.practice ? "Practice guild, run by the game" : g.me
 export function mountGuild(root: HTMLElement, app: App, tab: Tab = "hall", room?: RoomId): void {
   const g = app.guild;
   if (!g) return void mountFindGuild(root, app);
-  screen(root, app, { title: g.name, sub: `${BRACKETS[guildBracket(g)].name} bracket, ${n(guildPower(g))} Power`, line: who(g), tab: "guild", lead: banner(g, 62), cls: `g ${tab === "hall" ? "g-hall" : ""} ${tab === "hall" && app.stage ? "see" : ""} ${room ? "g-calm" : ""}` },
+  screen(root, app, { title: g.name, sub: `${BRACKETS[guildBracket(g)].name} bracket, ${n(guildPower(g))} Power`, line: who(g), why: "word:bracket", tab: "guild", lead: banner(g, 62), cls: `g ${tab === "hall" ? "g-hall" : ""} ${tab === "hall" && app.stage ? "see" : ""} ${room ? "g-calm" : ""}` },
     guildTabs(root, app, tab), tab === "hall" ? hall(root, app, g, room) : tab === "week" ? week(root, app, g) : signals(root, app, g));
   if (tab === "hall" && app.stage) hang(root, app, room);
 }
@@ -105,14 +106,14 @@ function hall(root: HTMLElement, app: App, g: Guild, pick?: RoomId): (Node | nul
   const can = lead ? ROOM_IDS.filter((r) => g.rooms[r] < ROOM_MAX && g.fund >= roomCost(g.rooms[r] + 1)).sort((a, c) => tally[c] - tally[a] || g.rooms[a] - g.rooms[c])[0] : undefined; // one arrow, on the room to build next
   const marks = (r: RoomId) => [tally[r] > 0 && h("span.g-votes", { class: tally[r] === most ? "top" : "" }, ic("check", 14), tally[r]), r === can && h("span.g-ready", null, ic("up", 16))];
   const rooms = app.stage
-    ? h("div.g-win", { role: "group", "aria-label": "Rooms in the hall" }, ROOMS.map((r) => h("button.g-tag", { "data-room": r.id, "aria-label": say(r), class: g.rooms[r.id] ? "" : "dim", onclick: () => at(r.id) }, h("span", null, r.name, h("b", null, g.rooms[r.id] || "Empty")), marks(r.id))))
-    : h("div.g-house", { role: "group", "aria-label": "Rooms in the hall" }, h("div.g-roof", { "aria-hidden": "true" }), h("div.g-rooms", null, ROOMS.map((r) => h("button", { "aria-label": say(r), class: g.rooms[r.id] ? "" : "dim", onclick: () => at(r.id) }, h("span.g-lit", null, pic("room_" + r.id, 78)), h("b", null, r.name), h("span.g-lv", null, g.rooms[r.id] ? `Level ${g.rooms[r.id]}` : "Empty"), marks(r.id)))));
+    ? h("div.g-win", { role: "group", "aria-label": "Rooms in the hall" }, ROOMS.map((r) => h("button.g-tag", { "data-room": r.id, "data-hint": `room:${r.id}`, "aria-label": say(r), class: g.rooms[r.id] ? "" : "dim", onclick: () => at(r.id) }, h("span", null, r.name, h("b", null, g.rooms[r.id] || "Empty")), marks(r.id))))
+    : h("div.g-house", { role: "group", "aria-label": "Rooms in the hall" }, h("div.g-roof", { "aria-hidden": "true" }), h("div.g-rooms", null, ROOMS.map((r) => h("button", { "data-hint": `room:${r.id}`, "aria-label": say(r), class: g.rooms[r.id] ? "" : "dim", onclick: () => at(r.id) }, h("span.g-lit", null, pic("room_" + r.id, 78)), h("b", null, r.name), h("span.g-lv", null, g.rooms[r.id] ? `Level ${g.rooms[r.id]}` : "Empty"), marks(r.id)))));
   return [
     owedPanel(root, app, () => at(pick)),
     h("div.g-sum", null, h("p", null, plus > 0 ? ["This hall gives you ", grown(plus), " Power"] : total ? "Its bonuses reach you bit by bit" : "This hall is empty. Build its first room"),
       gets.length > 0 && h("div.g-gems", null, gets.map(({ r, text }) => vals[r.id] && h("span", { role: "img", "aria-label": text }, h("i", { class: `g-${r.id}` }, ic(ROOM_ICON[r.id], 20)), vals[r.id])))),
     rooms,
-    h("section.panel.g-marks", { "aria-label": "Give marks" }, h("div.line", null, pic("marks", 68), h("div.grow", null, h("p.g-big", null, `${n(g.fund)}`, h("small", null, "marks in the hall")), h("p.small.muted", null, twice ? "Each one you give counts double now" : "Marks pay for the rooms"))),
+    h("section.panel.g-marks", { "aria-label": "Give marks" }, h("div.line", null, pic("marks", 68), h("div.grow", null, h("p.g-big", null, `${n(g.fund)}`, h("small", null, "marks in the hall ", mark("mat:marks"))), h("p.small.muted", null, twice ? "Each one you give counts double now" : "Marks pay for the rooms"))),
       h("div.g-week", null, bar(m.marksWeek / WEEKLY_MARKS, "b", `${m.marksWeek} of ${WEEKLY_MARKS} given this week`), h("span", null, `You gave ${m.marksWeek} of ${WEEKLY_MARKS} this week`)),
       h("button.main", { disabled: give < 1, onclick: (e: Event) => { const spot = middle(e.currentTarget as Element); void doIt(root, app, { a: "donate", marks: give }, `${n(give * (twice ? 2 : 1))} marks added to the hall`, () => at(), () => burst(spot)); } }, give > 0 ? [pic("marks", 34), `Give ${n(give)} marks`] : left <= 0 ? "Given in full this week" : "Clear stops to earn marks"),
       givers.length > 0 && h("div.g-givers", null, h("span.small.muted", null, "Top givers this week"), h("div", null, givers.slice(0, 3).map((x) => h("div", null, face(x.id, app, 40), h("span", null, x.id === s.id ? "You" : x.name, h("b.num", null, n(x.marksWeek)))))))),
@@ -127,7 +128,7 @@ function roomSheet(root: HTMLElement, app: App, g: Guild, at: RoomId, close: () 
   const m = me(app)!, s = app.save, d = ROOMS.find((r) => r.id === at)!, lv = g.rooms[at], full = lv >= ROOM_MAX, cost = roomCost(lv + 1), lead = canDo(m, "upgrade"), mine = g.votes[s.id] === at, votes = voteTally(g)[at], t = tenure(m.joined, app.now()), now = roomGives(at, lv, t), redo = () => mountGuild(root, app, "hall", at);
   const build = (e: Event) => { const spot = middle(e.currentTarget as Element); void doIt(root, app, { a: "upgrade", room: at }, `${d.name} is level ${lv + 1}`, redo, () => { if (app.stage) app.stage.play("build", at); else burst(spot, "room_" + at); }); };
   return sheet(d.name, close, "fr-plate fr-screws",
-    h("div.g-roomtop", null, h("div.g-shot", { class: lv ? "" : "dim" }, pic("room_" + at, 104)), h("div.grow", null, h("h2", null, d.name), h("p.small.muted", null, d.does), h("p.g-lvl", null, lv ? `Level ${lv}` : "Not built yet", lv > 0 && h("small", null, ` of ${ROOM_MAX}`)))), ticks(lv, ROOM_MAX),
+    h("div.g-roomtop", null, h("div.g-shot", { class: lv ? "" : "dim" }, pic("room_" + at, 104)), h("div.grow", null, h("h2.withq", null, d.name, mark(`room:${at}`)), h("p.small.muted", null, d.does), h("p.g-lvl", null, lv ? `Level ${lv}` : "Not built yet", lv > 0 && h("small", null, ` of ${ROOM_MAX}`)))), ticks(lv, ROOM_MAX),
     h("div.g-next", null, h("div", null, h("span", null, "Gives you now"), h("b", { class: now ? "" : "muted" }, now || "Nothing yet")), !full && ic("next", 22), !full && h("div.new", null, h("span", null, "Next level adds"), h("b", null, roomNext(at, lv)))),
     full ? h("p.good", null, "This room is complete") : [
       h("div.g-week", null, bar(g.fund / cost, "b", `${n(Math.min(g.fund, cost))} of ${n(cost)} marks`), h("span", null, g.fund >= cost ? `Costs ${n(cost)} marks. The hall has ${n(g.fund)}` : `${n(g.fund)} of ${n(cost)} marks. ${n(cost - g.fund)} to go`)),
@@ -135,8 +136,8 @@ function roomSheet(root: HTMLElement, app: App, g: Guild, at: RoomId, close: () 
       h("p.small.muted.g-mid", null, votes ? `${count(votes, "vote")} to build this next` : lead ? "No votes for this room yet" : "The Keeper and Wardens build what gets votes")]);
 }
 /** A guild contest as a big picture card. */
-function poster(o: { pic: string; name: string; chip: string; line: string; cls?: string; body?: Parameters<typeof h>[2]; go: string; on: () => void; main?: boolean }): HTMLElement {
-  return h("section.g-card", { class: o.cls ?? "fr-plate", "aria-label": o.name }, h("div.g-art", null, pic(o.pic, 112)), h("div.g-words", null, h("h2", null, o.name), clockChip(o.chip), h("p", null, o.line)), h("div.g-all", null, o.body, h("button", { class: o.main ? "main" : "side", onclick: o.on }, o.go)));
+function poster(o: { key: string; pic: string; name: string; chip: string; line: string; cls?: string; body?: Parameters<typeof h>[2]; go: string; on: () => void; main?: boolean }): HTMLElement {
+  return h("section.g-card", { class: o.cls ?? "fr-plate", "aria-label": o.name }, h("div.g-art", null, pic(o.pic, 112)), h("div.g-words", null, h("h2.withq", null, o.name, mark(o.key)), clockChip(o.chip), h("p", null, o.line)), h("div.g-all", null, o.body, h("button", { class: o.main ? "main" : "side", onclick: o.on }, o.go)));
 }
 export const BOSSES: FoeId[] = ["haulback", "choir", "lamplighter", "sexton"];
 /** Who waits in this week's raid. Read from the same run the fight starts, so the picture is always right. */
@@ -145,9 +146,9 @@ function week(root: HTMLElement, app: App, g: Guild): (Node | null)[] {
   const now = app.now(), day = weekday(now), tonight = msToNextDay(now), monday = tonight + (6 - day) * 864e5, w = day >= 3 && g.war ? g.war : null, r = g.raid, raidOn = day <= 2 && !!r && !r.broken, id = app.save.id;
   const raidLeft = r ? RAID_TRIES - (r.tries[`${id}|${dayKey(now)}`] ?? 0) : 0, warLeft = w ? WAR_TRIES - (w.tries[id] ?? 0) : 0, t = w ? warTally(w) : null, done = g.goals.filter((q) => q.paid).length, boss = r ? FOES[raidBoss(app, g)] : FOES.haulback;
   const GOAL = { stops: "mode_single", chorus: "mode_daily", hazard: "firebomb", rescued: "job_escort", jobs: "mode_line" } as const;
-  const war = poster({ pic: "mode_war", name: "Bell War", chip: w ? `${until(monday)} left` : day >= 3 ? "Thursday" : `Opens in ${until(tonight + (2 - day) * 864e5)}`, line: w && t ? (t.ours > t.theirs ? "You are ahead" : t.ours < t.theirs ? "You are behind" : "It is a tie") : day >= 3 ? "No rival this week. A guild needs three members by Thursday" : "Two guilds fight over nine stops",
+  const war = poster({ key: "word:war", pic: "mode_war", name: "Bell War", chip: w ? `${until(monday)} left` : day >= 3 ? "Thursday" : `Opens in ${until(tonight + (2 - day) * 864e5)}`, line: w && t ? (t.ours > t.theirs ? "You are ahead" : t.ours < t.theirs ? "You are behind" : "It is a tie") : day >= 3 ? "No rival this week. A guild needs three members by Thursday" : "Two guilds fight over nine stops",
     body: w && t && [h("div.g-mini", null, banner(g, 44), h("b", null, t.ours), h("span", null, "to"), h("b", null, t.theirs), banner(w.rival, 44), h("span.small.muted", null, w.rival.bot ? `${bare(w.rival.name)}, a practice guild` : w.rival.name))], go: w ? (warLeft > 0 ? `Pick a stop (${warLeft} left)` : "See the map") : "How it works", main: !!w && warLeft > 0, on: () => (w ? app.go("war") : app.toast(day >= 3 ? "Get to three members, and a rival comes next Thursday" : "It opens on Thursday, UTC. Each member gets three tries")) });
-  const raid = r && poster({ pic: "foe_" + boss.id, cls: "fr-plate fr-red", name: `Raid, tier ${r.tier}`, chip: raidOn ? `${until(tonight + (2 - day) * 864e5)} left` : `Back in ${until(monday)}`, line: r.broken ? `${boss.name} is down` : raidOn ? `${boss.name} has ${Math.ceil((100 * r.left) / r.pool)}% health left` : `${boss.name} got away this week`,
+  const raid = r && poster({ key: "word:raid", pic: "foe_" + boss.id, cls: "fr-plate fr-red", name: `Raid, tier ${r.tier}`, chip: raidOn ? `${until(tonight + (2 - day) * 864e5)} left` : `Back in ${until(monday)}`, line: r.broken ? `${boss.name} is down` : raidOn ? `${boss.name} has ${Math.ceil((100 * r.left) / r.pool)}% health left` : `${boss.name} got away this week`,
     body: raidOn && health(r.left, r.pool), go: raidOn ? (raidLeft > 0 ? `Join the fight (${raidLeft} left)` : "See who hit hardest") : "See who hit hardest", main: raidOn && raidLeft > 0, on: () => app.go("raid") });
   const goals = h("section.g-card.fr-plate", { "aria-label": "Shared goals" }, h("div.g-art", null, pic("guildhall", 112)), h("div.g-words", null, h("h2", null, "Shared goals"), clockChip(`${until(monday)} left`), h("p", null, `${done} of ${g.goals.length} done. Each one pays the hall 120 marks`)),
     h("div.g-all", null, h("ul.g-goals", null, g.goals.map((q) => h("li", { class: q.paid ? "done" : "" }, pic(GOAL[q.k], 44), h("div.grow", null, h("p", null, q.text), bar(q.n / q.goal, "b", `${n(q.n)} of ${n(q.goal)}`)), q.paid ? h("b.good", null, ic("check", 22, "Done")) : h("b.num", null, n(q.n))))), h("button.side", { onclick: () => app.go("lines") }, "Ride a line for these")));
@@ -185,19 +186,19 @@ export async function mountFindGuild(root: HTMLElement, app: App): Promise<void>
   const name = h("input.field", { id: "guildname", maxlength: 20, placeholder: "Guild name", "aria-label": "Guild name", autocomplete: "off", oninput: () => paint() }) as HTMLInputElement, code = h("input.field", { id: "guildcode", maxlength: 12, placeholder: "Eight letters", "aria-label": "Invite code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false" }) as HTMLInputElement;
   const open = () => app.go("guild"), again = () => void mountFindGuild(root, app);
   const made = async () => { if (!app.guild) return; try { await app.provider.act(app.save, { a: "settings", banner: look }, app.now()); await app.reload(); } catch { /* the guild stands; the banner can be changed later */ } open(); };
-  screen(root, app, { title: "Find a guild", sub: `Up to ${GUILD_MAX} players share one hall`, tab: "guild", cls: "g" },
+  screen(root, app, { title: "Find a guild", sub: `Up to ${GUILD_MAX} players share one hall`, why: "word:guild", tab: "guild", cls: "g" },
     h("section.g-hero.fr-plate.fr-screws", null, h("div.g-heropic", null, pic("guildhall", 340, "", 170)), h("div.g-perks", null, [["power", "A hall that makes everyone stronger"], ["mode_war", "A Bell War every week"], ["mode_raid", "Raids fought together"]].map(([i, t]) => h("div", null, pic(i, 48), h("span", null, t))))),
     shut && h("p.g-shut", null, ic("lock", 22), `Guilds open when you reach line ${GUILD_LINE}`),
     h("h2", null, online ? "Open guilds" : "Practice guilds"), !online && h("p.note.g-tight", null, "Run by the game, so you can try the hall, raid and war on your own."), list,
     online && [h("h2", null, "Have a code?"), h("div.pair", null, code, h("button.side.fix", { disabled: shut, onclick: () => doIt(root, app, { a: "code", code: code.value }, "Welcome in", () => (app.guild ? open() : undefined)) }, "Join"))],
-    h("h2", null, "Start your own"),
+    h("h2.withq", null, "Start your own", mark("word:keeper")),
     h("section.fr-ticket.g-start", { "aria-label": "Start your own guild" }, h("div.line", null, view, h("div.grow", null, title, name)), h("details", null, h("summary", null, "Design the banner", ic("next", 18)), bannerPicker(look, () => paint())),
       h("button.main", { disabled: shut, onclick: () => doIt(root, app, { a: "create", name: name.value }, "Your guild is open", () => void made()) }, "Start"), h("p.small.muted.g-mid", null, online ? "You become its Keeper" : "You become its Keeper. Practice players join on this device")));
   paint();
   const card = (g: Guild): HTMLElement => {
     const asked = g.requests.some((r) => r.id === s.id), weak = pw < g.minPower, ask = g.join === "request", br = BRACKETS[guildBracket(g)], gives = power(s, hallBonus(g, { joined: 0 } as Member, app.now())) - power(s, NO_HALL);
     return h("section.g-find.fr-plate", { "aria-label": g.name }, h("div.line", null, banner(g, 84), h("div.grow", null, h("h3", null, bare(g.name)), h("p.small.muted", null, g.practice ? "Practice guild, run by the game" : MOTTOS[g.motto ?? -1] ?? "No motto"), h("p.g-gain", null, pic("power", 30), gives > 0 ? h("span", null, h("b", null, `+${n(gives)}`), " Power from its hall") : "Its hall is still empty"))),
-      h("div.g-facts", null, h("span", null, h("b", null, br.name), "bracket"), h("span", null, h("b", null, `${g.members.length}/${GUILD_MAX}`), "members"), h("button.side", { disabled: shut || weak || asked, "aria-label": `${asked ? "Asked" : weak ? `Needs ${n(g.minPower)} Power` : ask ? "Ask to join" : "Join"} ${g.name}`, onclick: () => doIt(root, app, { a: "join", id: g.id }, `Welcome to ${g.name}`, () => (app.guild ? open() : again())) }, asked ? "Asked" : weak ? `Needs ${n(g.minPower)}` : ask ? "Ask" : "Join")));
+      h("div.g-facts", null, h("span.pwhy", { "data-why": "word:bracket", role: "button", tabindex: 0, "aria-label": `${br.name} bracket. What is a bracket?` }, h("b", null, br.name), "bracket"), h("span", null, h("b", null, `${g.members.length}/${GUILD_MAX}`), "members"), h("button.side", { disabled: shut || weak || asked, "aria-label": `${asked ? "Asked" : weak ? `Needs ${n(g.minPower)} Power` : ask ? "Ask to join" : "Join"} ${g.name}`, onclick: () => doIt(root, app, { a: "join", id: g.id }, `Welcome to ${g.name}`, () => (app.guild ? open() : again())) }, asked ? "Asked" : weak ? `Needs ${n(g.minPower)}` : ask ? "Ask" : "Join")));
   };
   try { const gs = await app.provider.guilds(s, app.now()); list.replaceChildren(...(gs.length ? gs.map(card) : [h("p.note", null, "No open guilds yet. Start the first one below.")])); }
   catch (e) { const t = trouble((e as Error).message, again); t.classList.add("panel"); list.replaceChildren(t); }
@@ -278,7 +279,7 @@ export function mountWar(root: HTMLElement, app: App, sel?: number): void {
   const need = (i: number) => stopTotal(w.theirs[i]) - stopTotal(w.ours[i]) + 1;
   const best = w.target !== null && t.held[w.target] !== "ours" ? w.target : stops.filter((x) => t.held[x.i] !== "ours").sort((a, b) => need(a.i) / a.points - need(b.i) / b.points)[0]?.i ?? null;
   const state = !open ? (t.ours > t.theirs ? "Your guild won" : t.ours < t.theirs ? "Your guild lost" : "It ended in a tie") : t.ours > t.theirs ? `Ahead by ${t.ours - t.theirs}` : t.ours < t.theirs ? `Behind by ${t.theirs - t.ours}` : "All tied";
-  screen(root, app, { title: "Bell War", sub: open ? `${until(ends)} left` : "Over. A new rival comes on Thursday", back: "guild", tab: "guild", cls: `g g-war ${sel !== undefined ? "g-calm" : ""}` },
+  screen(root, app, { title: "Bell War", why: "word:war", sub: open ? `${until(ends)} left` : "Over. A new rival comes on Thursday", back: "guild", tab: "guild", cls: `g g-war ${sel !== undefined ? "g-calm" : ""}` },
     h("section.g-versus.fr-plate.fr-dark", { style: `--us:${us};--them:${them}`, "aria-label": `${g.name} ${t.ours}, ${w.rival.name} ${t.theirs}` }, h("div.g-side", null, banner(g, 72), h("b", null, t.ours)), h("div.g-mid", null, h("span", { class: t.ours < t.theirs ? "bad" : t.ours > t.theirs ? "good" : "" }, state), tug(t.ours, t.theirs, "Points")), h("div.g-side", null, h("b", null, t.theirs), banner(w.rival, 72)), h("p", null, g.name), h("p", null, bare(w.rival.name), w.rival.bot && h("span.small.muted", null, "A practice guild, run by the game"))),
     h("div.g-map.fr-plate.fr-dark", { role: "group", "aria-label": "Nine stops", style: `--us:${us};--them:${them}` }, stops.map((x) => { const own = t.held[x.i], a = stopTotal(w.ours[x.i]), b = stopTotal(w.theirs[x.i]), name = place(x.spec.biome).replace(/^The |Container /, "");
       return h("button", { class: `${own ?? "free"} ${w.target === x.i ? "goal" : ""}`, "aria-label": `${place(x.spec.biome)}, ${points(x.points)}, ${own === "ours" ? "ours" : own === "theirs" ? "theirs" : "nobody holds it"}${w.target === x.i ? ", our target" : ""}`, onclick: () => show(x.i) }, pic("place_" + x.spec.biome, 130), h("i.g-tint"), h("span.g-worth", null, x.points), own && h("span.g-flag", null, banner(own === "ours" ? g : w.rival, 30)), h("span.g-place", null, w.target === x.i && ic("flag", 16), name), a + b > 0 && tug(a, b, `${n(a)} to ${n(b)}`)); })),
@@ -305,7 +306,7 @@ export function fightRaid(app: App): void { const g = app.guild!; app.play({ mod
 export function mountRaid(root: HTMLElement, app: App): void {
   const g = app.guild, r = g?.raid; if (!g || !r) return mountGuild(root, app, "week");
   const now = app.now(), open = weekday(now) <= 2 && !r.broken, left = Math.max(0, RAID_TRIES - (r.tries[`${app.save.id}|${dayKey(now)}`] ?? 0)), bot = new Set(g.members.filter((m) => m.bot).map((m) => m.id)), boss = FOES[raidBoss(app, g)];
-  screen(root, app, { title: `Raid, tier ${r.tier}`, sub: r.broken ? "Won. A harder one comes on Monday" : open ? `${until(msToNextDay(now) + (2 - weekday(now)) * 864e5)} left` : "Back on Monday", back: "guild", tab: "guild", cls: "g" },
+  screen(root, app, { title: `Raid, tier ${r.tier}`, why: "word:raid", sub: r.broken ? "Won. A harder one comes on Monday" : open ? `${until(msToNextDay(now) + (2 - weekday(now)) * 864e5)} left` : "Back on Monday", back: "guild", tab: "guild", cls: "g" },
     owedPanel(root, app, () => mountRaid(root, app)),
     h("section.fr-plate.fr-red.g-boss", { class: r.broken ? "down" : "", "aria-label": boss.name }, h("div.g-beast", null, pic("foe_" + boss.id, 220, "", 200)), h("h2", null, boss.name), h("p", null, r.broken ? "Down for the week" : boss.line), health(r.left, r.pool), h("p.g-hp", null, h("b", null, n(r.left)), ` of ${n(r.pool)} health left`),
       open && pips(left, RAID_TRIES, left === 1 ? "try left today" : "tries left today"), h("button.main", { disabled: !open || left <= 0, class: open && left > 0 ? "go" : "", onclick: () => void fightRaid(app) }, r.broken ? "Won this week" : !open ? "Opens Monday" : left > 0 ? "Fight" : "More tries tomorrow")),

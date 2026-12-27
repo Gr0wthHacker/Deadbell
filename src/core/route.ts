@@ -1,4 +1,5 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
+import { copyKit, type Kit } from "./parts";
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
 import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
@@ -7,6 +8,7 @@ import { payRanks, type PowerRank } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
 import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, stopHeal, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { packRun, type SupplyId } from "./shop";
 import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
 
 export type Mode = "line" | "single" | "deep" | "daily" | "weekly" | "night" | "war" | "raid";
@@ -20,7 +22,7 @@ export interface Run {
   stop: number; stops: number;
   ringer: RingerId; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
   /** carried between stops */
-  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number;
+  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit;
   equal: boolean; board: string | null; key: string;
   memory: DirectorMemory; offers: Offer[]; picked: number[];
   /** one entry per zone played: enough to replay the run */
@@ -28,6 +30,7 @@ export interface Run {
   current: Offer | null; over: "" | "cleared" | "home" | "down";
   /** Deep Line: rule the player chose for this depth */
   extraRule: RuleId | null; routeRerolls: number;
+  /** supplies from the scrap shop used on this ride. Line rides only */ pack?: SupplyId[];
 }
 
 // ------------------------------------------------------------------ calendar, all in UTC
@@ -158,6 +161,7 @@ export function startRun(save: Save, o: StartOptions): Run {
     weapons, bell, gadget, finds: [], lv: 0, xp: 0, rerolls, hp: 1, equal, board, key, memory, offers: [], picked: [], played: [], current: null, over: "",
     extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
   };
+  if (o.mode === "line") packRun(run, save.shop.kit);
   run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
   return run;
 }
@@ -183,7 +187,7 @@ export function configFor(run: Run, o: Offer): ZoneConfig {
   const k = run.stops > 1 ? STOP_K[Math.min(3, run.stop)] : 1;
   const flat = run.equal ? 1 + 0.12 * run.stop : 0; // equal-kit runs use fixed strength
   return {
-    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
+    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
     hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool],
   };
 }
@@ -193,7 +197,7 @@ export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
   run.played.push({ offer: run.current, result: r, inputs });
   remember(run.memory, run.current.spec);
   run.current = null;
-  run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; run.bell = r.bell; run.gadget = r.gadget;
+  run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); run.bell = r.bell; run.gadget = r.gadget;
   if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
   run.stop++;
   run.hp = Math.min(1, r.hp + run.heal * run.stats.heal);
@@ -255,6 +259,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   const who = run.equal ? save.ringer : run.ringer;
   save.ringerXp[who] += Math.round(h.xp * catchUp); save.totalXp += h.xp;
   save.stats.runs++;
+  if (run.pack) save.shop = { ...save.shop, kit: save.shop.kit.filter((k) => !run.pack!.includes(k)) }; // used up when the ride is over, so one that never started costs nothing
   if (h.score > save.stats.bestScore) { save.stats.bestScore = h.score; h.best = true; }
   if (!run.equal && run.mode !== "war" && run.mode !== "raid") save.director = run.memory;
   if (run.mode === "line" && run.over === "cleared") {

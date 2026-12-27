@@ -22,7 +22,7 @@ function stage(k: StreetId, more: (s: Sim) => void = () => {}): { s: Sim; e: Str
 }
 const put = (s: Sim, x: number, y: number) => { const o = s.landing(x, y); s.x = s.px = o.x; s.y = s.py = o.y; };
 /** quiet: nobody attacks, waves do not come */
-const step = (s: Sim, i: Partial<Input> = {}) => { s.hp = s.maxHp; s.waveB = 0; s.step({ ...NO_INPUT, b: 32, pick: s.draft ? 5 : 0, ...i }); return s.ev.filter((e) => e.t.startsWith("street")).map((e) => ({ ...e })); };
+const step = (s: Sim, i: Partial<Input> = {}) => { s.hp = s.maxHp; s.waveB = 0; s.step({ ...NO_INPUT, b: 32, pick: s.held ? 5 : 0, ...i }); return s.ev.filter((e) => e.t.startsWith("street")).map((e) => ({ ...e })); };
 /** walks up to it: beside it for the ones you work on, a little way off for the rest */
 const approach = (s: Sim, e: StreetE) => { if (e.k === "toll") return; const off = e.k === "surge" ? 12 : e.k === "rival" ? 12 : e.k === "runaway" ? 5 : 6; for (let r = off; r < 25; r++) for (let a = 0; a < 16; a++) { const x = Math.floor(e.x + Math.cos(a) * r), y = Math.floor(e.y + Math.sin(a) * r); if (!s.sol(x, y) && s.playerField[s.cell(x, y)] < 65535 && (e.k !== "runaway" || (Math.abs(y - e.y) > 2.5 && Math.abs(y - e.y) < 8))) { put(s, x + 0.5, y + 0.5); return; } } };
 /** out of the rival's way: whichever of these is further */

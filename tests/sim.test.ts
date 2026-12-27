@@ -48,9 +48,9 @@ describe("a record plays back to exactly what happened", () => {
     }
   });
   it("dying, by the dead and by the clock", () => {
-    for (let k = 0; k < 3; k++) { const cfg = setup(40 + k, "power", [], { hp: 0.03, foeDmg: 40 }, 10), live = playLive(cfg, 2, 200); expect(live.over).toBe("down"); expect(live.result.died).toBe(true); expect(replayZone(cfg, live.inputs)).toEqual(live.result); }
+    for (let k = 0; k < 3; k++) { const cfg = setup(41 + k, "power", [], { hp: 0.03, foeDmg: 40 }, 10), live = playLive(cfg, 2, 200); expect(live.over).toBe("down"); expect(live.result.died).toBe(true); expect(replayZone(cfg, live.inputs)).toEqual(live.result); }
     const cfg = setup(50, "endless", ["lasttram"]), s = new Sim(cfg), rec = new Recorder(); // stand still, unhurt, until the last tram has gone
-    while (!s.over) { s.hp = s.maxHp; const i = { ...NO_INPUT, pick: s.draft ? 5 : 0 }; rec.add(i); s.step(i); }
+    while (!s.over) { s.hp = s.maxHp; const i = { ...NO_INPUT, pick: s.held ? 5 : 0 }; rec.add(i); s.step(i); }
     expect(s.over).toBe("down"); expect(s.t).toBeGreaterThan(269);
   });
   it("cards that come up as the zone ends are cleared away", () => {
@@ -65,12 +65,12 @@ describe("a player can always finish the job", () => {
   it("a friend who is walled in catches up", () => {
     const s = new Sim(setup(80, "escort", [])), a = s.allies[0], cx = Math.floor(a.x), cy = Math.floor(a.y); a.found = true;
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) s.solid[(cy + y) * s.w + cx + x] = 1;
-    let back = false; for (let i = 0; i < 30 * 14 && !back; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.draft ? 5 : 0 }); back = s.ev.some((e) => e.t === "rejoin"); }
+    let back = false; for (let i = 0; i < 30 * 14 && !back; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.held ? 5 : 0 }); back = s.ev.some((e) => e.t === "rejoin"); }
     expect(back).toBe(true); expect(Math.hypot(a.x - s.x, a.y - s.y)).toBeLessThan(6); expect(s.solid[s.cell(a.x, a.y)]).toBe(0);
   });
   it("a gather still counts once every hazard is used up", () => {
     const s = new Sim(setup(81, "gather", [])); for (const h of s.haz) h.st = h.k === "car" ? 4 : h.k === "cable" ? 1 : 2;
-    const run = (n: number) => { for (let i = 0; i < n; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.draft ? 5 : 0 }); } };
+    const run = (n: number) => { for (let i = 0; i < n; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.held ? 5 : 0 }); } };
     run(31); expect(s.spent).toBe(true); const before = s.gatherN; s.hurtFoe(s.addFoe("drifter", s.x + 3, s.y, 1)!, 1e6, "shot", null); expect(s.gatherN).toBe(before + 1);
   });
   it("a load dropped on the battery leaves it within reach", () => {
@@ -84,7 +84,7 @@ describe("a player can always finish the job", () => {
   });
   it("cold does not stop a hardy player from working", () => {
     const c = setup(83, "power", ["whiteout"]); c.stats.hp = 6; const s = new Sim(c), b = s.sites.find((q) => q.k === "breaker")!, o = s.landing(b.x, b.y); s.x = s.px = o.x; s.y = s.py = o.y;
-    for (let i = 0; i < 30 * 8 && !b.done; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.draft ? 5 : 0 }); } expect(b.done).toBe(true);
+    for (let i = 0; i < 30 * 8 && !b.done; i++) { quiet(s); s.step({ ...NO_INPUT, pick: s.held ? 5 : 0 }); } expect(b.done).toBe(true);
   });
 });
 
@@ -102,13 +102,13 @@ describe("shooting by hand", () => {
 
 describe("a street that can be changed", () => {
   const find = (k: string, biome: string, from = 1) => { for (let q = from; q < from + 200; q++) { const c = setup(q, "power", []); c.spec.biome = biome as never; const s = new Sim(c), h = s.haz.find((z) => z.k === k); if (h) { quiet(s); s.street.list = []; s.events = []; return { s, h }; } } throw new Error("none of " + k); };
-  const run = (s: Sim, n: number, b: number = B.hold) => { const seen: string[] = []; for (let k = 0; k < n; k++) { s.hp = s.maxHp; s.step({ ...NO_INPUT, b, pick: s.draft ? 5 : 0 }); for (const e of s.ev) seen.push(e.t); } return seen; };
+  const run = (s: Sim, n: number, b: number = B.hold) => { const seen: string[] = []; for (let k = 0; k < n; k++) { s.hp = s.maxHp; s.step({ ...NO_INPUT, b, pick: s.held ? 5 : 0 }); for (const e of s.ev) seen.push(e.t); } return seen; };
   it("opens a cracked wall for good, and it is a real shortcut", () => {
     for (const biome of ["oldtown", "rows", "galleria", "pinewood"]) { const { s, h } = find("wall", biome); expect(h.cells.every((c) => s.solid[c] === 1)).toBe(true); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; s.blast(h.x, h.y, 4.5, 170, "drum"); expect(h.cells.every((c) => s.solid[c] === 0)).toBe(true); run(s, 20); expect(h.cells.every((c) => s.playerField[c] < 65535)).toBe(true); }
   });
   it("leaves a sound wall alone", () => { const { s } = find("wall", "oldtown"), i = s.zone.buildings.findIndex((b) => !b.open), b = s.zone.buildings[i], c = s.cell(b.x + 1, b.y + b.h - 1); s.blast(b.x + 1, b.y + b.h + 0.5, 4.5, 170, "drum"); expect(s.solid[c]).toBe(1); });
   it("brings something tall down on a crowd, and it stays as cover without cutting anything off", () => {
-    for (const biome of ["rows", "pinewood", "port"]) { const { s, h } = find("fall", biome); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; const f = s.addFoe("drifter", h.x + Math.cos(h.r) * 2, h.y + Math.sin(h.r) * 2, 0)!; s.hurtHaz(h, 999, 0); run(s, 40); expect(f.dead).toBe(true); expect(h.st).toBe(2); expect(h.cells.every((c) => s.solid[c] > 0)).toBe(true); for (const q of [...s.sites, ...s.caches, s.zone.exit]) { let ok = false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (s.playerField[s.cell(q.x + x, q.y + y)] < 65535) ok = true; expect(ok).toBe(true); } }
+    for (const biome of ["rows", "pinewood", "port"]) { const { s, h } = find("fall", biome); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; const f = s.addFoe("drifter", h.x + Math.cos(h.r) * 2, h.y + Math.sin(h.r) * 2, 0)!; s.hurtHaz(h, 999, 0); run(s, 40); expect(f.dead).toBe(true); expect(h.st).toBe(2); expect(h.cells.every((c) => s.solid[c] > 0)).toBe(true); for (const q of [...s.sites, ...s.caches.filter((c) => !c.sealed), s.zone.exit]) { let ok = false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (s.playerField[s.cell(q.x + x, q.y + y)] < 65535) ok = true; expect(ok).toBe(true); } }
   });
   it("sends a drum rolling from a dash, and it can be shot where it stops", () => {
     let moved = 0; for (let from = 1; from < 90 && !moved; from += 10) { const { s, h } = find("drum", "port", from), o = s.landing(h.x - 1.2, h.y), was = { x: h.x, y: h.y }; if (Math.abs(o.y - h.y) > 0.3 || h.x - o.x < 0.8) continue; s.x = s.px = o.x; s.y = s.py = o.y; s.face = 0; const seen = run(s, 1, B.hold | B.dash).concat(run(s, 90)); if (!seen.includes("kick")) continue; expect(h.vx).toBe(0); moved = Math.hypot(h.x - was.x, h.y - was.y); expect(s.solid[s.cell(h.x, h.y)]).toBe(2); expect(s.solid[s.cell(was.x, was.y)]).toBe(0); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; s.hurtHaz(h, 999, 0); expect(run(s, 5)).toContain("blast"); } expect(moved).toBeGreaterThan(2);

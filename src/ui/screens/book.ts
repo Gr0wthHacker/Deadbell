@@ -5,28 +5,30 @@ import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
 import { power } from "../../core/meta";
 import { STREET, type StreetId } from "../../core/street";
+import { chimePic, explain, PLACE_LINE, streetPic, sum } from "../explain";
+import { mark } from "../tips";
 import type { App } from "./app";
 import { art, bar, change, h, ic, kick, n, screen, ticks } from "./dom";
 
 // ------------------------------------------------------------------ what each entry is called and looks like
-const STREET_PIC: Record<StreetId, string> = { runaway: "tab_ride", window: "job_escort", organ: "musicbox", surge: "job_power", crate: "chest", lights: "foe_lamplighter", rival: "face_wren", toll: "job_still" };
-const CHIME_PIC: Record<Family, string> = { quiet: "musicbox", loud: "siren", bell: "hand", fire: "flare", volt: "tin", grit: "bell_ship" };
+/** What to do with it, from the shared explanations. */
+const tip = (key: string) => explain(key)?.rows.find((r) => r[0] === "Use it")?.[1] ?? "";
 function picOf(e: Entry): string {
   if (e.kind === "foe" || e.kind === "boss") return `foe_${e.id}`; if (e.kind === "place" || e.kind === "jobs") return `place_${e.id}`; if (e.kind === "find") return `find_${e.id}`;
-  return e.kind === "chime" ? CHIME_PIC[e.id as Family] : e.kind === "street" ? STREET_PIC[e.id as StreetId] : e.id;
+  return e.kind === "chime" ? chimePic(e.id as Family) : e.kind === "street" ? streetPic(e.id as StreetId) : e.id;
 }
 /** name, one line about it, one line of use, how to meet it, and what its number counts */
 interface Words { name: string; line: string; use: string; hint: string; unit: string }
 function wordsOf(e: Entry): Words {
   switch (e.kind) {
     case "foe": case "boss": { const q = FOE_NOTES[e.id as FoeId]; return { name: FOES[e.id as FoeId].name, line: q.lore, use: q.weak, hint: q.hint, unit: "put down" }; }
-    case "place": case "jobs": { const p = BIOMES.find((b) => b.id === e.id)!, at = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 }[p.id]; return { name: p.name, line: p.line, use: "", hint: `On route cards from line ${at}`, unit: e.kind === "jobs" ? "kinds of job done" : "stops cleared" }; }
+    case "place": case "jobs": { const p = BIOMES.find((b) => b.id === e.id)!, at = PLACE_LINE[p.id]; return { name: p.name, line: p.line, use: "", hint: `On route cards from line ${at}`, unit: e.kind === "jobs" ? "kinds of job done" : "stops cleared" }; }
     case "find": { const f = FIND_BY_ID[e.id]; return { name: f.name, line: f.line, use: "", hint: `A ${FAMILIES[f.fam].name} find. Level up in a zone and pick it`, unit: "times picked" }; }
     case "chime": { const f = FAMILIES[e.id as Family]; return { name: f.chime, line: f.chimeLine, use: "", hint: `Carry three ${f.name} finds at once`, unit: "times rung" }; }
     case "street": { const d = STREET[e.id as StreetId]; return { name: d.name, line: d.line, use: "", hint: STREET_HINT[e.id as StreetId], unit: "times won" }; }
-    case "bell": { const b = BELLS[e.id as BellId]; return { name: b.name, line: b.line, use: "", hint: "Improve the Bell Foundry, then ride with it", unit: "stops cleared with it" }; }
-    case "gadget": { const g = GADGETS[e.id as GadgetId]; return { name: g.name, line: g.line, use: "", hint: "New gadgets come with new lines", unit: "stops cleared with it" }; }
-    default: { const w = WEAPONS[e.id as WeaponId]; return { name: w.name, line: w.line, use: "", hint: "Improve the Workshop, then ride with it", unit: "mastery rank" }; }
+    case "bell": { const b = BELLS[e.id as BellId]; return { name: b.name, line: b.line, use: tip(`bell:${e.id}`), hint: "Improve the Bell Foundry, then ride with it", unit: "stops cleared with it" }; }
+    case "gadget": { const g = GADGETS[e.id as GadgetId]; return { name: g.name, line: g.line, use: tip(`gadget:${e.id}`), hint: "New gadgets come with new lines", unit: "stops cleared with it" }; }
+    default: { const w = WEAPONS[e.id as WeaponId]; return { name: w.name, line: w.line, use: tip(`tool:${e.id}`), hint: "Improve the Workshop, then ride with it", unit: "mastery rank" }; }
   }
 }
 /** A stamp as it looks in the book: a struck metal disc, a waiting one glows, an empty one is a ring. */
@@ -58,10 +60,10 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
     if (open === "places") return group(["place"], "wide");
     if (open === "street") return group(["street"]);
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
-    return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2", null, FAMILIES[f].name), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
+    return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2.withq", null, FAMILIES[f].name, mark(`chime:${f}`)), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
   };
   const held = stampsHeld(s, open);
-  screen(root, app, { title: "Field book", back: "profile", tab: "home", cls: `book pg-${open}${news.size || root.querySelector(".scr.book") ? " again" : ""}` },
+  screen(root, app, { title: "Field book", why: "word:book", back: "profile", tab: "home", cls: `book pg-${open}${news.size || root.querySelector(".scr.book") ? " again" : ""}` },
     h("div.panel.fr-screws.tally", null, h("div.r", null, h("div.grow", null, h("p.count", null, h("b", null, n(all.have)), ` of ${all.of} stamps`), bar(all.have / all.of, "b", `${all.have} of ${all.of} stamps`)), h("div.gives", null, h("b", null, `+${pct(bookBonus(s))}`), h("span", null, "Power"))),
       due > 0 && h("button.main", { onclick: () => void collect() }, `Collect ${due} ${due === 1 ? "stamp" : "stamps"}`)),
     h("div.tabs", { role: "tablist" }, PAGES.map((p) => h("button", { role: "tab", "aria-selected": p.id === open, class: p.id === open ? "sel" : "", onclick: () => { open = p.id; redo(); } }, p.name, stampsDue(s, p.id) > 0 && h("span.dot", { "aria-label": "New stamps" })))),
@@ -103,7 +105,7 @@ export function mountLandmarks(root: HTMLElement, app: App, arg?: LandId): void 
   const build = async () => { if (await change(root, app, at + 1 >= LAND_MAX ? `${l.name} is finished. New title: ${l.titleName}` : `${l.built[at]}: done`, redo, "landmark", id)) { st?.play("build", id); kick(app, root.querySelector(".site .plate"), "ghit"); } };
   screen(root, app, { title: "Landmarks", sub: `${landTotal(s)} of ${LANDMARKS.length * LAND_MAX} stages built`, back: "depot", tab: "depot", cls: `book lands${st ? " see stagey" : ""}${root.querySelector(".lands") ? " again" : ""}` },
     st && h("div.air.pass"),
-    h("div.panel.fr-screws.site", null, h("div.r", null, h("span.plate", { class: at ? `t${Math.min(5, Math.ceil(at / 1.6))}` : "t0" }, art(l.pic, 88)), h("div.grow", null, h("h2", null, l.name), h("p.small.muted", null, l.line), ticks(at, LAND_MAX))),
+    h("div.panel.fr-screws.site", null, h("div.r", null, h("span.plate", { class: at ? `t${Math.min(5, Math.ceil(at / 1.6))}` : "t0" }, art(l.pic, 88)), h("div.grow", null, h("h2.withq", null, l.name, mark(`land:${id}`)), h("p.small.muted", null, l.line), ticks(at, LAND_MAX))),
       done ? h("p.gold.fin", null, `Finished. ${l.titleName} is your title to wear`) : [
         h("div.nownext", null, h("div", null, h("span", null, at ? `Stage ${at}` : "Now"), h("p", null, at ? sum(l.each, at) : "An empty lot")), h("div.nx", null, h("span", null, `Stage ${at + 1}`), h("p", null, l.built[at]), h("p", null, l.big[at + 1] ?? l.each))),
         next && next.k > at + 1 && h("p.small.later", null, ic("flag", 20), `Stage ${next.k}: ${next.v}`),
@@ -112,5 +114,3 @@ export function mountLandmarks(root: HTMLElement, app: App, arg?: LandId): void 
     h("div.panel.fr-dark.platebox", null, h("span.plate", { class: `t${plate.tier}` }, art(`face_${s.ringer}`, 50, "person")), h("div.grow", null, h("h3", null, plate.name), h("p.small.muted", null, plate.next ? `${plate.next.name} at ${plate.next.at} stages. It frames your face on the profile` : "The best there is"))));
   st?.view("depot", { focus: id });
 }
-/** "Contracts pay 5% more" at stage 3 reads "Contracts pay 15% more" */
-function sum(each: string, k: number): string { return /\d+%/.test(each) ? each.replace(/(\d+)%/, (_, v) => `${Number(v) * k}%`) : each; }

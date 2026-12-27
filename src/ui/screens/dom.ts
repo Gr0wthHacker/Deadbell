@@ -1,7 +1,9 @@
 import type { Change, ChangeArg } from "../../core/boards";
 import { canDo } from "../../core/guild";
+import { explain } from "../explain";
 import { icon } from "../icons";
 import { hasPic, pic } from "../pics";
+import { closeTip, mark, useTips } from "../tips";
 import type { App, ScreenId } from "./app";
 
 type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -34,11 +36,11 @@ export function ticks(have: number, of: number): HTMLElement { return h("div.tic
 
 const TABS: [ScreenId, string, string][] = [["home", "Ride", "ride"], ["gear", "Gear", "gear"], ["depot", "Depot", "depot"], ["guild", "Guild", "guild"], ["boards", "Boards", "boards"]];
 /** A screen: heading, content and the bottom navigation. */
-export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: string; back?: ScreenId; tab?: ScreenId; purse?: boolean; extra?: Kid; lead?: Kid; line?: string; cls?: string; /** a tab to point at */ point?: ScreenId }, ...kids: Kid[]): HTMLElement {
-  const s = app.save;
+export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: string; back?: ScreenId; tab?: ScreenId; purse?: boolean; extra?: Kid; lead?: Kid; line?: string; cls?: string; /** a tab to point at */ point?: ScreenId; /** explains what the screen is about, from its heading */ why?: string }, ...kids: Kid[]): HTMLElement {
+  useTips(app); const s = app.save;
   const shut = s.lineOpen < 3;
   const el = h("div.scr", { class: `${o.cls ?? ""}${app.stage && /\bsee\b/.test(o.cls ?? "") ? " over3d" : ""}` },
-    o.title && h("header.top", null, o.back && h("button.iconbtn", { onclick: () => app.go(o.back!), "aria-label": "Back" }, ic("back", 22)), o.lead, h("div.grow", null, h("h1", null, o.title), o.sub && h("p.sub", null, o.sub), o.line && h("p.sub", null, o.line)), o.extra),
+    o.title && h("header.top", null, o.back && h("button.iconbtn", { onclick: () => app.go(o.back!), "aria-label": "Back" }, ic("back", 22)), o.lead, h("div.grow", null, h("h1", null, o.title), o.sub && h("p.sub", null, o.sub), o.line && h("p.sub", null, o.line)), o.why && mark(o.why), o.extra),
     o.purse && purse(app), kids,
     o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : o.point === id ? "point" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, h("span.tabpic", null, art("tab_" + i, 46, i)), h("span.tabname", null, name), (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
   root.replaceChildren(el);
@@ -46,21 +48,19 @@ export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: s
 }
 /** Someone is waiting for an answer, or a prize is waiting. */
 export function guildNews(app: App): boolean { const g = app.guild, m = g?.members.find((x) => x.id === app.save.id); return !!g && (!!g.owed?.[app.save.id] || (g.requests.length > 0 && canDo(m, "invite"))); }
-const STUFF: [string, "scrap" | "bronze" | "meds" | "cores", string, string, string][] = [
-  ["scrap", "scrap", "scrap", "From the Hushed and caches", "Raises gear levels and builds the depot"],
-  ["bronze", "bronze", "bronze", "From the Hushed and caches", "Builds the depot and raises gear a tier"],
-  ["meds", "meds", "medicine", "From medicine caches", "Builds the Infirmary and Greenhouse"],
-  ["core", "cores", "boss cores", "From the boss at the end of a line", "Raises gear to the next tier"]];
+/** The four materials: the picture, and where the save keeps it. What each one is called and does comes from explain.ts. */
+const STUFF: [string, "scrap" | "bronze" | "meds" | "cores"][] = [["scrap", "scrap"], ["bronze", "bronze"], ["meds", "meds"], ["core", "cores"]];
+const called = (k: string) => explain(`mat:${k}`)!.name.toLowerCase();
 /** What you own, as a strip of pictures and numbers. A tap says what each one is. */
 export function purse(app: App): HTMLElement {
-  return h("button.purse", { "aria-label": `Materials: ${STUFF.map(([, k, w]) => `${n(app.save[k])} ${w}`).join(", ")}. What are these?`, onclick: (e: Event) => whatis(app, e), oncontextmenu: (e: Event) => { e.preventDefault(); whatis(app, e); } }, STUFF.map(([i, k]) => { const v = app.save[k]; return h("div", null, art(i, 34, i), h("b", null, v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e5 ? `${Math.floor(v / 1e3)}K` : n(v))); }));
+  return h("button.purse", { "aria-label": `Materials: ${STUFF.map(([, k]) => `${n(app.save[k])} ${called(k)}`).join(", ")}. What are these?`, onclick: (e: Event) => whatis(app, e), oncontextmenu: (e: Event) => { e.preventDefault(); whatis(app, e); } }, STUFF.map(([i, k]) => { const v = app.save[k]; return h("div", null, art(i, 34, i), h("b", null, v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e5 ? `${Math.floor(v / 1e3)}K` : n(v))); }));
 }
-/** A small plate over the screen that names the four materials. It goes with a tap anywhere, with Close, Back or Escape. */
+/** A small plate over the screen that names the materials. It goes with a tap anywhere, with Close, Back or Escape. */
 export function whatis(app: App, e: Event): void {
-  const from = e.currentTarget as HTMLElement, scr = from.closest(".scr"); if (!scr || scr.querySelector(".whatis")) return;
+  const from = e.currentTarget as HTMLElement, scr = from.closest(".scr"); if (!scr || scr.querySelector(".whatis")) return; closeTip();
   const shut = () => { el.remove(); from.focus?.({ preventScroll: true }); }, x = h("button.iconbtn", { "aria-label": "Close", onclick: shut }, ic("close", 22));
   const el = h("div.whatis", { role: "dialog", "aria-modal": "true", "aria-label": "Materials", onclick: shut }, h("div.panel.fr-screws", null, h("div.whattop", null, h("h2", null, "Materials"), x),
-    STUFF.map(([i, k, w, where, use]) => h("div.whatrow", null, art(i, 54, i), h("div.grow", null, h("h3", null, w[0].toUpperCase() + w.slice(1), h("span", null, n(app.save[k]))), h("p", null, use), h("p.small.muted", null, where))))));
+    [...STUFF, ["marks", "marks"] as const].map(([i, k]) => { const w = explain(`mat:${k}`, app)!; return h("div.whatrow", null, art(i, 54, i), h("div.grow", null, h("h3", null, w.name, h("span", null, n(app.save[k]))), h("p", null, w.text), h("p.small.muted", null, `From: ${w.rows.find((r) => r[0] === "From")![1].replace(/^[A-Z]/, (c) => c.toLowerCase())}`))); })));
   scr.append(el); x.focus?.({ preventScroll: true });
 }
 /** A picture of a thing. While the picture is missing, the line icon stands in for it. */
@@ -70,7 +70,7 @@ export function art(name: string, size: number, glyph = name, alt = ""): HTMLEle
 }
 /** What something costs, as pictures with what you have over what it takes. Red when short. */
 export function costs(app: App, c: { scrap?: number; bronze?: number; meds?: number; cores?: number }): HTMLElement {
-  return h("div.costs", null, STUFF.filter(([, k]) => c[k]).map(([i, k, w]) => { const take = c[k]!, have = app.save[k]; return h("span", { class: have < take ? "short" : "", role: "img", "aria-label": `${n(take)} ${w}, you have ${n(have)}` }, art(i, 30, i), have < take ? h("b", null, h("em", null, `${n(have)}/`), n(take)) : h("b", null, n(take))); }));
+  return h("div.costs", null, STUFF.filter(([, k]) => c[k]).map(([i, k]) => { const w = called(k), take = c[k]!, have = app.save[k]; return h("span", { class: have < take ? "short" : "", role: "img", "aria-label": `${n(take)} ${w}, you have ${n(have)}` }, art(i, 30, i), have < take ? h("b", null, h("em", null, `${n(have)}/`), n(take)) : h("b", null, n(take))); }));
 }
 /** True when menus may move: the setting is on, the phone does not ask for less motion, and there are frames to draw. */
 export function lively(app: App): boolean { return app.save.settings.motion && typeof requestAnimationFrame === "function" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches); }

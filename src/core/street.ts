@@ -84,7 +84,7 @@ export function placeStreet(z: Zone, g: Rng = new Rng(z.spec.seed ^ 0x2f0b71, "s
       return null;
     },
     rival: () => {
-      const cs = g.shuffle(z.caches.map((c, i) => ({ c, i })).filter(({ c }) => c.k !== "meds" && d2(c, z.start.x, z.start.y) > 400 && d2(c, z.exit.x, z.exit.y) > 100 && !z.sites.some((s) => d2(s, c.x, c.y) < 64) && !used.some((s) => d2(s, c.x, c.y) < 200)));
+      const cs = g.shuffle(z.caches.map((c, i) => ({ c, i })).filter(({ c }) => c.k !== "meds" && !c.sealed && d2(c, z.start.x, z.start.y) > 400 && d2(c, z.exit.x, z.exit.y) > 100 && !z.sites.some((s) => d2(s, c.x, c.y) < 64) && !used.some((s) => d2(s, c.x, c.y) < 200)));
       for (const { c, i } of cs.slice(0, 3)) {
         const f = walk(z.solid, w, h, Math.floor(c.x), Math.floor(c.y));
         for (let k = 0; k < 500; k++) { const x = g.int(3, w - 4), y = g.int(3, h - 4), v = f[y * w + x]; if (v > 250 && v < 340 && !at(x, y) && d2(z.start, x, y) > 144) return make("rival", c, { cache: i, mx: x + 0.5, my: y + 0.5, px: x + 0.5, py: y + 0.5 }); }

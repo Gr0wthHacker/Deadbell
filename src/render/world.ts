@@ -54,15 +54,31 @@ const roofMat = () => kitMaterial({ key: "roof", extend: (s) => { s.fragmentShad
 const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const at = (x: number, y: number, z: number, r = 0, s = 1) => m4.compose(v1.set(x, y, z), qt.setFromAxisAngle(UP, r), v2.set(s, s, s));
 
-/** What gives a weak wall away: dark cracks and bare brick on its face, a broken top, and bits of it on the floor. Two cells wide, seen from +z. */
-function cracks(seed: number): THREE.BufferGeometry {
+/** What gives a weak wall away: dark cracks and bare brick on its face, a broken top, and bits of it on the floor. Two cells wide, seen from +z. lit: there is a lamp behind it, so the cracks shine. */
+function cracks(seed: number, lit = false): THREE.BufferGeometry {
   const pos: number[] = [], shade: number[] = [], tri = (a: number[], b: number[], c: number[], k: number) => { pos.push(...a, ...b, ...c); shade.push(k, k, k); }, H = (k: number) => hash(seed, k, 17), Z = 0.56;
   const flat = (cx: number, cy: number, r: number, zz: number, k: number, n = 7) => { const p = Array.from({ length: n }, (_, i) => { const a = -(i / n) * Math.PI * 2, q = r * (0.7 + H(i + k * 31 + cx * 7) * 0.55); return [cx + Math.cos(a) * q, cy + Math.sin(a) * q * 0.8, zz]; }); for (let i = 0; i < n; i++) tri([cx, cy, zz], p[(i + 1) % n], p[i], k); };
   flat(-0.45 + H(1) * 0.3, 1.0 + H(2) * 0.4, 0.42, Z, 1); flat(0.5 - H(3) * 0.2, 1.75, 0.34, Z, 1); flat(0.2, 0.45, 0.3, Z, 1); // brick showing through
-  for (let b = 0; b < 5; b++) { let x = (H(b + 10) - 0.5) * 0.7, y = 0.1 + H(b + 20) * 1.2; const dx = (b - 2) * 0.13; for (let s = 0; s < 7 && y < 2.6; s++) { const nx = Math.max(-0.95, Math.min(0.95, x + dx + (H(b * 9 + s) - 0.5) * 0.42)), ny = Math.min(2.6, y + 0.2 + H(b * 7 + s) * 0.24), w = 0.075 - s * 0.006; tri([x - w, y, Z + 0.012], [x + w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], 0); tri([x - w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], [nx - w * 0.8, ny, Z + 0.012], 0); x = nx; y = ny; } }
+  for (let b = 0; b < 5; b++) { let x = (H(b + 10) - 0.5) * 0.7, y = 0.1 + H(b + 20) * 1.2; const dx = (b - 2) * 0.13; for (let s = 0; s < 7 && y < 2.6; s++) { const nx = Math.max(-0.95, Math.min(0.95, x + dx + (H(b * 9 + s) - 0.5) * 0.42)), ny = Math.min(2.6, y + 0.2 + H(b * 7 + s) * 0.24), w = (lit ? 0.09 : 0.075) - s * 0.006; tri([x - w, y, Z + 0.012], [x + w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], 0); tri([x - w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], [nx - w * 0.8, ny, Z + 0.012], 0); x = nx; y = ny; } }
   for (let b = 0; b < 4; b++) { const x = -0.8 + b * 0.5 + H(b + 40) * 0.2, w = 0.07 + H(b + 50) * 0.07; tri([x - w, 2.735, 0.5], [x + w, 2.735, 0.5], [x + (H(b + 60) - 0.5) * 0.3, 2.735, 0], 0); } // the top, seen from above
   for (let b = 0; b < 9; b++) { const x = (H(b + 70) - 0.5) * 2, zz = 0.68 + H(b + 80) * 0.5, r = 0.06 + H(b + 90) * 0.1, h = r * 1.2, c = [[x - r, 0, zz - r], [x + r, 0, zz - r * 0.6], [x + r * 0.7, 0, zz + r], [x - r * 0.8, 0, zz + r * 0.8]], t = [x, h, zz]; for (let i = 0; i < 4; i++) tri(c[(i + 1) % 4], c[i], t, 1.2 + H(b) * 0.3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); paint(g, 0xb0603c, 0.95); const C = g.attributes.color.array as Uint8Array; shade.forEach((k, i) => { if (k) for (let q = 0; q < 3; q++) C[i * 4 + q] = Math.min(255, C[i * 4 + q] * k); else { C[i * 4] = 24; C[i * 4 + 1] = 17; C[i * 4 + 2] = 14; } }); return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); paint(g, 0xb0603c, 0.95); const C = g.attributes.color.array as Uint8Array; shade.forEach((k, i) => { if (k) for (let q = 0; q < 3; q++) C[i * 4 + q] = Math.min(255, C[i * 4 + q] * k); else { C[i * 4] = 24; C[i * 4 + 1] = 17; C[i * 4 + 2] = 14; if (lit) { C[i * 4] = 255; C[i * 4 + 1] = 158; C[i * 4 + 2] = 62; (g.attributes.mat.array as Uint8Array)[i * 4 + 2] = 215; } } }); return g;
+}
+/** A board on top of a sealed room's wall: a painted box between two arrows, tipped back so it reads from above. */
+function lootSign(): THREE.BufferGeometry[] {
+  const box = (w: number, h: number, x: number, y: number, z: number, col: number, glow = 0, r = 0) => paint(new THREE.BoxGeometry(w, h, 0.07).rotateZ(r).translate(x, y, z).rotateX(-0.5).translate(0, 2.86, 0.98), col, 0.85, glow), Y = 0xffc85a, K = 0x3a2c1e;
+  const parts = [box(0.1, 0.9, -0.62, 0.3, -0.07, 0x4a3826), box(0.1, 0.9, 0.62, 0.3, -0.07, 0x4a3826), box(1.9, 0.86, 0, 0.62, 0, 0x5d432b), box(1.76, 0.72, 0, 0.62, 0.02, 0x2d3f42), box(0.56, 0.26, 0, 0.5, 0.05, Y, 0.55), box(0.62, 0.15, 0, 0.74, 0.05, Y, 0.55), box(0.13, 0.17, 0, 0.61, 0.07, K)];
+  for (const s of [-1, 1]) for (const q of [-1, 1]) parts.push(box(0.27, 0.085, s * 0.58, 0.62 + q * 0.085, 0.05, Y, 0.55, s * q * 0.75)); // pointing in at the box
+  return parts;
+}
+/** Lamplight that falls out through the cracks, in uneven rays on the ground before the wall. Seen from +z. */
+function crackLight(seed: number): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], N = 26; for (let i = 0; i < N; i++) {
+    const a = i / N, b = (i + 1) / N, k = (0.25 + hash(seed, i, 5) * 0.75) * Math.sin(((i + 0.5) / N) * Math.PI) ** 0.7, L = 2.1 + hash(seed, i >> 1, 9) * 0.9, x = (t: number, d: number) => (t - 0.5) * (1.7 + d * 0.95);
+    const P = [[x(a, 0), 0.52, k], [x(b, 0), 0.52, k], [x(b, L * 0.4), 0.5 + L * 0.4, k * 0.42], [x(a, L * 0.4), 0.5 + L * 0.4, k * 0.42], [x(b, L), 0.5 + L, 0], [x(a, L), 0.5 + L, 0]];
+    for (const j of [0, 2, 1, 0, 3, 2, 3, 4, 2, 3, 5, 4]) { const p = P[j]; pos.push(p[0], 0.034, p[1]); col.push(p[2] * 0.8, p[2] * 0.47, p[2] * 0.18); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); return g;
 }
 /** Shingle or tin roof with two slopes. Ridge runs along the longer side. */
 function gable(w: number, d: number, col: number, rows = 7): THREE.BufferGeometry {
@@ -86,16 +102,17 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
     const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); (into ?? c).add(g, at(x, h, y, r, s), tint, y <= z.h && !(typeof name === "string" && NO_CAST.test(name)));
   };
   const sol = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? WALL : z.solid[y * z.w + x]), room = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? 0 : z.room[y * z.w + x]);
-  const dark = z.spec.time;
+  const dark = z.spec.time, shut = new Set(z.sealed.map((r) => room(r.x, r.y))), glowing = new Set(z.sealed.map((r) => r.wall));
   const lit = (a: number) => a < (dark === 3 ? 0.1 : dark === 1 ? 0.3 : 0.2);
 
   // ---------------- buildings
   const capCol = [0x4a3a36, 0x57504a, 0x4c4238, 0x4a4744, 0x4a4038, 0x504c48], roofCol = [0x7c4636, 0x67625c, 0x6e4a38, 0x5e6460, 0x645d55, 0x706a62];
   const roofs = new Map<number, THREE.Mesh>(), kit = (KIT ??= kitMaterial({ side: THREE.FrontSide })), roofMats: THREE.Material[] = [];
   const face = (b: Building, x: number, y: number, r: number, along: number, span: number, h: number, level: number, door: boolean) => {
-    const st = b.kind === "house" || b.kind === "home" || b.kind === "cabin" || b.kind === "shed" ? SKIN[b.style] : b.style === 4 && level > 0 ? "brick" : b.style === 4 && r !== 0 ? "plaster" : SKIN[b.style], a = hash(Math.floor(x * 7), Math.floor(y * 7), level + 3);
+    const blind = shut.has(b.id), st = blind && b.style === 4 ? "brick" : b.kind === "house" || b.kind === "home" || b.kind === "cabin" || b.kind === "shed" ? SKIN[b.style] : b.style === 4 && level > 0 ? "brick" : b.style === 4 && r !== 0 ? "plaster" : SKIN[b.style], a = hash(Math.floor(x * 7), Math.floor(y * 7), level + 3);
     let v = "plain"; const edge = along === 0 || along === span - 1;
     if (st === "shop") v = edge ? "trim" : a < 0.62 ? (lit(hash(x | 0, y | 0, 9)) ? "lit" : "window") : a < 0.8 ? "plain" : "worn"; else if (edge) v = a < 0.6 ? "trim" : "plain"; else if (!door && along % 2 === 1 && a < 0.72) v = lit(hash(x | 0, y | 0, 5)) ? "lit" : "window"; else v = a > 0.86 ? "worn" : "plain";
+    if (blind) v = edge ? "trim" : a < 0.3 ? "worn" : "plain"; // no windows on a room nobody could get into
     put(`panel_${st}_${v}`, x, y, h, r);
   };
   for (const b of z.buildings) {
@@ -159,14 +176,16 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
   let tris = 0;
   for (const c of cells.values()) { const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; castPart(m, c.castN); group.add(m); }
 
-  const walls = new Map<number, THREE.Mesh>();
-  for (const [i, c] of parts) { const q = z.hazards[i], a = q.r ? 0 : Q; for (const s of [0, Math.PI]) c.add(cracks(i * 2 + (s ? 1 : 0)), at(q.x, 0, q.y, a + s), null, false); const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; walls.set(i, m); group.add(m); }
+  const walls = new Map<number, THREE.Mesh>(); let beam: THREE.MeshBasicMaterial | null = null;
+  for (const [i, c] of parts) { const q = z.hazards[i], a = q.r ? 0 : Q, lit = glowing.has(i); for (const s of [0, Math.PI]) c.add(cracks(i * 2 + (s ? 1 : 0), lit), at(q.x, 0, q.y, a + s), null, false); let fan: THREE.Mesh | null = null;
+    if (lit) { const r = z.sealed.find((o) => o.wall === i)!, face2 = q.r ? 0 : q.x > r.x + r.w / 2 ? Q : -Q; const side = q.r ? 0 : face2 > 0 ? 1 : -1; for (const p of lootSign()) c.add(p, at(q.x + side * 1.45, 0, q.y - (side ? 1 : 0), 0), null, true); if (side) for (const o of [-0.12, 0.12]) c.add(slab(1.9, 0.09, 0.09, 0x4a3826), at(q.x + side * 1.2, 2.72, q.y + o, 0), null, false); /* hung out on an arm, clear of the roof */ fan = new THREE.Mesh(crackLight(i + z.spec.seed), (beam ??= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }))); fan.position.set(q.x, 0, q.y); fan.rotation.y = face2; fan.renderOrder = 2; }
+    const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; if (fan) m.add(fan); /* goes with the wall */ walls.set(i, m); group.add(m); }
 
   // ---------------- ground
   const gp = paintGround(z, opts.makeCanvas, opts.ppm ?? 24), tex = opts.toTexture(gp.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const wet = z.spec.rules.includes("downpour"), gm = new THREE.MeshStandardMaterial({ map: tex, roughness: wet ? 0.35 : 0.92, metalness: wet ? 0.12 : 0 });
   const gg = new THREE.PlaneGeometry(z.w, z.h).rotateX(-Q); const ground = new THREE.Mesh(gg, gm); ground.position.set(z.w / 2, 0, z.h / 2); ground.receiveShadow = true; group.add(ground);
   const out = new THREE.Mesh(new THREE.PlaneGeometry(z.w + 90, z.h + 90).rotateX(-Q), new THREE.MeshStandardMaterial({ color: BEYOND[z.spec.biome] ?? 0x4c4a47, roughness: 1 })); out.position.set(z.w / 2, -0.07, z.h / 2); out.receiveShadow = true; group.add(out);
-  const mats: THREE.Material[] = [gm, out.material as THREE.Material, ...roofMats]; void LOW; void VOID;
+  const mats: THREE.Material[] = [gm, out.material as THREE.Material, ...roofMats, ...(beam ? [beam as THREE.Material] : [])]; void LOW; void VOID;
   return { group, roofs, walls, mats, ground, tris, dispose() { group.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); for (const m of mats) m.dispose(); tex.dispose(); group.removeFromParent(); } };
 }

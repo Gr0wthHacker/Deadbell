@@ -1,11 +1,13 @@
 /** Numbers that float over the street: one count per crowd, never one per hit. */
+import { PARTS, type PartId } from "../core/parts";
+import { TRICKS, type TrickId } from "../core/tricks";
 import type { Ev, Sim } from "../core/sim";
 import type { View } from "../render/view";
 import { h } from "../ui/screens/dom";
 import { thing } from "./art";
 
 interface F { e: HTMLElement; b: HTMLElement; k: string; x: number; y: number; h: number; n: number; at: number; last: number; life: number; txt: (n: number) => string; min: number; /** rank: the lower one keeps its place when two meet */ rank: number; /** letter height, and picture width, px */ size: number; pic: number; len: number; /** px moved up to clear another */ off: number; o: string; tr: string; px: number; py: number }
-const TOUGH = 100, RANK: Record<string, number> = { hurt: 0, kills: 1, dodge: 2, heal: 3, dmg: 4, loot: 5, armor: 6 }, SIZE: Record<string, number> = { hurt: 25, kills: 34, dodge: 18, heal: 25, dmg: 23, loot: 19, armor: 18 };
+const TOUGH = 100, RANK: Record<string, number> = { trick: 0, junk: 5,  hurt: 0, kills: 1, dodge: 2, heal: 3, dmg: 4, loot: 5, armor: 6 }, SIZE: Record<string, number> = { trick: 30, junk: 21,  hurt: 25, kills: 34, dodge: 18, heal: 25, dmg: 23, loot: 19, armor: 18 };
 export class Floats {
   el = h("div.floats", { "aria-hidden": "true" }); private list: F[] = []; still = false;
   private add(k: string, x: number, y: number, n: number, now: number, o: { near?: number; merge?: number; life?: number; h?: number; min?: number; txt: (n: number) => string; pic?: string }) {
@@ -24,6 +26,8 @@ export class Floats {
       case "heal": this.add("heal", s.x, s.y, e.n ?? 0, now, { merge: 0.6, min: 1, life: 1, h: 2.1, txt: (n) => `+${Math.round(n)}` }); break;
       case "pickup": this.add(`loot:${e.k}`, s.x, s.y, e.n ?? 1, now, { merge: 0.9, life: 1, h: 1.1 + (e.k === "bronze" ? 0.7 : e.k === "meds" ? 1.4 : 0), txt: (n) => `+${n}`, pic: e.k === "find" ? "chest" : e.k }); break;
       case "dodge": this.add("dodge", s.x, s.y, 0, now, { merge: 0.6, life: 0.6, h: 2, txt: () => "Dodged" }); break;
+      case "trick": this.add(`trick:${e.k}`, e.x!, e.y!, e.n ?? 0, now, { merge: 0.1, life: 1.5, h: 2.6, txt: (n) => `${TRICKS[e.k as TrickId].name} +${Math.round(n)}` }); break;
+      case "junk": this.add(`junk:${e.k}`, s.x, s.y, 1, now, { merge: 0.1, life: 1.4, h: 2.3, txt: () => PARTS[e.k as PartId].name }); break; case "lucky": this.add("armor:l", e.x!, e.y!, 0, now, { near: 3, merge: 0.4, life: 0.7, h: 2.2, txt: () => "Lucky" }); break;
       case "takedown": this.add("dodge:t", e.x!, e.y!, 0, now, { merge: 0.3, life: 0.7, h: 2, txt: () => "Takedown" }); break;
     }
   }

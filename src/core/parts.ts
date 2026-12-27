@@ -1,0 +1,252 @@
+/** The weld bench: junk found in the street, and what comes of joining it to a gun, a bell or a gadget. Two guns make one new gun.
+ *  Everything here is data and plain sums, so the bench screen, the guide and the simulation all say the same thing. */
+import { GADGETS, BELLS, WEAPONS, type BellId, type GadgetId, type Weapon, type WeaponId } from "./data";
+import type { Rng } from "./rng";
+
+export type PartId = "saw" | "battery" | "petrol" | "spring" | "magnet" | "frost" | "nails" | "fireworks" | "pillow" | "dice" | "mirror" | "clock"
+  | "chain" | "soap" | "glue" | "paint" | "honey" | "foghorn" | "scope" | "flywheel" | "piggy" | "fangs" | "balloon" | "anvil" | "boomerang" | "disco" | "candle" | "vane" | "ivy" | "domino";
+export interface Part { id: PartId; name: string; /** how it starts the name of what it is on */ adj: string; /** on a gun */ gun: string; /** on a bell, each second it rings, and on a gadget when it works */ burst: string; /** the line it starts turning up on */ at: number }
+const P = (id: PartId, name: string, adj: string, gun: string, burst: string, at = 1): Part => ({ id, name, adj, gun, burst, at });
+export const PARTS: Record<PartId, Part> = {
+  saw: P("saw", "Saw blade", "Toothed", "Every fourth shot also throws a bouncing blade", "Throws blades out in a ring"),
+  battery: P("battery", "Car battery", "Sparking", "Hits jump to one more", "Shocks and stuns everything close"),
+  petrol: P("petrol", "Petrol can", "Burning", "One hit in three sets them alight", "Leaves a patch of fire"),
+  spring: P("spring", "Bed spring", "Bouncing", "Shots bounce off walls twice", "Flings everything away"),
+  magnet: P("magnet", "Scrap magnet", "Magnetic", "Shots bend toward them", "Drags them all into one heap", 2),
+  frost: P("frost", "Fire extinguisher", "Frosty", "Hits slow them. Every fifth freezes", "Freezes everything close", 2),
+  nails: P("nails", "Jar of nails", "Spiky", "One more shot each time, a little weaker", "Sprays nails in a ring"),
+  fireworks: P("fireworks", "Fireworks", "Popping", "Whoever drops goes off with a bang", "Sets off three small blasts", 3),
+  pillow: P("pillow", "Pillow", "Muffled", "Half as loud", "Puffs out a cloud that hides sound"),
+  dice: P("dice", "Loaded dice", "Lucky", "One hit in eight does triple", "Does what another part does, by luck", 3),
+  mirror: P("mirror", "Traffic mirror", "Twin", "The first hit splits the shot in two", "A second bell rings close by", 4),
+  anvil: P("anvil", "Anvil", "Heavy", "Hits nearly half again as hard, a little slower", "Lands on everything close", 2),
+  glue: P("glue", "Pot of glue", "Sticky", "Whoever is hit wades for three seconds", "Glues everything close to the spot", 2),
+  soap: P("soap", "Bar of soap", "Slippery", "Whoever is hit slides a long way", "They all lose their footing", 3),
+  scope: P("scope", "Binoculars", "Far-sighted", "Reaches 40% further and hits a little harder", "Shows them up: they take 30% more", 3),
+  piggy: P("piggy", "Piggy bank", "Greedy", "One in seven who drop leave scrap", "Shakes scrap out of the crowd", 3),
+  chain: P("chain", "Bicycle chain", "Chained", "Hits drag the next one in", "Ties them all together", 4),
+  paint: P("paint", "Tin of paint", "Painted", "Whoever is hit takes 30% more for five seconds", "Splashes them all: they take 30% more", 4),
+  balloon: P("balloon", "Balloons", "Floating", "One hit in five lifts them off their feet", "Everything close floats for a moment", 5),
+  flywheel: P("flywheel", "Flywheel", "Spinning", "Shoots faster the longer you keep going", "Spins them round and round", 6),
+  boomerang: P("boomerang", "Boomerang", "Returning", "Shots turn round and come back", "Two blades go out and come home", 7),
+  fangs: P("fangs", "Plastic fangs", "Hungry", "Whoever drops gives you a little health", "Takes health from the crowd for you", 7),
+  honey: P("honey", "Jar of honey", "Honeyed", "Every eighth hit calls the others to that spot", "Calls everyone near, even past a wall", 8),
+  ivy: P("ivy", "Pot of ivy", "Thorny", "Thorns grow where they drop", "Grows a patch of thorns", 9),
+  foghorn: P("foghorn", "Foghorn", "Blaring", "Every sixth shot blows the front row back", "Blows everything off its feet", 10),
+  domino: P("domino", "Box of dominoes", "Toppling", "Whoever drops takes the next one with them", "One falls, and the rest follow", 11),
+  disco: P("disco", "Disco ball", "Dazzling", "Every sixth shot goes out six ways", "Beams pick out five of them", 12),
+  candle: P("candle", "Church candle", "Haunted", "Whoever drops sends a spirit after another", "Four spirits go looking", 14),
+  vane: P("vane", "Weather vane", "Stormy", "Every fifteenth hit calls down lightning", "Lightning finds the thickest crowd", 16),
+  clock: P("clock", "Alarm clock", "Ticking", "Every twelfth hit leaves a clock that rings, then blows", "Leaves a clock that rings, then blows", 5),
+};
+export const PART_IDS = Object.keys(PARTS) as PartId[];
+/** junk that can turn up on a line */
+export const partsAt = (line: number): PartId[] => PART_IDS.filter((p) => PARTS[p].at <= line);
+
+/** What a gun is made of. a gives the body, b what it does on top. */
+export interface Build { a: WeaponId; b: WeaponId | null; parts: PartId[] }
+/** What a player carries that can be welded. */
+export interface Kit { builds: Build[]; bell: PartId | null; gadget: PartId | null; parts: PartId[]; guns: Build[] }
+export const BAG_PARTS = 6, BAG_GUNS = 2, GUN_PARTS = 3;
+export const plain = (a: WeaponId): Build => ({ a, b: null, parts: [] });
+export const newKit = (weapons: readonly WeaponId[]): Kit => ({ builds: weapons.map(plain), bell: null, gadget: null, parts: [], guns: [] });
+export const copyKit = (k: Kit): Kit => ({ builds: k.builds.map(copyBuild), bell: k.bell, gadget: k.gadget, parts: [...k.parts], guns: k.guns.map(copyBuild) });
+export const copyBuild = (b: Build): Build => ({ a: b.a, b: b.b, parts: [...b.parts] });
+
+/** Two guns in one, by the pair. body: whose shape and trigger it keeps. */
+export interface Hybrid { id: string; name: string; line: string; body: WeaponId; with: WeaponId; /** evens the pairs out: damage */ k: number }
+const H = (body: WeaponId, w: WeaponId, name: string, line: string, k = 1): Hybrid => ({ id: pairId(body, w), name, line, body, with: w, k });
+export const pairId = (a: WeaponId, b: WeaponId) => (a < b ? `${a}+${b}` : `${b}+${a}`);
+export const HYBRIDS: Hybrid[] = [
+  H("nailer", "sawcaster", "Saw Gun", "Spits small blades that bounce around the room", 2.31),
+  H("nailer", "crossbow", "Stitcher", "Quiet nails that go through three", 1.12),
+  H("nailer", "repeater", "Riveter", "Nails that reach across the street", 1.50),
+  H("nailer", "scattergun", "Porcupine", "A wall of nails, all at once", 1.50),
+  H("nailer", "burner", "Hot Rivets", "Glowing nails that set coats alight", 2.35),
+  H("nailer", "arcrod", "Live Wire", "Each nail trails a spark to the next one", 2.01),
+  H("nailer", "thumper", "Popcorn", "Every nail pops where it lands", 2.63),
+  H("crossbow", "repeater", "Long Reach", "One bolt, the whole length of the street"),
+  H("crossbow", "scattergun", "Harrow", "Five bolts in a fan, nearly silent"),
+  H("crossbow", "burner", "Torchbolt", "A burning bolt through three of them", 3.4),
+  H("crossbow", "arcrod", "Lightning Rod", "The bolt lands, then the lightning does", 1.36),
+  H("sawcaster", "crossbow", "Buzzbolt", "A quiet blade that comes back to your hand", 1.25),
+  H("crossbow", "thumper", "Postman", "Delivers a parcel. The parcel explodes", 1.48),
+  H("repeater", "scattergun", "Street Sweeper", "Rifle rounds, a handful at a time", 1.25),
+  H("repeater", "burner", "Flarelock", "Long shots that light up whoever they hit", 3.4),
+  H("repeater", "arcrod", "Telegraph", "Sends the message down the line", 1.61),
+  H("repeater", "sawcaster", "Millwheel", "Rifle rounds with teeth", 2.25),
+  H("repeater", "thumper", "Door Knocker", "Knocks once. Nobody answers", 2.07),
+  H("scattergun", "burner", "Dragon", "A shove of fire at close range", 3.2),
+  H("scattergun", "arcrod", "Thundercloud", "Pellets that argue with each other in lightning", 1.21),
+  H("scattergun", "sawcaster", "Kitchen Drawer", "Everything sharp, out at once", 1.68),
+  H("scattergun", "thumper", "Fireworks Night", "Eight small bangs in a row", 1.91),
+  H("burner", "arcrod", "Toaster", "Flame with a current running through it", 1.31),
+  H("sawcaster", "burner", "Catherine Wheel", "A burning wheel that lights the street", 1.42),
+  H("thumper", "burner", "Stove", "Lobs a fire that stays where it lands"),
+  H("sawcaster", "arcrod", "Dynamo", "A spinning blade that throws sparks"),
+  H("thumper", "arcrod", "Storm in a Can", "Lands, opens, and there is weather", 1.14),
+  H("sawcaster", "thumper", "Lawn Care", "A blade with a bang in every bite", 1.41),
+  ...(["nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper"] as WeaponId[]).map((w) => H(w, w, `Double ${WEAPONS[w].name}`, "Two of the same, on one trigger")),
+];
+export const HYBRID: Record<string, Hybrid> = Object.fromEntries(HYBRIDS.map((q) => [q.id, q]));
+export const hybridOf = (b: Build): Hybrid | null => (b.b ? HYBRID[pairId(b.a, b.b)] : null);
+
+/** A gun as the simulation shoots it. */
+export interface Gun extends Weapon {
+  /** chance a hit sets them alight, and how hot, 0 the usual */ burn: number; hot: number; /** jumps from whoever is hit, and the share of the damage they carry */ jump: number; jumpK: number;
+  /** walls a shot turns back from */ bounce: number; /** blast where a shot lands: radius and share of the damage */ pop: number; popK: number;
+  /** slows and freezes */ chill: number; /** how hard shots bend */ home: number; /** a blade every so many shots */ blade: number;
+  /** pieces a shot breaks into at its first hit */ split: number; /** chance of a triple hit */ luck: number; /** whoever drops goes off, m */ bang: number; /** a clock every so many hits */ tick: number;
+  /** leaves fire where a lobbed shot lands */ stove: boolean; /** drags another one in */ yank: number; /** seconds of wading */ glue: number; /** seconds of paint */ paint: number; /** calls others every so many hits */ honey: number; /** a gust every so many shots */ gust: number; /** gets faster while it fires */ spin: number; /** chance of scrap, health and spirits from whoever drops, thorns, and the share handed on */ greed: number; leech: number; haunt: number; thorn: number; topple: number; /** chance to lift */ lift: number; /** comes back */ ret: boolean; /** six ways every so many shots */ fan: number; /** lightning every so many hits */ storm: number; /** how the shot is drawn */ look: "" | "saw" | "bolt";
+}
+/** What each gun brings to another one. */
+const GIVES: Record<WeaponId, (g: Gun) => void> = {
+  nailer: (g) => { g.rate *= 1.55; g.mag = Math.round(g.mag * 1.5); },
+  crossbow: (g) => { g.pierce += 2; g.noise *= 0.5; g.range *= 1.25; g.dmg *= 1.35; },
+  repeater: (g) => { g.range *= 1.45; g.speed *= 1.25; g.dmg *= 1.4; g.spread *= 0.5; g.mag = Math.round(g.mag * 1.3); },
+  scattergun: (g) => { g.pellets += 4; g.spread = Math.max(g.spread, 0.3); g.dmg *= 0.46; g.knock += 0.7; g.noise *= 1.15; },
+  burner: (g) => { g.burn = 1; g.hot = 34; g.dmg *= 1.3; if (g.kind === "lob") g.stove = true; },
+  arcrod: (g) => { g.jump += 2; g.jumpK = 0.6; g.dmg *= 1.1; },
+  sawcaster: (g) => { g.bounce += 3; g.pierce += 2; g.dmg *= 1.2; g.look = "saw"; },
+  thumper: (g) => { g.pop = Math.max(g.pop, 1.5); g.popK = 0.75; g.knock += 0.5; g.noise *= 1.25; },
+};
+const ADDS: Record<PartId, (g: Gun, n: number) => void> = {
+  saw: (g, n) => { g.blade = [4, 3, 2][n]; },
+  battery: (g) => { g.jump += 1; g.jumpK = Math.max(g.jumpK, 0.5); },
+  petrol: (g) => { g.burn = Math.min(1, g.burn + 0.34); },
+  spring: (g) => { g.bounce += 2; g.knock += 0.3; },
+  magnet: (g) => { g.home += 0.11; g.range *= 1.08; },
+  frost: (g) => { g.chill += 1; },
+  nails: (g) => { if (g.kind === "shot") { const was = g.pellets; g.pellets += was > 3 ? 3 : 1; g.dmg *= (was * 1.4) / g.pellets; g.spread = Math.max(g.spread, 0.09); } else g.rate *= 1.3; },
+  fireworks: (g) => { g.bang = Math.max(1.7, g.bang + 0.5); },
+  pillow: (g) => { g.noise *= 0.5; },
+  dice: (g) => { g.luck += 0.125; },
+  mirror: (g) => { g.split += g.split ? 1 : 2; },
+  clock: (g, n) => { g.tick = [12, 8, 5][n]; },
+  anvil: (g) => { g.dmg *= 1.45; g.rate *= 0.84; g.knock += 0.9; },
+  glue: (g) => { g.glue += 3; },
+  soap: (g) => { g.knock += 1.5; },
+  scope: (g) => { g.range *= 1.4; g.dmg *= 1.12; g.speed *= 1.15; },
+  piggy: (g) => { g.greed += 0.14; },
+  chain: (g) => { g.yank += 1; },
+  paint: (g) => { g.paint = 5; g.dmg *= 1.04; },
+  balloon: (g) => { g.lift += 0.2; },
+  flywheel: (g) => { g.spin += 0.6; },
+  boomerang: (g) => { g.ret = true; g.pierce += 1; },
+  fangs: (g) => { g.leech += 0.7; },
+  honey: (g, n) => { g.honey = [8, 6, 4][n]; },
+  ivy: (g) => { g.thorn += 1; },
+  foghorn: (g, n) => { g.gust = [6, 4, 3][n]; },
+  domino: (g) => { g.topple = Math.min(0.9, g.topple + 0.5); },
+  disco: (g, n) => { g.fan = [6, 4, 3][n]; },
+  candle: (g) => { g.haunt += 1; },
+  vane: (g, n) => { g.storm = [15, 10, 7][n]; },
+};
+/** Two pieces of junk on the same gun that bring something out in each other. The name goes in front of the gun. */
+export interface Recipe { id: string; a: PartId; b: PartId; name: string; line: string; add: (g: Gun) => void }
+export const recipeId = (a: PartId, b: PartId) => `r:${a < b ? `${a}+${b}` : `${b}+${a}`}`;
+const R = (a: PartId, b: PartId, name: string, line: string, add: (g: Gun) => void): Recipe => ({ id: recipeId(a, b), a, b, name, line, add });
+export const RECIPES: Recipe[] = [
+  R("saw", "spring", "Pinball", "Everything it throws bounces five more times", (g) => { g.bounce += 5; g.dmg *= 1.1; }),
+  R("nails", "spring", "Ricochet", "Four more bounces, and a wider spray", (g) => { g.bounce += 4; g.pellets += g.kind === "shot" ? 1 : 0; }),
+  R("battery", "petrol", "Plasma", "Every hit burns and jumps", (g) => { g.burn = 1; g.jump += 1; }),
+  R("frost", "petrol", "Cold Fusion", "Hot meets cold: every hit cracks in a small blast", (g) => { g.pop = Math.max(g.pop, 1.3); g.popK = Math.max(g.popK, 0.5); }),
+  R("nails", "pillow", "Pincushion", "Two more nails, and nobody hears them", (g) => { if (g.kind === "shot") g.pellets += 2; g.noise *= 0.6; }),
+  R("battery", "nails", "Live Pins", "The spark finds two more", (g) => { g.jump += 2; }),
+  R("petrol", "saw", "Hellwheel", "Blades every second shot, and all of it burns", (g) => { g.blade = 2; g.burn = 1; }),
+  R("anvil", "spring", "Pile Driver", "Hits a third harder and drives them back", (g) => { g.dmg *= 1.33; g.knock += 1.5; }),
+  R("glue", "nails", "Tacky", "They stick where they stand", (g) => { g.glue += 4; g.lift += 0.1; }),
+  R("battery", "frost", "Superconductor", "The spark jumps to three more", (g) => { g.jump += 3; g.jumpK += 0.1; }),
+  R("magnet", "nails", "Compass Needle", "Every nail turns to find someone", (g) => { g.home += 0.16; g.dmg *= 1.1; }),
+  R("magnet", "saw", "Bloodhound", "Blades every second shot, and they hunt", (g) => { g.blade = 2; g.home += 0.08; }),
+  R("fireworks", "petrol", "Bonfire Night", "Whoever drops goes off with twice the bang", (g) => { g.bang += 1.2; g.burn = Math.min(1, g.burn + 0.3); }),
+  R("fireworks", "spring", "Jack in the Box", "Bounces, then bangs", (g) => { g.bounce += 2; g.pop = Math.max(g.pop, 1.2); g.popK = Math.max(g.popK, 0.4); }),
+  R("dice", "piggy", "Casino", "Twice the luck and twice the scrap", (g) => { g.luck += 0.125; g.greed += 0.16; }),
+  R("soap", "spring", "Banana Skin", "They go down and stay down", (g) => { g.lift += 0.25; g.knock += 0.6; }),
+  R("pillow", "scope", "Nobody Home", "Half again as hard, and quieter still", (g) => { g.dmg *= 1.45; g.noise *= 0.6; }),
+  R("dice", "mirror", "Double or Nothing", "The split shots split again", (g) => { g.split += 2; g.luck += 0.05; }),
+  R("battery", "chain", "Jump Leads", "Drags them in and lights them up", (g) => { g.jump += 2; g.yank += 1; }),
+  R("anvil", "chain", "Ball and Chain", "Heavy, and it brings a friend", (g) => { g.dmg *= 1.25; g.yank += 2; }),
+  R("magnet", "paint", "Target Practice", "Shots go where the paint is", (g) => { g.home += 0.14; g.dmg *= 1.15; }),
+  R("anvil", "balloon", "Cartoon Physics", "Up they go, down it comes", (g) => { g.lift += 0.15; g.dmg *= 1.25; }),
+  R("battery", "balloon", "Static Cling", "The lifted ones carry the spark", (g) => { g.lift += 0.12; g.jump += 1; }),
+  R("clock", "pillow", "Snooze Button", "Twice as many clocks", (g) => { g.tick = Math.max(3, Math.round(g.tick / 2)); }),
+  R("clock", "fireworks", "Countdown", "Clocks and bangs, both sooner", (g) => { g.tick = Math.max(3, Math.round(g.tick * 0.6)); g.bang += 0.5; }),
+  R("flywheel", "nails", "Sewing Machine", "Winds up twice as far", (g) => { g.spin += 0.7; g.mag = Math.round(g.mag * 1.3); }),
+  R("flywheel", "petrol", "Afterburner", "Fast, and on fire", (g) => { g.spin += 0.4; g.burn = 1; }),
+  R("boomerang", "saw", "Yo-yo", "Blades every second shot, there and back", (g) => { g.blade = 2; g.pierce += 2; }),
+  R("boomerang", "scope", "Round Trip", "Goes further, comes back harder", (g) => { g.range *= 1.25; g.dmg *= 1.25; }),
+  R("dice", "fangs", "Blood Bank", "Drinks deeper, and sometimes much deeper", (g) => { g.leech += 1.1; g.luck += 0.05; }),
+  R("glue", "honey", "Sticky Toffee", "They come for it and never leave", (g) => { g.honey = Math.max(3, g.honey - 3); g.glue += 3; }),
+  R("honey", "fireworks", "Party Trick", "Calls them over, then goes off", (g) => { g.honey = Math.max(3, g.honey - 2); g.bang += 0.8; }),
+  R("frost", "ivy", "Winter Garden", "Freezes sooner, and thorns come up through the ice", (g) => { g.chill += 2; g.thorn += 1; }),
+  R("foghorn", "soap", "Slip and Slide", "Every third shot clears the floor", (g) => { g.gust = 3; g.knock += 0.8; }),
+  R("dice", "domino", "House of Cards", "The whole row comes down", (g) => { g.topple = 0.85; g.luck += 0.05; }),
+  R("disco", "mirror", "Hall of Mirrors", "Six ways, and each one splits", (g) => { g.fan = Math.max(2, g.fan - 2); g.split += 1; }),
+  R("disco", "paint", "Rave", "Every third shot fills the room", (g) => { g.fan = 3; g.dmg *= 1.1; }),
+  R("candle", "clock", "Witching Hour", "Two spirits for everyone who drops", (g) => { g.haunt += 1; g.tick = Math.max(3, g.tick - 4); }),
+  R("candle", "fangs", "Old Castle", "Spirits hunt, and you drink", (g) => { g.haunt += 1; g.leech += 0.5; }),
+  R("battery", "vane", "Storm Chaser", "Lightning twice as often", (g) => { g.storm = Math.max(4, Math.round(g.storm / 2)); g.jump += 1; }),
+  R("foghorn", "vane", "Weather Report", "Wind, then lightning", (g) => { g.gust = Math.max(3, g.gust - 2); g.storm = Math.max(5, g.storm - 5); }),
+  R("magnet", "chain", "Scrapyard", "Pulls in two at a time", (g) => { g.yank += 2; g.home += 0.06; }),
+];
+export const RECIPE: Record<string, Recipe> = Object.fromEntries(RECIPES.map((q) => [q.id, q]));
+/** the recipes in a build, the newest first */
+export function recipesIn(parts: readonly PartId[]): Recipe[] { const out: Recipe[] = []; for (let i = parts.length - 1; i > 0; i--) for (let j = i - 1; j >= 0; j--) { const q = RECIPE[recipeId(parts[i], parts[j])]; if (q && !out.includes(q)) out.push(q); } return out; }
+const cache = new Map<string, Gun>();
+/** The gun a build makes. The same build always gives the same object. */
+export function gunOf(b: Build): Gun {
+  const key = `${b.a}|${b.b ?? ""}|${b.parts.join()}`, old = cache.get(key); if (old) return old;
+  const hy = hybridOf(b), body = hy ? hy.body : b.a, w = WEAPONS[body];
+  const g: Gun = { ...w, burn: 0, hot: 0, jump: 0, jumpK: 0, bounce: 0, pop: 0, popK: 0, chill: 0, home: 0, blade: 0, split: 0, luck: 0, bang: 0, tick: 0, stove: false, yank: 0, glue: 0, paint: 0, honey: 0, gust: 0, spin: 0, greed: 0, leech: 0, haunt: 0, thorn: 0, topple: 0, lift: 0, ret: false, fan: 0, storm: 0, look: body === "crossbow" ? "bolt" : "" };
+  if (hy) { if (hy.body === hy.with) { g.rate *= 1.45; g.dmg *= 1.15; g.mag = Math.round(g.mag * 1.6); } else GIVES[hy.with](g); g.dmg *= hy.k; g.name = hy.name; g.line = hy.line; }
+  const n: Partial<Record<PartId, number>> = {}; for (const p of b.parts) { const k = n[p] ?? 0; ADDS[p](g, Math.min(2, k)); n[p] = k + 1; } for (const q of recipesIn(b.parts)) q.add(g);
+  g.name = nameOf(b); if (cache.size > 4000) cache.clear(); cache.set(key, g); return g;
+}
+/** Such as Frosty Bouncing Saw Gun: the last two different parts, then the gun. */
+export function nameOf(b: Build): string {
+  const own = recipesIn(b.parts)[0], gun = hybridOf(b)?.name ?? WEAPONS[b.a].name; if (own) return `${own.name} ${gun}`;
+  const adj: string[] = []; for (let i = b.parts.length - 1; i >= 0 && adj.length < 2; i--) { const a = PARTS[b.parts[i]].adj; if (!adj.includes(a)) adj.push(a); }
+  return [...adj, gun].join(" ");
+}
+export const bellName = (b: BellId, p: PartId | null) => (p ? `${PARTS[p].adj} ` : "") + BELLS[b].name;
+export const gadgetName = (g: GadgetId, p: PartId | null) => (p ? `${PARTS[p].adj} ` : "") + GADGETS[g].name;
+
+// ------------------------------------------------------------------ the bench
+/** Places on the bench: 0 and 1 the guns in hand, 2 the bell, 3 the gadget, 4 and 5 spare guns, 6 to 11 junk. */
+export const AT = { hand: 0, bell: 2, gadget: 3, spare: 4, part: 6 } as const;
+export const isPart = (i: number) => i >= AT.part, isGun = (i: number) => i < 2 || i === 4 || i === 5;
+export const gunAt = (k: Kit, i: number): Build | null => (i < 2 ? k.builds[i] : i === 4 || i === 5 ? k.guns[i - 4] : null) ?? null;
+export interface Weld { ok: boolean; why: string; name: string; line: string; /** a pair of guns, or a recipe, for the field book */ hybrid?: string; recipe?: string }
+const no = (why: string): Weld => ({ ok: false, why, name: "", line: "" });
+/** What joining two things on the bench would make. Changes nothing. */
+export function tryWeld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number, j: number): Weld {
+  if (i === j) return no("Pick two things"); if (isPart(i) && !isPart(j)) [i, j] = [j, i];
+  if (isPart(i)) return no("Junk needs a gun, a bell or a gadget");
+  if (isPart(j)) {
+    const p = k.parts[j - AT.part]; if (!p) return no("Nothing there");
+    if (i === AT.bell) return k.bell === p ? no("It already has one") : { ok: true, why: "", name: bellName(bell, p), line: PARTS[p].burst };
+    if (i === AT.gadget) return !gadget ? no("You carry no gadget") : k.gadget === p ? no("It already has one") : { ok: true, why: "", name: gadgetName(gadget, p), line: PARTS[p].burst };
+    const b = gunAt(k, i); if (!b) return no("Nothing there"); if (b.parts.length >= GUN_PARTS) return no("Three pieces of junk is all it holds");
+    const n = { ...b, parts: [...b.parts, p] }, was = recipesIn(b.parts), q = recipesIn(n.parts).find((r) => !was.includes(r)); return { ok: true, why: "", name: nameOf(n), line: q ? q.line : PARTS[p].gun, ...(q ? { recipe: q.id } : {}) };
+  }
+  const a = gunAt(k, i), b = gunAt(k, j); if (!a || !b) return no("Two guns, or a gun and junk");
+  if (a.b || b.b) return no("That is already two guns in one"); const m = merge(a, b), hy = hybridOf(m)!;
+  return { ok: true, why: "", name: nameOf(m), line: hy.line, hybrid: hy.id };
+}
+/** both guns' junk goes along, as far as it fits */
+export function merge(a: Build, b: Build): Build { const hy = HYBRID[pairId(a.a, b.a)]; return { a: hy.body, b: hy.with, parts: [...a.parts, ...b.parts].slice(0, GUN_PARTS) }; }
+/** Joins two things and takes what was used. Returns what tryWeld said. */
+export function weld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number, j: number): Weld {
+  const w = tryWeld(k, bell, gadget, i, j); if (!w.ok) return w; if (isPart(i) && !isPart(j)) [i, j] = [j, i];
+  if (isPart(j)) { const p = k.parts.splice(j - AT.part, 1)[0]; if (i === AT.bell) k.bell = p; else if (i === AT.gadget) k.gadget = p; else gunAt(k, i)!.parts.push(p); return w; }
+  const lo = Math.min(i, j), hi = Math.max(i, j), m = merge(gunAt(k, lo)!, gunAt(k, hi)!);
+  if (hi < 2) { k.builds[0] = m; k.builds.splice(1, 1); if (k.guns.length) k.builds.push(k.guns.shift()!); } else { k.guns.splice(hi - 4, 1); if (lo < 2) k.builds[lo] = m; else k.guns[0] = m; }
+  return w;
+}
+/** Three pieces of junk melt into a gun nobody planned. */
+export const MELT = 3;
+export function melt(k: Kit, g: Rng, pool: readonly WeaponId[], junk: readonly PartId[] = PART_IDS): Build | null {
+  if (k.parts.length < MELT) return null; const used = k.parts.splice(k.parts.length - MELT, MELT), ws = pool.length > 1 ? pool : (Object.keys(WEAPONS) as WeaponId[]);
+  const a = g.pick([...ws]); let b = g.pick([...ws]); if (a === b) b = g.pick([...ws]); const m = merge(plain(a), plain(b)); m.parts = [g.pick(used)]; if (g.f() < 0.3) m.parts.push(g.pick([...junk])); return m;
+}

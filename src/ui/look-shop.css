@@ -1,0 +1,28 @@
+/* The scrap shop: an old tram with its side open, six tickets on the counter. Loaded after look-gear.css. */
+.scr.shop.again > *:not(.nav) { animation: none; }
+.scr.shop h2 { margin: 12px 18px 8px; }
+/* the tram, its awning and what Pell says */
+.scr.shop .counter { position: relative; display: flex; align-items: center; min-height: 150px; margin: 0 12px 4px; padding: 26px 8px 6px 0; border-radius: 6px; background: radial-gradient(90% 90% at 26% 72%, rgba(255, 190, 90, .38), rgba(255, 190, 90, 0) 70%), linear-gradient(#0c1c1b, #14312b); box-shadow: inset 0 0 0 3px #0a1514, inset 0 0 0 5px rgba(216, 162, 76, .55); }
+.scr.shop .awning { position: absolute; left: -4px; right: -4px; top: -4px; height: 27px; border-radius: 5px 5px 0 0; background: linear-gradient(90deg, #b5402a 50%, #f2e2bd 50%) 0 0 / 52px 100%; box-shadow: 0 3px 5px rgba(0, 0, 0, .5); border-bottom: 4px solid #6e2114; }
+.scr.shop .car { flex: 0 0 44%; display: flex; justify-content: center; } .scr.shop .car img { width: 172px; height: 150px; margin: -14px -10px -8px 0; object-fit: contain; }
+.scr.shop .says { flex: 1; margin-top: 6px; } .scr.shop .says h3 { font-size: calc(21px * var(--t)); } .scr.shop .says p { font-size: calc(16px * var(--t)); line-height: 1.25; }
+/* six tickets, two to a row */
+.scr.shop .goods { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin: 0 10px 8px; }
+.scr.shop .sw { display: flex; flex-direction: column; min-width: 0; } .scr.shop .long { grid-template-columns: minmax(0, 1fr); } .scr.shop .gear { flex-direction: row; align-items: center; gap: 10px; } .scr.shop .sw .gtop { display: flex; align-items: center; gap: 13px; flex: 1; } .scr.shop .gear .plate { width: 104px; height: 104px; } .scr.shop .gear .plate img { width: 96px; height: 96px; margin: -7px; }
+.scr.shop .gwords { display: block; min-width: 0; } .scr.shop .sw h3 { font-size: calc(20px * var(--t)); line-height: 1.05; } .scr.shop .gwords .small { display: block; line-height: 1.22; margin-top: 2px; } .scr.shop .more { display: inline-block; margin-top: 3px; font: 700 calc(17px * var(--t))/1.2 var(--cond); color: #1b6b52; text-decoration: underline; text-underline-offset: 3px; }
+.scr.shop .sw .lv { color: #fff3dc; }
+.scr.shop .gives { display: block; margin: 5px 0 2px; } .scr.shop .gives b { display: block; font: 700 calc(25px * var(--t))/1 var(--cond); } .scr.shop .gives span { display: block; font-size: calc(15px * var(--t)); line-height: 1.2; color: var(--print2); } .scr.shop .gives.even b { color: var(--print2); }
+.scr.shop .pack { display: flex; align-items: flex-start; gap: 9px; flex: 1 0 auto; } .scr.shop .trade .small { white-space: nowrap; } .scr.shop .pack .plate { width: 72px; height: 72px; } .scr.shop .pack .plate img { width: 64px; height: 64px; margin: -6px; } .scr.shop .supply .pack { flex-direction: column; align-items: center; text-align: center; gap: 6px; } .scr.shop .supply .plate { width: 84px; height: 84px; } .scr.shop .supply .plate img { width: 76px; height: 76px; margin: -6px; }
+.scr.shop .sw .sum { font: 700 calc(33px * var(--t))/.95 var(--cond); color: #1b6b52; }
+/* the till */
+.scr.shop .foot { display: block; margin-top: auto; padding-top: 7px; } .scr.shop .foot .side { width: 100%; min-height: 52px; } .scr.shop .till { gap: 5px; } .scr.shop .till img { width: 30px; height: 30px; margin: -4px 0; object-fit: contain; } .scr.shop .till b { font: 700 calc(24px * min(var(--t), 1.15))/1 var(--cond); } .scr.shop .pr { display: inline-flex; align-items: center; gap: 5px; } .scr.shop .till .lack { color: #ffb49c; }
+.scr.shop .lacks { text-align: center; font: 600 calc(16px * var(--t))/1.1 var(--cond); color: #ae2a12; margin-bottom: 4px; } .scr.shop .owned { min-height: 52px; }
+.scr.shop .gear .foot { flex: 0 0 104px; margin: 0; padding: 0; } .scr.shop .gear .till { flex-direction: column; gap: 6px; padding: 5px 0; }
+.scr.shop .fr-ticket-used .plate { opacity: .6; } .scr.shop .fr-ticket-used .supply .plate { opacity: 1; }
+/* side by side */
+.scr.shop .cmp { margin: 0; animation: pop .18s backwards; } .scr.shop .cmp .gvs thead th:first-child { text-align: left; color: #ffdf9f; font-size: calc(20px * var(--t)); } .scr.shop .cmp .gvs td { width: 28%; font-size: calc(20px * var(--t)); } .scr.shop .setline { margin: 7px 0 4px; } .scr.shop .cmp .small { line-height: 1.28; }
+.scr.shop .packed { display: flex; align-items: center; gap: 10px; } .scr.shop .note { margin: 0 18px 6px; text-align: center; } .scr.shop .swap { margin: 8px 12px 0; } .scr.shop .swap .side { width: 100%; }
+.scr.shop .purse.paid { animation: gk-hit .34s backwards; } .still .scr.shop .cmp { animation: none; }
+@media (max-width: 359px) { .scr.shop .trade h3 { font-size: 17px; } .scr.shop .trade .pack { gap: 6px; } .scr.shop .gear .foot { flex-basis: 84px; } .scr.shop .gear { gap: 6px; } .scr.shop .sw .gtop { gap: 8px; } .scr.shop .gear .plate { width: 84px; height: 84px; } .scr.shop .gear .plate img { width: 76px; height: 76px; } .scr.shop .car { flex-basis: 38%; } .scr.shop .car img { width: 124px; height: 120px; } .scr.shop .pack .plate { width: 54px; height: 54px; } .scr.shop .pack .plate img { width: 48px; height: 48px; } }
+/* the way in from the depot */
+.scr .shopway { position: relative; display: flex; align-items: center; gap: 12px; width: calc(100% - 24px); min-height: 72px; margin: 0 12px 8px; text-align: left; } .scr .shopway img { width: 62px; height: 56px; margin: -8px 0; object-fit: contain; } .scr .shopway .dot { position: absolute; right: -6px; top: -8px; }

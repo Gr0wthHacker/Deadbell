@@ -35,6 +35,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   const cap = (v: unknown, max: number, min = 0): number => { const n = typeof v === "number" && isFinite(v) ? Math.floor(v) : min, m = Math.max(min, Math.floor(max)), r = Math.max(min, Math.min(m, n)); if (n > m) trimmed = true; return r; };
   const s: Save = JSON.parse(JSON.stringify(own));
   const made = Math.min(now, Math.max(FIRST_DAY, typeof c.created === "number" && isFinite(c.created) ? c.created : now));
+  /** the scrap shop sells up to four pieces a day, and may skip three numbers for each */ const shopped = 4 * Math.ceil(1 + (now - made) / DAY);
   const runs = cap(c.stats.runs, RUNS_A_DAY * (1 + (now - made) / DAY));
   s.created = made; s.stats.runs = runs;
   // one new line or depth a run, at most
@@ -73,7 +74,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   const worn = new Set(SLOT_IDS.map((x) => c!.equipped[x])), seen = new Set<number>(), items: Item[] = [];
   const claims = [...c.items].sort((a, b) => Number(worn.has(b.id)) - Number(worn.has(a.id)) || b.tier - a.tier || b.lv - a.lv);
   for (const q of claims) {
-    if (items.length >= 4 + 4 * runs || seen.has(q.id) || !Number.isInteger(q.id) || q.id < 1) { trimmed = true; continue; }
+    if (items.length >= 4 + 4 * runs + (runs ? shopped : 0) || seen.has(q.id) || !Number.isInteger(q.id) || q.id < 1) { trimmed = true; continue; }
     const tool = q.slot === "tool" || q.slot === "tool2";
     if (!SET_IDS.includes(q.set) || (tool ? !WEAPON_IDS.includes(q.kind as WeaponId) : q.slot === "bell" ? !BELL_IDS.includes(q.kind as never) : q.kind !== "")) { trimmed = true; continue; }
     seen.add(q.id);
@@ -88,7 +89,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   }
   s.items = items;
   for (const sl of SLOT_IDS) { const id = c.equipped[sl]; s.equipped[sl] = items.some((i) => i.id === id && i.slot === sl) ? id : null; }
-  s.nextItem = Math.max(cap(c.nextItem, 5 + 4 * runs, 1), ...items.map((i) => i.id + 1), 1);
+  s.nextItem = Math.max(cap(c.nextItem, 5 + 4 * runs + (runs ? 4 * shopped : 0), 1), ...items.map((i) => i.id + 1), 1);
   for (let lv = 1, going = true; going; lv++) { // floor by floor, so one tall claim can't starve the rest
     going = false;
     for (const d of DEPOT) {
@@ -104,7 +105,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
     pay.bronze -= k.bronze; pay.cores -= k.cores; most.marks -= k.marks; s.land[id] = lv;
   } }
   s.scrap = cap(c.scrap, pay.scrap); s.bronze = cap(c.bronze, pay.bronze); s.meds = cap(c.meds, pay.meds); s.cores = cap(c.cores, pay.cores); s.marks = cap(c.marks, most.marks);
-  s.pity = cap(c.pity, 7);
+  s.pity = cap(c.pity, 7); s.shop = { ...s.shop, kit: runs ? c.shop.kit : [] }; // what is packed comes along. The shelves are filled again for the new record
   s.gadget = gadgetPool(s).includes(c.gadget) ? c.gadget : "firebomb";
   s.helpers = [...new Set(Array.isArray(c.helpers) ? c.helpers : [])].filter((h) => HELPERS.some((x) => x.id === h && s.rescued >= x.at)).slice(0, helperSlots(s));
   s.contractsDone = cap(c.contractsDone, runs * 8);

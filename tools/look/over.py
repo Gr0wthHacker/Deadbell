@@ -6,7 +6,7 @@ import pymupdf
 from PIL import Image
 d, W, H, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 root = os.path.join(os.path.dirname(__file__), "../..")
-css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book")) + open(root + "/src/ui/hud.css").read()
+css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop")) + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 V = {m[1]: m[2].strip() for r in re.finditer(r":root\s*\{([^}]*)\}|\.hud \{([^}]*)\}", css) for m in re.finditer(r"--([\w-]+):\s*([^;}]+)(?:;|$)", (r[1] or r[2]).strip())}

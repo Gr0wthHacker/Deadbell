@@ -14,9 +14,11 @@ export interface HazardDef { k: HazardKind; x: number; y: number; r: number; tx?
 /** Things that can be brought down, by place: the model, its size and how far it reaches. */
 export const FALLS: Record<BiomeId, { n: string; s: number; len: number }> = { oldtown: { n: "statue", s: 1.35, len: 4 }, rows: { n: "tree_oak", s: 0.95, len: 5 }, port: { n: "floodlight", s: 2.1, len: 5 }, switchyard: { n: "signal", s: 1.4, len: 5 }, pinewood: { n: "pine_b", s: 0.95, len: 6 }, galleria: { n: "statue", s: 1.2, len: 3 } };
 export interface Rail { y: number; first: number; every: number; dir: 1 | -1; live: boolean }
-export interface Cache { x: number; y: number; k: "meds" | "scrap" | "find" }
+export interface Cache { x: number; y: number; k: "meds" | "scrap" | "find"; /** behind a wall only a blast opens */ sealed?: boolean }
+/** A small room with no way in but one cracked wall. wall: its number in hazards. x, y, w, h: the building, walls included. */
+export interface Sealed { x: number; y: number; w: number; h: number; wall: number }
 export interface Site { k: string; x: number; y: number }
-export interface Lamp { x: number; y: number; c: number; on: boolean; ht: number }
+export interface Lamp { x: number; y: number; /** 0 street, 1 fire, 2 cold white, 3 red signal, 4 a small warm one in a sealed room */ c: number; on: boolean; ht: number }
 export interface FoeSpawn { k: string; x: number; y: number; sleep: boolean }
 
 export interface ZoneSpec { seed: number; biome: BiomeId; job: JobId; rules: RuleId[]; line: number; mix: number; time: number; size?: number }
@@ -26,6 +28,7 @@ export interface Zone {
   w: number; h: number;
   solid: Uint8Array; surf: Uint8Array; room: Uint8Array; tall: Uint8Array; lane: Uint8Array;
   buildings: Building[]; props: Prop[]; hazards: HazardDef[]; rails: Rail[]; caches: Cache[]; sites: Site[]; sides: Site[]; lamps: Lamp[];
+  /** loot rooms to blast open: nothing the job needs is ever in one */ sealed: Sealed[];
   foes: FoeSpawn[]; edges: { x: number; y: number }[]; gathers: { x: number; y: number; c: number }[];
   start: { x: number; y: number }; exit: { x: number; y: number };
 }
@@ -35,7 +38,7 @@ export class Draft {
   w: number; h: number; solid: Uint8Array; surf: Uint8Array; room: Uint8Array; tall: Uint8Array; lane: Uint8Array;
   /** cells in front of and behind doorways, where nothing solid may stand */
   keep: Uint8Array;
-  buildings: Building[] = []; props: Prop[] = []; hazards: HazardDef[] = []; rails: Rail[] = []; caches: Cache[] = []; sites: Site[] = []; sides: Site[] = []; lamps: Lamp[] = [];
+  buildings: Building[] = []; props: Prop[] = []; hazards: HazardDef[] = []; rails: Rail[] = []; caches: Cache[] = []; sites: Site[] = []; sides: Site[] = []; lamps: Lamp[] = []; sealed: Sealed[] = [];
   constructor(w: number, h: number, public rng: Rng, ground: number) {
     this.w = w; this.h = h;
     const n = w * h;
@@ -171,6 +174,13 @@ export function mass(d: Draft, x: number, y: number, w: number, h: number, ht: n
   const b: Building = { id, x, y, w, h, ht, style, open: false, kind };
   d.buildings.push(b);
   for (let b2 = y; b2 < y + h; b2++) for (let a = x; a < x + w; a++) { d.solid[d.i(a, b2)] = WALL; d.room[d.i(a, b2)] = id; }
+  return b;
+}
+
+/** A closed building that would make a good sealed room: small, with the ground before its south wall kept clear. */
+export function lockup(d: Draft, x: number, y: number, w: number, h: number, style: number, kind: string): Building {
+  const b = mass(d, x, y, w, h, 2.7, style, kind);
+  for (let q = y + h; q < y + h + 2; q++) for (let p = x + 1; p < x + w - 1; p++) if (d.inb(p, q)) d.keep[d.i(p, q)] = 1;
   return b;
 }
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/look-book.css"; import "./ui/hud.css";
+import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/look-book.css"; import "./ui/look-guide.css"; import "./ui/look-shop.css"; import "./ui/hud.css";
 import { GameAudio } from "./audio/audio";
 import { LocalProvider, type KV, type Submitted } from "./core/boards";
 import { Net } from "./net";
@@ -58,7 +58,7 @@ async function boot() {
     addEventListener("pointerup", (e) => { if (e.pointerId !== id) return; id = -1; if (!far && e.timeStamp - t0 < 600) stage.pick(x, y); }); addEventListener("pointercancel", (e) => { if (e.pointerId === id) id = -1; });
   }
   /** Guild weeks, contests and the boards turn at midnight UTC. Screens drawn on an older day are drawn again. */
-  let today = dayKey(Date.now()), told = false, owner = save.id, shownArg: unknown; const TIMED: string[] = ["home", "lines", "guild", "events", "war", "raid", "boards"];
+  let today = dayKey(Date.now()), told = false, owner = save.id, shownArg: unknown; const TIMED: string[] = ["home", "lines", "guild", "events", "war", "raid", "boards", "shop"];
   const newDay = () => { const d = dayKey(Date.now()); if (d === today) return; today = d; const id = screen, was = ui.firstChild; void app.reload().then(() => { if (at === "menu" && screen === id && ui.firstChild === was && id !== "sheet" && TIMED.includes(id)) { const y = ui.scrollTop; mount(ui, app, id, shownArg); see(); ui.scrollTop = y; } }); };
   setInterval(() => { if (at === "menu" && !document.hidden) newDay(); }, 20000);
   // ---- one step back: the phone's Back button, the browser's, and Escape in menus

@@ -1,8 +1,11 @@
 import { BELLS, GADGETS, RINGERS, RINGER_IDS, WEAPONS, type BellId, type RingerId, type WeaponId } from "../../core/data";
 import { attackValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SETS, SLOTS, slotName, tierCost, TIERS, SLOT_IDS, type Item, type SetId, type SlotId } from "../../core/gear";
 import { Act, bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, power, powerOf, RINGER_AT, weaponPool, type BuildingId, type Save } from "../../core/meta";
+import { gives } from "../explain";
+import { mark, why } from "../tips";
 import type { App } from "./app";
 import { landReady } from "./book";
+import { shopCard } from "./shop";
 import { art, bar, change, costs, count, drag, h, ic, kick, lively, n, purse, screen, still, sure, ticks } from "./dom";
 
 const copy = (s: Save): Save => JSON.parse(JSON.stringify(s));
@@ -42,7 +45,7 @@ async function many(root: HTMLElement, app: App, good: string, redo: () => void,
 function setChips(s: Save): HTMLElement | null {
   const c = Object.entries(setCounts(SLOT_IDS.map((x) => item(s, x)))).sort((a, b) => b[1]! - a[1]!) as [SetId, number][]; if (!c.length) return null;
   const some = c.filter(([, k]) => k >= 2), list = some.length ? some : c.slice(0, 2);
-  return h("ul.sets", null, list.map(([id, k]) => { const d = SETS[id]; return h("li", { class: k >= 2 ? "lit" : "" }, h("div.sethead", null, h("h3", null, d.name), h("span.pips", { role: "img", "aria-label": `${k} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < k ? "y" : "" })))), h("p", { class: k >= 2 ? "good" : "muted" }, k >= 2 ? d.two : `One more: ${d.two}`), k >= 2 && h("p", { class: k >= 4 ? "good" : "muted" }, k >= 4 ? d.four : `At four: ${d.four}`)); }));
+  return h("ul.sets", null, list.map(([id, k]) => { const d = SETS[id]; return h("li", { class: k >= 2 ? "lit" : "" }, h("div.sethead", null, h("h3.withq", null, d.name, mark(`set:${id}`)), h("span.pips", { role: "img", "aria-label": `${k} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < k ? "y" : "" })))), h("p", { class: k >= 2 ? "good" : "muted" }, k >= 2 ? d.two : `Wear one more for: ${d.two}`), k >= 2 && h("p", { class: k >= 4 ? "good" : "muted" }, k >= 4 ? d.four : `Wear four for: ${d.four}`)); }));
 }
 
 export function mountGear(root: HTMLElement, app: App): void {
@@ -53,8 +56,8 @@ export function mountGear(root: HTMLElement, app: App): void {
   const slot = (id: SlotId) => {
     const it = item(s, id), better = bestOf(id), name = slotName(id);
     const can = it && (it.lv < levelCap(it.tier) ? s.scrap >= levelCost(it.lv, d) : it.tier < 5 && s.bronze >= tierCost(it.tier, d).bronze && s.cores >= tierCost(it.tier, d).cores);
-    return h("button.gslot", { "aria-label": `${name}: ${it ? `${itemName(it)}, level ${it.lv}` : "empty"}${better ? ", a better one is in your bag" : can ? ", can be raised" : ""}`, onclick: () => (it ? app.go("item", it.id) : better ? app.go("item", better.it.id) : app.toast(`Pick a route card that pays a ${name.toLowerCase()}`)) },
-      h("span.gpic.plate", { class: it ? `t${it.tier}` : "t0 none" }, it ? art(picOf(it), 74) : ic(id, 34), it && h("b.lv", null, it.lv), better ? arrow("brass") : can ? arrow() : null), h("span.gname", null, name));
+    return h("button.gslot", { [it || better ? "data-hint" : "data-why"]: `slot:${id}`, "aria-label": `${name}: ${it ? `${itemName(it)}, level ${it.lv}` : "empty"}${better ? ", a better one is in your bag" : can ? ", can be raised" : ""}`, onclick: () => (it ? app.go("item", it.id) : better ? app.go("item", better.it.id) : undefined) },
+      h("span.gpic.plate", { class: it ? `t${it.tier}` : "t0 none" }, it ? art(picOf(it), 74) : ic(id, 34), it && h("b.lv", null, it.lv), better ? arrow("brass") : can ? arrow() : null), h("span.gname", null, name), !it && !better && h("span.gname.gempty", null, "Empty"));
   };
   const num = h("b.pownum", null, n(now)), from = shown || now; shown = now;
   const goBest = () => void many(root, app, `${signed(swapGain)} Power`, () => { redo(); app.stage?.play("equip"); }, swaps.map((w) => ["equip", w!.it.id]));
@@ -66,19 +69,19 @@ export function mountGear(root: HTMLElement, app: App): void {
       h("div.mid.air", { "aria-hidden": "true" }, app.stage ? null : art(`ringer_${s.ringer}`, 200, "person")),
       h("div.gcol", null, (["tool2", "charm", "boots"] as SlotId[]).map(slot))),
     h("div.panel.fr-screws.powpanel", null,
-      h("div.powline", null, art("power", 46, "damage"), num, h("span.powword", null, "Power"), h("button.side.tiny", { "aria-label": "Details: what adds to your Power", onclick: () => app.go("power") }, "Details")),
+      h("div.powline", null, art("power", 46, "damage"), num, h("span.powword.withq", null, "Power", mark("word:power")), h("button.side.tiny", { "aria-label": "See what adds to your Power", onclick: () => app.go("power") }, "See why")),
       swaps.length > 0 && h("button.main", { onclick: goBest }, "Wear the best", h("span.gplus", null, signed(swapGain))),
       p.gain > 0 && h(swaps.length ? "button.side.gbig" : "button.main", { onclick: goAll, "aria-label": `Raise levels for ${n(p.cost)} scrap, ${signed(p.gain)} Power` }, "Raise levels", h("span.gplus", null, signed(p.gain))),
       p.gain > 0 && h("p.small.muted.gunder", null, `For ${n(p.cost)} of your ${n(s.scrap)} scrap`),
       !swaps.length && p.gain <= 0 && h("p.small.muted.gunder", null, "Nothing to raise right now. Rides pay scrap and new gear")),
-    setChips(s) && [h("h2", null, "Sets"), setChips(s)],
-    h("div.bagtop", null, h("h2", null, spare.length ? `Bag, ${spare.length}` : "Bag"), weak.length > 1 && !weakAsk && h("button.side.tiny", { onclick: () => { weakAsk = true; redo(); } }, "Scrap the weaker")),
+    setChips(s) && [h("h2.withq", null, "Sets", mark("word:sets")), setChips(s)],
+    h("div.bagtop", null, h("h2.withq", null, spare.length ? `Bag, ${spare.length}` : "Bag", mark("word:drop")), weak.length > 1 && !weakAsk && h("button.side.tiny", { onclick: () => { weakAsk = true; redo(); } }, "Scrap the weaker")),
     weakAsk && weak.length > 0 && h("div.panel.fr-red", null, sure(`Scrap ${weak.length} weaker ${weak.length === 1 ? "item" : "items"} for ${n(back)} scrap?`, "Scrap them", () => { weakAsk = false; void change(root, app, `${n(back)} scrap back`, redo, "salvageAll", ...weak.map((i) => i.id)); }, () => { weakAsk = false; redo(); })),
     spare.length ? h("div.bag", null, spare.slice(0, cap).map(({ it, g }) => h("button.plate", { class: `t${it.tier}${g > 0 ? "" : " worse"}`, "aria-label": `${itemName(it)}, ${slotName(it.slot)}, level ${it.lv}, ${g > 0 ? `${signed(g)} Power` : "weaker than yours"}`, onclick: () => app.go("item", it.id) }, art(picOf(it), 58), h("b.lv", null, it.lv), g > 0 && arrow("brass")))) : h("div.panel.fr-dark.empty", null, art("chest", 56, "vault"), h("p", null, "Every cleared stop pays one item. The route card shows which kind.")),
     spare.length > cap && h("div.act", null, h("button.side", { style: "width:100%", onclick: () => { wholeBag = true; redo(); } }, `Show all ${spare.length}`)),
-    h("h2", null, "Gadget"),
-    h("div.panel.gadgets", null, h("div.grow6", null, all.map((g, k) => { const own = pool.includes(g), on = s.gadget === g; return h("button.plate", { class: on ? "t3 picked" : "t0", "aria-pressed": on, "aria-label": own ? `${GADGETS[g].name}. ${GADGETS[g].line}` : `${GADGETS[g].name}, opens at line ${2 * k - 1}`, onclick: () => (own ? void change(root, app, "", redo, "gadget", g) : app.toast(`${GADGETS[g].name} opens at line ${2 * k - 1}`)) }, h("span", { class: own ? "" : "gshut" }, art(g, 50)), !own && h("span.lockb", null, ic("lock", 16)), on && h("span.tickb", null, ic("check", 14))); })),
-      h("div.gadline", null, h("h3", null, GADGETS[s.gadget].name), h("p.small", null, `${GADGETS[s.gadget].line}. ${GADGETS[s.gadget].count} ${GADGETS[s.gadget].count === 1 ? "use" : "uses"} a zone`))));
+    h("h2.withq", null, "Gadget, pick one"),
+    h("div.panel.gadgets", null, h("div.grow6", null, all.map((g, k) => { const own = pool.includes(g), on = s.gadget === g; return h("button.plate", { "data-hint": `gadget:${g}`, class: on ? "t3 picked" : "t0", "aria-pressed": on, "aria-label": own ? `${GADGETS[g].name}. ${GADGETS[g].line}` : `${GADGETS[g].name}, opens at line ${2 * k - 1}`, onclick: () => (own ? void change(root, app, "", redo, "gadget", g) : app.toast(`${GADGETS[g].name} opens at line ${2 * k - 1}`)) }, h("span", { class: own ? "" : "gshut" }, art(g, 50)), !own && h("span.lockb", null, ic("lock", 16)), on && h("span.tickb", null, ic("check", 14))); })),
+      h("div.gadline", null, h("h3.withq", null, GADGETS[s.gadget].name, mark(`gadget:${s.gadget}`)), h("p.small", null, `${GADGETS[s.gadget].line}. ${GADGETS[s.gadget].count} ${GADGETS[s.gadget].count === 1 ? "use" : "uses"} a zone`))));
   app.stage?.view("gear", { ringer: s.ringer });
   if (from !== now) { count(app, num, from, now); kick(app, num, "pop"); }
 }
@@ -96,10 +99,12 @@ function facts(app: App, it: Item, kinds = false): [string, string][] {
     return out;
   });
 }
+/** Which numbers need a word of explanation. */
+const FACT_WHY: Record<string, string> = { "Your Power": "word:power", "Damage blocked": "word:resist", "Hazard damage": "word:hazard", "Critical chance": "word:crit" };
 /** Two columns of the same facts, the second one colored by whether it is better. */
 function versus(a: [string, string][], b: [string, string][] | null, left: string, right: string): HTMLElement {
   const val = (x: string) => parseFloat(x.replace(/[,+]/g, ""));
-  return h("table.gvs", null, h("thead", null, h("tr", null, h("th", null, ""), h("th", null, left), b && h("th", null, right))), h("tbody", null, a.map(([k, v], i) => { const w = b?.[i]?.[1]; return h("tr", null, h("th", { scope: "row" }, k), h("td", null, v), b && h("td", { class: !w || val(w) === val(v) ? "same" : val(w) > val(v) ? "good" : "bad" }, w && val(w) !== val(v) ? w : "same")); })));
+  return h("table.gvs", null, h("thead", null, h("tr", null, h("th", null, ""), h("th", null, left), b && h("th", null, right))), h("tbody", null, a.map(([k, v], i) => { const w = b?.[i]?.[1]; return h("tr", null, h("th", { scope: "row" }, FACT_WHY[k] ? h("span.withq", null, k, mark(FACT_WHY[k])) : k), h("td", null, v), b && h("td", { class: !w || val(w) === val(v) ? "same" : val(w) > val(v) ? "good" : "bad" }, w && val(w) !== val(v) ? w : "same")); })));
 }
 let scrapAsk = 0;
 export function mountItem(root: HTMLElement, app: App, id: number): void {
@@ -114,11 +119,11 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
     kind = !on ? "equip" : !max ? "level" : it.tier < 5 ? "tier" : "refine";
     const next = (f: (i: Item) => void) => { const keep = { ...it }; f(it); const r = facts(app, it); Object.assign(it, keep); return r; };
     const after = kind === "level" ? next((i) => i.lv++) : kind === "tier" ? next((i) => { i.tier = (i.tier + 1) as Item["tier"]; }) : kind === "refine" ? next((i) => i.refine++) : null;
-    const stand = h("div.stand", { class: `lit${it.tier}` }, h("div.plate.bigpic", { class: `t${it.tier}` }, art(picOf(it), 138)), h("div.grow", null, h("p.tierword", { style: `color:${TIERS[it.tier].color}` }, TIERS[it.tier].name), h("p.lvline", null, "Level ", h("b", null, it.lv), h("span.muted", null, ` of ${cap}`)), bar(it.lv / cap, "b", `Level ${it.lv} of ${cap}`), it.refine > 0 && h("p.small.gold", null, `Refined ${it.refine} times`), h("p.small.does", null, w?.line ?? b?.line ?? SLOTS.find((x) => x.id === it.slot)!.does)));
+    const stand = h("div.stand", { class: `lit${it.tier}` }, h("div.plate.bigpic", { class: `t${it.tier}` }, art(picOf(it), 138)), h("div.grow", null, h("p.tierword.withq", { style: `color:${TIERS[it.tier].color}` }, TIERS[it.tier].name, mark(`tier:${it.tier}`)), h("p.lvline", null, "Level ", h("b", null, it.lv), h("span.muted", null, ` of ${cap}`)), bar(it.lv / cap, "b", `Level ${it.lv} of ${cap}`), it.refine > 0 && h("p.small.gold.withq", null, `Refined ${it.refine} times`, mark("word:refine")), h("p.small.does", null, w?.line ?? b?.line ?? SLOTS.find((x) => x.id === it.slot)!.does, " ", mark(w ? `tool:${w.id}` : b ? `bell:${b.id}` : `slot:${it.slot}`))));
     top.replaceChildren(h("div.panel.fr-screws", null, stand,
       !on && h("p.delta", { class: eq > 0 ? "good" : eq < 0 ? "bad" : "" }, h("b", null, signed(eq)), worn ? ` Power against your ${itemName(worn)}` : " Power. The slot is empty"),
       !on ? (worn ? versus(facts(app, worn, worn.kind !== it.kind), facts(app, it, worn.kind !== it.kind), "Worn", "This one") : versus(facts(app, it), null, "This one", "")) : versus(facts(app, it), after, "Now", kind === "level" ? `Level ${it.lv + 1}` : kind === "tier" ? TIERS[it.tier + 1].name : "Refined"),
-      w && h("p.small.muted.extra", null, `${w.pellets > 1 ? `${w.pellets} pellets, ` : ""}${w.rate} shots a second, reaches ${w.range} m, heard ${w.noise} m away. Mastery ${mast!.rank} of 20`),
+      w && h("p.small.muted.extra", null, mark("word:mastery"), " ", `${w.pellets > 1 ? `${w.pellets} pellets, ` : ""}${w.rate} shots a second, reaches ${w.range} m, heard ${w.noise} m away. Mastery ${mast!.rank} of 20`),
       b && h("p.small.muted.extra", null, `${b.charges > 1 ? `${b.charges} rings, then ` : ""}${b.charges > 1 ? "ready" : "Ready"} again in ${(b.cd * computeStats(s, app.hall).bellCd * (s.ringer === "mara" ? 0.8 : 1)).toFixed(1)} s`)));
     go.className = kind === "equip" && eq < 0 ? "side gbig" : "main";
     label.replaceChildren(...(kind === "equip" ? [h("span", null, "Equip"), h("span.gplus", null, signed(eq))] : kind === "level" ? [h("span", null, "Level up"), h("span.price", null, art("scrap", 34), n(lc))] : kind === "tier" ? [h("span", null, `Raise to ${TIERS[it.tier + 1].name}`)] : [h("span", null, "Refine")]));
@@ -131,7 +136,7 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
       kind === "tier" && h("p.note", null, "It always works. Boss cores come from the terminus boss"),
       !on && worn && (worn.tier > it.tier || Math.min(worn.lv, cap) > it.lv || worn.refine > it.refine) && h("div.panel.fr-dark.nexttier", null, h("div.grow", null, h("h3", null, "Move your levels here"), h("p.small.muted", null, `Uses up your ${itemName(worn)}, level ${worn.lv}. No scrap is lost`)), h("button.side", { onclick: () => void change(root, app, "Levels moved across", redo, "move", worn.id, it.id) }, "Move")),
       !on && (ask ? h("div.panel.fr-red", null, sure(`Scrap this for ${n(salvageValue(it))} scrap? It is gone for good.`, "Scrap it", () => { scrapAsk = 0; void change(root, app, `${n(salvageValue(it))} scrap back`, () => app.go("gear"), "salvage", it.id); }, () => { scrapAsk = 0; paint(); })) : h("div.act", null, h("button.side", { class: "wide1", onclick: () => { scrapAsk = it.id; paint(); } }, `Scrap it and get ${n(salvageValue(it))}`))),
-      h("div.panel.fr-dark.setbox", null, h("div.sethead", null, h("h3", null, `${set.name} set`), h("span.pips", { role: "img", "aria-label": `${c} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < c ? "y" : "" })))), h("p", { class: c >= 2 ? "good" : "muted" }, `Two: ${set.two}`), h("p", { class: c >= 4 ? "good" : "muted" }, `Four: ${set.four}`)),
+      h("div.panel.fr-dark.setbox", null, h("div.sethead", null, h("h3.withq", null, `${set.name} set`, mark(`set:${it.set}`)), h("span.pips", { role: "img", "aria-label": `${c} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < c ? "y" : "" })))), h("p", { class: c >= 2 ? "good" : "muted" }, `Two: ${set.two}`), h("p", { class: c >= 4 ? "good" : "muted" }, `Four: ${set.four}`)),
     ].filter(Boolean) as Node[]));
     if (hit) { root.querySelector(".purse")?.replaceWith(purse(app)); kick(app, top.querySelector(".bigpic"), "ghit"); kick(app, top.querySelector(".lvline b"), "pop"); if (lively(app)) top.querySelector(".stand")!.append(h("span.gburst", { "aria-hidden": "true" }, Array.from({ length: 8 }, (_, i) => h("i", { style: `--a:${i * 45 + 12}deg` })))); }
   };
@@ -155,23 +160,18 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
 }
 
 // ------------------------------------------------------------------ depot
-/** What a building gives at a level, in plain numbers. */
-function gives(s: Save, id: BuildingId, lv: number): string {
-  const at = { ...s, depot: { ...s.depot, [id]: lv } } as Save, many = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
-  if (id === "infirmary") return `${lv ? `${lv}% more health. ` : ""}Heal ${healShare(lv)}% between stops`;
-  if (id === "workshop") return `${lv ? `${lv}% more damage. ` : ""}${many(weaponPool(at).length, "weapon")}`;
-  if (id === "foundry") return `${lv ? `Bells ready ${lv}% sooner. ` : ""}${many(bellPool(at).length, "bell")}`;
-  if (!lv) return "Nothing yet";
-  if (id === "greenhouse") return `${2 * lv}% more experience${lv >= 2 ? `. ${many(lv >= 6 ? 2 : 1, "free reroll")}` : ""}`;
-  if (id === "bunkhouse") return `${4 * lv}% more scrap. Room for ${many(helperSlots(at), "helper")}`;
-  return lv >= 7 ? "Hushed and events shown. Three cards, one reroll" : lv >= 5 ? "Hushed and events shown. Three cards" : lv >= 3 ? "Hushed shown. Three route cards" : "Cards show the Hushed ahead";
-}
 export const priced = (s: Save, id: BuildingId) => { const lv = s.depot[id], c = depotCost(id, lv + 1), full = lv >= DEPOT_MAX; return { lv, c, full, can: !full && s.scrap >= c.scrap && s.bronze >= c.bronze && s.meds >= c.meds }; };
 function helpers(root: HTMLElement, app: App, redo: () => void): HTMLElement {
   const s = app.save, slots = helperSlots(s), next = HELPERS.find((x) => s.rescued < x.at), home = HELPERS.filter((x) => s.rescued >= x.at);
-  return h("div.helpers", null, h("div.sethead", null, h("h3", null, slots ? `Helping: ${s.helpers.length} of ${slots}` : "Rescued people"), h("span.small.muted", null, `${n(s.rescued)} brought home`)),
-    home.map((x) => { const on = s.helpers.includes(x.id); return h("button.helper", { class: on ? "yes" : "", role: "switch", "aria-checked": String(on), onclick: () => void change(root, app, "", redo, "helper", x.id) }, h("div.grow", null, h("h3", null, x.name), h("p.small.muted", null, x.line)), h("span.toggle")); }),
+  return h("div.helpers", null, h("div.sethead", null, h("h3.withq", null, slots ? `Helping: ${s.helpers.length} of ${slots}` : "Rescued people", mark("mat:survivors")), h("span.small.muted", null, `${n(s.rescued)} brought home`)),
+    home.map((x) => { const on = s.helpers.includes(x.id); return h("button.helper", { "data-hint": `help:${x.id}`, class: on ? "yes" : "", role: "switch", "aria-checked": String(on), onclick: () => void change(root, app, "", redo, "helper", x.id) }, h("div.grow", null, h("h3", null, x.name), h("p.small.muted", null, x.line)), h("span.toggle")); }),
     next && h("p.small.muted", null, `${next.name} arrives after ${next.at} survivors${slots ? "" : ". Build this first"}`));
+}
+/** One line that says what to do here now: what can be built, or what is still missing for the cheapest one. */
+function nowDo(app: App): HTMLElement {
+  const s = app.save, all = DEPOT.map((d) => ({ d, ...priced(s, d.id) })), can = all.filter((x) => x.can), left = all.find((x) => x.d.id === "workshop" && !x.lv) ?? all.filter((x) => !x.full).sort((a, b) => a.c.scrap - b.c.scrap)[0];
+  const lack = left && ([["scrap", left.c.scrap - s.scrap], ["bronze", left.c.bronze - s.bronze], ["medicine", left.c.meds - s.meds]] as const).filter((x) => x[1] > 0).map(([w, k]) => `${n(k)} more ${w}`).join(" and ");
+  return h("p.nowdo", null, h("span", null, can.length ? `You can pay for ${can.length === 1 ? `the ${can[0].d.name}` : `${can.length} of these`} now. Look for the arrow.` : left ? `Buildings make every ride easier. The ${left.d.name} needs ${lack}. Rides bring it.` : "Everything here is fully built."));
 }
 /** The way to the landmarks, with a mark when a stage can be paid for. */
 const toLands = (app: App) => h("button.side.tiny.tolands", { onclick: () => app.go("landmarks") }, "Landmarks", landReady(app) && h("span.dot", { "aria-label": "A stage is ready" }));
@@ -182,16 +182,16 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
   const plate = (id: BuildingId, lone: boolean) => {
     const d = DEPOT.find((x) => x.id === id)!, { lv, c, full, can } = priced(s, id), build = async () => { if (await change(root, app, `${d.name} is level ${lv + 1}`, redo, "build", id)) { st?.play("build", id); kick(app, root.querySelector(`[data-b="${id}"] .plate`), "ghit"); } };
     return h("div.panel.bplate", { "data-b": id, class: lone ? "fr-screws lone" : "" },
-      h("div.bhead", null, h("div.plate", { class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 none" }, art(`build_${id}`, lone ? 92 : 78, id)), h("div.grow", null, h("h2", null, d.name), h("p.small.muted", null, lv ? `Level ${lv} of ${DEPOT_MAX}` : "Not built"), ticks(lv, DEPOT_MAX)), lone && h("button.iconbtn", { "aria-label": "Close", onclick: () => choose(null) }, ic("close", 20))),
+      h("div.bhead", null, h("div.plate", { class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 none" }, art(`build_${id}`, lone ? 92 : 78, id)), h("div.grow", null, h("h2.withq", null, d.name, mark(`build:${id}`)), h("p.small.muted", null, lv ? `Level ${lv} of ${DEPOT_MAX}` : "Not built"), ticks(lv, DEPOT_MAX)), lone && h("button.iconbtn", { "aria-label": "Close", onclick: () => choose(null) }, ic("close", 20))),
       h("div.nownext", null, h("div", null, h("span", null, "Now"), h("p", null, gives(s, id, lv))), !full && h("div.nx", null, h("span", null, `Level ${lv + 1}`), h("p", null, d.step(lv + 1)))),
       full ? h("p.gold", null, "Fully built") : h("div.buy", null, costs(app, { scrap: c.scrap, bronze: c.bronze, meds: c.meds }), h(lone ? "button.main" : "button.side", { class: can && !lone ? "chosen" : "", disabled: !can, "aria-label": `${lv ? "Improve" : "Build"} ${d.name}`, onclick: () => void build() }, lv ? "Improve" : "Build")),
       id === "bunkhouse" && helpers(root, app, redo));
   };
-  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, DEPOT.map((d) => plate(d.id, false))); return; }
+  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, shopCard(app), DEPOT.map((d) => plate(d.id, false))); return; }
   // over the 3D depot: a tag on each building, and a plate for the one you tapped
-  const pins = h("div.pins", null, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.pin", { "data-pin": d.id, class: `${pick === d.id ? "picked" : ""}${lv ? "" : " bare"}`, style: "visibility:hidden", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}${can ? ", you can pay for the next level" : ""}`, onclick: () => choose(pick === d.id ? null : d.id) }, h("span.pinname", null, d.name), lv > 0 && h("b.pinlv", null, lv), can && arrow("brass")); }));
+  const pins = h("div.pins", null, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.pin", { "data-pin": d.id, "data-hint": `build:${d.id}`, class: `${pick === d.id ? "picked" : ""}${lv ? "" : " bare"}`, style: "visibility:hidden", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}${can ? ", you can pay for the next level" : ""}`, onclick: () => choose(pick === d.id ? null : d.id) }, h("span.pinname", null, d.name), lv > 0 && h("b.pinlv", null, lv), can && arrow("brass")); }));
   const el = screen(root, app, { title: "Depot", sub: pick ? undefined : "Tap a building", tab: "depot", extra: toLands(app), purse: true, cls: `see depotscr stagey ${again(root, "depot")}` }, pins, h("div.air.pass"),
-    pick ? plate(pick, true) : h("div.bstrip", { role: "group", "aria-label": "Buildings" }, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.plate", { class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 worse", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}`, onclick: () => choose(d.id) }, art(`build_${d.id}`, 50, d.id), can && arrow("brass")); })));
+    !pick && nowDo(app), pick ? plate(pick, true) : h("div.bstrip", { role: "group", "aria-label": "Buildings" }, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.plate", { "data-hint": `build:${d.id}`, class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 worse", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}`, onclick: () => choose(d.id) }, art(`build_${d.id}`, 50, d.id), can && arrow("brass")); })), !pick && shopCard(app));
   st.view("depot", pick ? { focus: pick } : {});
   st.onPick = (id) => { if (el.isConnected && DEPOT.some((d) => d.id === id)) choose(pick === id ? null : (id as BuildingId)); };
   pinned(el, pins, (id) => st.at(id));
@@ -200,12 +200,12 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
 function pinned(el: HTMLElement, pins: HTMLElement, at: (id: string) => { x: number; y: number } | null): void {
   const tags = [...pins.children].map((t) => ({ t: t as HTMLElement, id: t.getAttribute("data-pin")!, w: 0, hh: 0 })), W = () => window.innerWidth || 390, H = () => window.innerHeight || 844;
   const put = () => {
-    const top = el.querySelector(".purse")?.getBoundingClientRect().bottom || 90, low = Math.min(H() - 90, el.querySelector(".bplate, .bstrip")?.getBoundingClientRect().top || H());
+    const top = el.querySelector(".purse")?.getBoundingClientRect().bottom || 90, end = H() - 90, box = el.querySelector(".nowdo, .bplate, .bstrip")?.getBoundingClientRect(), low = Math.min(end, box?.top || H()), side = box?.right || W(); // beside the plates of a wide window tags may stand lower
     const seen = tags.map((q) => ({ ...q, p: at(q.id) })).filter((q) => { if (!q.p) q.t.style.visibility = "hidden"; return q.p; }).sort((a, b) => a.p!.y - b.p!.y), done: { x: number; y: number; w: number; hh: number }[] = [];
     for (const q of seen) {
       const w = q.t.offsetWidth || 120, hh = q.t.offsetHeight || 48, x = Math.max(w / 2 + 6, Math.min(W() - w / 2 - 6, q.p!.x)); let y = Math.max(top + hh + 4, q.p!.y);
       for (const o of done) if (Math.abs(o.x - x) < (o.w + w) / 2 + 4 && y - hh < o.y + 4 && y > o.y - o.hh) y = o.y + hh + 4;
-      done.push({ x, y, w, hh }); q.t.style.transform = `translate(${(x - w / 2).toFixed(1)}px, ${(y - hh).toFixed(1)}px)`; q.t.style.visibility = y > low ? "hidden" : "visible";
+      done.push({ x, y, w, hh }); q.t.style.transform = `translate(${(x - w / 2).toFixed(1)}px, ${(y - hh).toFixed(1)}px)`; q.t.style.visibility = y > (x - w / 2 > side ? end : low) ? "hidden" : "visible";
     }
   };
   const frame = typeof requestAnimationFrame === "function" ? (f: () => void) => void requestAnimationFrame(f) : (f: () => void) => void setTimeout(f, 100);
@@ -218,12 +218,12 @@ export function mountRingers(root: HTMLElement, app: App, id: RingerId = app.sav
   const s = app.save, st = app.stage, r = RINGERS[id], own = s.ringersOwned.includes(id), x = levelFromXp(s.ringerXp[id]), on = s.ringer === id, k = RINGER_IDS.indexOf(id), top = Math.max(...Object.values(s.ringerXp)), to = (q: RingerId) => mountRingers(root, app, q), side = (d: number) => to(RINGER_IDS[(k + d + RINGER_IDS.length) % RINGER_IDS.length]);
   const swipe = drag(h("div.mid.air", { "aria-hidden": "true" }, st ? null : h("span", { class: own ? "" : "gshut" }, art(`ringer_${id}`, 260, "person"))), () => {}, (t) => { if (!st && Math.abs(t) > 45) side(t < 0 ? 1 : -1); });
   // with a 3D set main.ts turns the character with a drag, so a quick swipe on the name changes who is shown
-  const name = drag(h("div.rname", null, h("h2", null, r.name), h("p.small", null, r.line)), () => {}, (t) => { if (Math.abs(t) > 40) side(t < 0 ? 1 : -1); });
+  const name = drag(h("div.rname", null, h("h2.withq", null, r.name, mark(`ringer:${id}`)), h("p.small", null, r.line)), () => {}, (t) => { if (Math.abs(t) > 40) side(t < 0 ? 1 : -1); });
   screen(root, app, { title: "Ringers", back: "home", tab: "home", cls: `see ringscr ${again(root, "ring")}` },
     h("div.parade", null, h("button.iconbtn", { "aria-label": "Previous Ringer", onclick: () => side(-1) }, ic("back", 22)), swipe, h("button.iconbtn", { "aria-label": "Next Ringer", onclick: () => side(1) }, ic("next", 22))),
     h("div.panel.fr-screws.rpanel", null, name, h("p.trait", null, r.trait),
-      h("div.kitrow", null, h("div", null, h("div.plate.t0", null, art(r.weapon, 50)), h("span", null, WEAPONS[r.weapon].name)), h("div", null, h("div.plate.t0", null, art(r.bell, 50)), h("span", null, BELLS[r.bell].name)), own && h("div.rpow", null, h("b", null, n(power(s, app.hall, id))), h("span", null, "Power"))),
-      own ? [h("div.sethead.rlv", null, h("h3", null, `Level ${x.lv}`), h("span.small.muted", null, x.lv < 60 ? `Trait grows at level ${Math.min(60, (Math.floor(x.lv / 10) + 1) * 10)}` : "At full strength")), bar(x.need ? x.into / x.need : 1, "b", `Level ${x.lv}`), s.ringerXp[id] < top * 0.9 && h("p.small.good", null, "Earns double experience until close to your best")] : null,
+      h("div.kitrow", null, h("div", null, why(`tool:${r.weapon}`, "plate t0", art(r.weapon, 50)), h("span", null, WEAPONS[r.weapon].name)), h("div", null, why(`bell:${r.bell}`, "plate t0", art(r.bell, 50)), h("span", null, BELLS[r.bell].name)), own && h("div.rpow", null, h("b", null, n(power(s, app.hall, id))), h("span", null, "Power"))),
+      own ? [h("div.sethead.rlv", null, h("h3.withq", null, `Level ${x.lv}`, mark("word:level")), h("span.small.muted", null, x.lv < 60 ? `Trait grows at level ${Math.min(60, (Math.floor(x.lv / 10) + 1) * 10)}` : "At full strength")), bar(x.need ? x.into / x.need : 1, "b", `Level ${x.lv}`), s.ringerXp[id] < top * 0.9 && h("p.small.good", null, "Earns double experience until close to your best")] : null,
       on ? h("p.riding", null, ic("check", 22), "Riding now") : own ? h("button.main", { onclick: async () => { if (await change(root, app, `${r.name} is ready`, () => to(id), "ringer", id)) app.stage?.play("cheer", id); } }, `Ride as ${r.name}`) : h("p.riding.locked", null, ic("lock", 22), `Joins when you open line ${RINGER_AT[id]}. You are on line ${s.lineOpen}`)),
     h("div.faces", { role: "group", "aria-label": "Ringers" }, RINGER_IDS.map((q) => h("button.plate", { class: `${q === id ? "t3 picked" : "t0"}`, "aria-pressed": q === id, "aria-label": `${RINGERS[q].name}${s.ringersOwned.includes(q) ? "" : ", not here yet"}`, onclick: () => to(q) }, h("span", { class: s.ringersOwned.includes(q) ? "" : "gshut" }, art(`face_${q}`, 64, "person")), !s.ringersOwned.includes(q) && h("span.lockb", null, ic("lock", 16)), s.ringer === q && h("span.tickb", null, ic("check", 14))))));
   st?.view("ringers", { ringer: id, focus: id });

@@ -2,6 +2,8 @@
 import type { BellId, FoeId, GadgetId, RingerId, WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
 import type { StreetId } from "./street";
+import type { Kit } from "./parts";
+import type { TrickId } from "./tricks";
 
 /** Lasting growth, already added up. Everything is 1 (or 0) on equal-kit boards. */
 export interface Stats {
@@ -13,6 +15,7 @@ export const FLAT_STATS: Stats = { dmg: 1, hp: 1, resist: 0, crit: 0, critDmg: 1
 export interface ZoneConfig {
   spec: ZoneSpec;
   ringer: RingerId; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
+  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit;
   /** finds carried in from earlier stops */
   finds: string[]; level: number; xp: number; rerolls: number;
   /** health on arrival, 0 to 1 */
@@ -26,12 +29,13 @@ export interface ZoneConfig {
 }
 export interface ZoneResult {
   cleared: boolean; died: boolean; seconds: number;
-  score: number; parts: { kills: number; peals: number; job: number; side: number; caches: number; time: number; health: number; rules: number };
+  score: number; parts: { kills: number; peals: number; job: number; side: number; caches: number; tricks: number; time: number; health: number; rules: number };
   kills: number; hazardKills: number; takedowns: number; killsBy: Partial<Record<FoeId, number>>;
   noise: number; stirMax: number; bestPeal: number;
   scrap: number; bronze: number; meds: number; rescued: number; drops: number;
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
   /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
+  kit?: Kit; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number;
 }
 /** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */
 export const AIM = 256, FAR = 63;
@@ -40,7 +44,7 @@ export interface Input {
   dir: number; mag: 0 | 1 | 2;
   /** bit flags, see B */
   b: number; aim: number; dist: number;
-  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads */
+  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads and 7 is the big move, or with aim 1 the bench. On the bench: 1 joins aim and dist, 2 swaps, 3 takes apart, 4 melts, 5 leaves */
   pick: number;
 }
 export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, /** no shooting unless fire is pressed */ hold: 32, quit: 64, /** shoot where aim points */ fire: 128 } as const;

@@ -106,7 +106,7 @@ const practiceRival = (g: Guild, id: string, now: number) => practiceGuild(Numbe
 // ------------------------------------------------------------------ gear, depot and other changes to the record
 async function doAct(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   const { hall } = await mine(c, p, now), args = Array.isArray(b.args) ? b.args.slice(0, 400).map((v: unknown) => (typeof v === "number" ? Math.floor(v) : String(v).slice(0, 24))) : [];
-  const why = applyChange(p.save, hall, String(b.do), args);
+  const why = applyChange(p.save, hall, String(b.do), args, now);
   if (why) no(400, why);
   await c.store.putPlayer(p);
   return { save: p.save, power: power(p.save, hall) };

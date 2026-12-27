@@ -4,6 +4,7 @@ import { eventsNow, TITLES, type GameEvent, type SoloEvent } from "../../core/ev
 import { power } from "../../core/meta";
 import { hashStr } from "../../core/rng";
 import { pic } from "../pics";
+import { mark, why } from "../tips";
 import type { App } from "./app";
 import { h, ic, n, screen, trouble, until } from "./dom";
 import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
@@ -12,7 +13,7 @@ import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./gui
 async function startSolo(app: App, id: SoloEvent): Promise<void> { const left = id === "night" ? null : await app.provider.triesLeft(id, app.save, app.now()); app.play({ mode: id }, left === 0); }
 const MODE: Record<string, string> = { daily: "mode_daily", hush: "job_still", weekly: "mode_weekly", night: "mode_night", deep: "mode_deep", ladder: "mode_war", war: "mode_war", raid: "mode_raid", season: "room_trophies" };
 const TRIES: Partial<Record<string, number>> = { daily: 1, hush: 1, weekly: 3, war: WAR_TRIES, raid: RAID_TRIES };
-const kit = (same: boolean) => h("span.g-kit", { class: same ? "same" : "own" }, same ? "Same kit for all" : "Your gear counts");
+const kit = (same: boolean) => why(same ? "word:samekit" : "word:yourgear", `g-kit ${same ? "same" : "own"}`, same ? "Same kit for all" : "Your gear counts");
 
 // ------------------------------------------------------------------ everything that is on, in one place
 export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Record<SoloEvent, BoardView>>): Promise<void> {
@@ -31,7 +32,7 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
   const card = (e: GameEvent) => {
     const id = solo(e), you = id ? v[id]?.you ?? null : null, best = you ? you.value : -1, steps = id ? par(id).map((p) => p.value).sort((a, b) => a - b) : [];
     const trial = e.left === null ? (id === "night" ? h("span.g-chip", null, "No limit on tries") : null) : e.open ? pips(e.left, TRIES[e.id] ?? e.left, `${id ? "ranked " : ""}${e.left === 1 ? "try" : "tries"} left${e.id === "raid" ? " today" : ""}`) : null;
-    return h("section.g-card.g-event", { class: `fr-plate ${e.id === "raid" ? "fr-red" : e.open ? "" : "fr-dark"}`, "aria-label": e.name }, h("div.g-art", null, pic(MODE[e.id], 112)), h("div.g-words", null, h("h2", null, e.name), clockChip(e.open ? `${until(e.ms)} left` : `Opens in ${until(e.ms)}`), kit(e.kit.startsWith("Same"))),
+    return h("section.g-card.g-event", { class: `fr-plate ${e.id === "raid" ? "fr-red" : e.open ? "" : "fr-dark"}`, "aria-label": e.name }, h("div.g-art", null, pic(MODE[e.id], 112)), h("div.g-words", null, h("h2.withq", null, e.name, mark(e.id === "war" || e.id === "raid" ? `word:${e.id}` : `board:${e.id}`)), clockChip(e.open ? `${until(e.ms)} left` : `Opens in ${until(e.ms)}`), kit(e.kit.startsWith("Same"))),
       h("div.g-all", null, h("p", null, `${e.what}.`), e.state && h("p.gold", null, e.state + (e.id === "war" && g?.war?.rival.bot ? ", run by the game" : "")), (trial || you) && h("div.g-chips", null, trial, you && h("span.g-chip", null, `Your best: ${you.show}`)),
         h("ul.g-prizes", null, e.prizes.map((p, i) => { const won = id !== null && best >= steps[i]; return h("li.g-prize", { class: won ? "fr-ticket-used" : p.title ? "fr-ticket-gold" : "fr-ticket" }, h("span", null, p.need), h("b", null, won ? ic("check", 20, "Won") : pic("marks", 24), n(p.marks), h("span.sr", null, " marks")), p.title && h("span.gold", null, `${TITLES[p.title].name} title`)); })), button(e)));
   };
@@ -66,10 +67,10 @@ export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "da
   const groups = [["equal", "Same kit"], ["power", "Your gear"], ["guild", "Guilds"]] as const;
   const start = () => (id === "deep" ? app.go("lines") : void startSolo(app, id === "hush" ? "daily" : (id as SoloEvent)));
   const play = h("button.main.go", { onclick: start }, id === "deep" ? "Go to the Deep Line" : `Play the ${id === "hush" ? "Daily Bell" : d.name}`);
-  screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Prizes")) },
+  screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Contests")) },
     h("div.tabs.g-tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),
     h("div.g-picks", { role: "group", "aria-label": "Boards" }, BOARDS.filter((b) => b.kind === group).map((b) => h("button", { "aria-pressed": b.id === id, class: b.id === id ? "sel" : "", onclick: () => mountBoards(root, app, b.id) }, pic(MODE[b.id], 52), h("span", null, b.name.replace(/^Guild (.)/, (_, c: string) => c.toUpperCase()))))),
-    h("section.g-head.fr-plate", null, h("p", null, `${d.line}.`), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && play),
+    h("section.g-head.fr-plate", null, h("p", null, `${d.line}. `, mark(`board:${id}`)), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && play),
     past && h("div.g-blinds", { role: "group", "aria-label": "Which board" }, ([0, 1] as const).map((b) => h("button", { "aria-pressed": b === back, class: b === back ? "sel" : "", onclick: () => mountBoards(root, app, id, b) }, daily ? (b ? "Yesterday" : "Today") : b ? "Last week" : "This week"))),
     body, foot);
   let v: BoardView;
@@ -82,7 +83,7 @@ export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "da
   const top = real.length > 1 ? real.slice(0, 3) : [], rest = real.slice(top.length).filter((r) => top.length || !r.you), next = pars.find((r) => !beat(r)), at = you ? real.findIndex((r) => r.id === you.id) : -1, above = at > 0 && real[at - 1].rank === you!.rank - 1 ? real[at - 1] : undefined;
   const chase = you ? (above ? gap(id, you, above, short(above)) : at === 0 && real.length > 1 ? `Ahead of ${short(real[1])}` : next && !back ? `${METAL_NAME[pars.indexOf(next)]} bell next: ${next.show}` : pars.length ? "Every bell is rung" : "") : "";
   const podium = top.length > 1 && h("ol.g-podium", { "aria-label": "Top three" }, [1, 0, 2].filter((i) => top[i]).map((i) => { const r = top[i]; return h("li", { class: `p${i + 1} ${r.you ? "you" : ""}` }, face1(r, guilds ? (i ? 60 : 80) : i ? 58 : 76), h("b.g-name", null, short(r)), h("b.num", null, r.show), r.bot ? h("span.small", null, "Practice guild") : r.you && h("span.small.gold", null, kind(r)), h("div.g-step", null, i + 1), !r.you && watch(r)); }));
-  const bells = pars.length > 0 && h("section.g-bells.fr-plate.fr-dark", { "aria-label": "Bells to ring" }, h("div", null, pars.map((r, i) => h("div", { class: beat(r) ? "rung" : "" }, bell(i, beat(r)), h("b.num", null, r.show), h("span", null, beat(r) ? "Rung" : METAL_NAME[i])))), h("p.small.muted", null, back ? "Targets set by the game" : low ? "A target to beat on each bell, set by the game. Lower is better" : "A target to beat on each bell, set by the game"));
+  const bells = pars.length > 0 && h("section.g-bells.fr-plate.fr-dark", { "aria-label": "Bells to ring" }, h("div", null, pars.map((r, i) => h("div", { class: beat(r) ? "rung" : "" }, bell(i, beat(r)), h("b.num", null, r.show), h("span", null, beat(r) ? "Rung" : METAL_NAME[i])))), h("p.small.muted", null, mark("word:target"), " ", back ? "Targets set by the game" : low ? "A target to beat on each bell, set by the game. Lower is better" : "A target to beat on each bell, set by the game"));
   const pinned = you && h("section.g-mine.fr-plate.fr-lit", { "aria-label": guilds ? "Your guild" : "You" }, real.length > 1 && h("b.g-rank", null, you.rank), face1(you, 48), h("div.grow", null, h("h3", null, guilds ? you.name : "You"), chase && h("p.small", null, chase)), h("b.num", null, you.show), watch(you));
   const nobody = back ? h("p.note", null, "Nobody was ranked.") : pars.length ? h("p.note", null, `No score yet. Ring the ${METAL_NAME[0].toLowerCase()} bell first: ${pars[0].show}.`) : h("p.note", null, "No scores yet. Yours could be the first.");
   body.replaceChildren(...[podium, bells, rest.length > 0 && h("div.rows", null, rest.map((r) => h("div", { class: `${r.you ? "you" : ""} ${app.watch && r.replay && !r.you ? "fold" : ""}`, style: "--w:80px" }, h("span.rank", null, r.rank), face1(r, 44), h("div.grow", null, h("h3", null, short(r)), kind(r) && h("p.small.muted", null, kind(r))), h("b.num", null, r.show), !r.you && watch(r, true)))), !real.length && nobody, pinned].filter((x): x is HTMLElement => !!x));

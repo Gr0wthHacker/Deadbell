@@ -60,8 +60,8 @@ export interface Provider {
   setName(save: Save, name: string): Promise<Outcome>;
   report(id: string, why: string): Promise<Outcome>;
 }
-/** The one place where gear and depot changes happen, on the phone and on the server. */
-export function applyChange(s: Save, hall: HallBonus, name: string, args: ChangeArg[]): Outcome {
+/** The one place where gear and depot changes happen, on the phone and on the server. now is the clock of whoever keeps the record. */
+export function applyChange(s: Save, hall: HallBonus, name: string, args: ChangeArg[], now = Date.now()): Outcome {
   const [x, y] = args, id = Math.floor(Number(x)), times = y === undefined ? 1 : Math.floor(Number(y)) || 1;
   switch (name as Change) {
     case "equip": return Act.equip(s, id);
@@ -77,6 +77,9 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "helper": return Act.helper(s, String(x));
     case "stamp": return Act.stamp(s, String(x ?? ""));
     case "landmark": return Act.landmark(s, String(x) as never);
+    case "shopOpen": return Act.shopOpen(s, dayKey(now));
+    case "shopBuy": return Act.shopBuy(s, String(x ?? ""), dayKey(now));
+    case "shopRestock": return Act.shopRestock(s, String(x ?? ""), dayKey(now));
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
     case "outfit": { const r = String(x) as keyof Save["ringerXp"], w = String(y ?? ""); if (!(r in s.ringerXp)) return "No such Ringer"; if (w && !(w.startsWith(`${r}_`) && (s.cosmetics.owned.includes(w) || s.cosmetics.owned.includes("supporter")))) return "That outfit isn't yours yet"; s.cosmetics.outfit = { ...s.cosmetics.outfit, [r]: w || undefined }; return ""; }
     case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
@@ -135,7 +138,7 @@ export function wonBefore(b: "night", key: string, had: { key: string; value: nu
 export class LocalProvider implements Provider {
   readonly online = false;
   private st: LocalState; private first: Run | null = null;
-  constructor(private kv: KV, private key = "deadbell.boards") {
+  constructor(private kv: KV, private key = "deadbell.boards", private clock: () => number = Date.now) {
     let s: LocalState | null = null;
     try { s = JSON.parse(kv.get(key) ?? "null"); } catch { s = null; }
     const rec = <T,>(x: T): T => (x && typeof x === "object" && !Array.isArray(x) ? x : ({} as T)), whole = (g: Guild | null | undefined) => (g && Array.isArray(g.members) && Array.isArray(g.goals) && g.rooms && g.banner ? g : null);
@@ -163,7 +166,7 @@ export class LocalProvider implements Provider {
     this.kv.set(this.key + ".runs", JSON.stringify(s));
   }
   async replay(_id: BoardId, key: string, _row: string): Promise<Playback | null> { const s = this.shelf(), r = s.runs[s.rows[key]]; return r ? { configs: r.configs, inputs: r.inputs } : null; }
-  async change(save: Save, hall: HallBonus, name: Change, ...args: ChangeArg[]): Promise<Outcome> { return applyChange(save, hall, name, args); }
+  async change(save: Save, hall: HallBonus, name: Change, ...args: ChangeArg[]): Promise<Outcome> { return applyChange(save, hall, name, args, this.clock()); }
   private slot(b: BoardId, save: Save, now: number): string {
     const g = this.st.guild, br = bracketOf(power(save, hallBonus(g, g?.members.find((m) => m.id === save.id) ?? null, now)));
     return b === "daily" || b === "hush" ? `${b}|${dayKey(now)}` : b === "weekly" ? `${b}|${weekKey(now)}` : b === "night" ? `${b}|${weekKey(now)}|${br}` : `${b}|${br}`;
