@@ -4,6 +4,7 @@ import { BIOMES, JOBS, RULE_IDS, type JobId } from "../src/core/data";
 import { datan2, TAU } from "../src/core/dmath";
 import { FINDS } from "../src/core/finds";
 import { attempt, buildZone, walk } from "../src/core/gen/build";
+import { target } from "../src/core/gen/hazards";
 import { OPEN, WALL, type Zone } from "../src/core/gen/zone";
 import { Rng } from "../src/core/rng";
 import { Sim } from "../src/core/sim";
@@ -54,9 +55,9 @@ function faults(z: Zone): string[] {
 /** Lets the test runner answer between long stretches of work. */
 const breathe = () => new Promise((r) => setTimeout(r));
 describe("things to use in the street", () => {
-  it("every map has plenty of them, spread out, with walls to open, and nothing is cut off once all of them are down", () => {
+  it("every map has about as many as its line calls for, with walls to open, and nothing is cut off once all of them are down", () => {
     for (const b of BIOMES) for (let k = 0; k < 12; k++) {
-      const z = buildZone({ seed: 5000 + k * 31, biome: b.id, job: ALL_JOBS[k % ALL_JOBS.length], rules: [], line: 1 + k, mix: 0, time: 0 }), use = z.hazards.filter((h) => h.k !== "wall"), name = `${b.id} ${k}`; expect(use.length + z.rails.length * 2, name).toBeGreaterThanOrEqual(10); expect(z.hazards.filter((h) => h.k === "wall").length, name).toBeGreaterThan(0);
+      const z = buildZone({ seed: 5000 + k * 31, biome: b.id, job: ALL_JOBS[k % ALL_JOBS.length], rules: [], line: 1 + k, mix: 0, time: 0 }), use = z.hazards.filter((h) => h.k !== "wall").length, want = target(z.spec, z.w * z.h), name = `${b.id} ${k}`; expect(use, name).toBeGreaterThanOrEqual(want * 0.75); expect(use, name).toBeLessThanOrEqual(want + 1); expect(z.hazards.filter((h) => h.k === "wall").length, name).toBeGreaterThan(0);
       const down = z.solid.slice(); for (const h of z.hazards) if (h.k === "fall") for (const c of h.cells!) down[c] = 2; const f = walk(z.solid, z.w, z.h, Math.floor(z.start.x), Math.floor(z.start.y)), g = walk(down, z.w, z.h, Math.floor(z.start.x), Math.floor(z.start.y)); let cut = 0; for (let i = 0; i < f.length; i++) if (f[i] < 65535 && !down[i] && g[i] === 65535) cut++; expect(cut, name).toBe(0);
     }
   });

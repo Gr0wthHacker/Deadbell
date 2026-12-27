@@ -1,11 +1,13 @@
 /** Turns a ZoneSpec into a finished, checked zone. Same spec, same zone, on every device. */
 import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
+import { dcos, dsin, TAU } from "../dmath";
 import { Rng } from "../rng";
-import { galleria, oldtown, pinewood, port, rows, switchyard } from "./places";
+import { deal, gap, kindsFor, OWN, PIECES, pieces, shares, target, wallDrums, type Made } from "./hazards";
+import { galleria, oldtown, parkCars, pinewood, port, rows, switchyard } from "./places";
 import { PLANS as A } from "./plans_a";
 import { PLANS as B } from "./plans_b";
 import { PLANS as C } from "./plans_c";
-import { Draft, FALLS, LOW, OPEN, S, WALL, type Building, type Site, type Zone, type ZoneSpec } from "./zone";
+import { Draft, FALLS, LOW, OPEN, S, WALL, type Building, type HazardDef, type Site, type Zone, type ZoneSpec } from "./zone";
 
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
 const PLANS: Record<string, (d: Draft) => void> = { ...A, ...B, ...C };
@@ -71,7 +73,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const w = size + g.int(-4, 6), h = size + g.int(-6, 4);
   const d = new Draft(w, h, g, GROUND[spec.biome]);
   (PLANS[spec.layout ?? ""] ?? GEN[spec.biome])(d);
-  const n = w * h;
+  const n = w * h, play = kindsFor(spec), total = target(spec, n), mood = spec.mood ?? "plain"; keepCars(d, spec, total);
   const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, playable: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
 
   // keep only the biggest connected floor; seal the rest
@@ -91,6 +93,11 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     d.props = d.props.filter((p) => p.x < b.x || p.y < b.y || p.x > b.x + b.w || p.y > b.y + b.h);
   }
   for (let i = 0; i < n; i++) if (!d.solid[i] && comp[i] !== best) d.solid[i] = LOW;
+  for (const c of d.hazards.slice()) if (c.k === "car") { // a car nobody can walk up to goes
+    const x = Math.floor(c.x), y = Math.floor(c.y); let by = false, side = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (d.inb(x + a, y + b) && comp[d.i(x + a, y + b)] === best) by = true;
+    if (by) continue; const own = carCells(d, c); for (const i of own) for (const j of [i - 1, i + 1, i - w, i + w]) if (comp[j] === best) side = true;
+    d.hazards.splice(d.hazards.indexOf(c), 1); if (side) for (const i of own) { d.solid[i] = OPEN; comp[i] = best; }
+  }
   const inMain = (x: number, y: number) => d.inb(x, y) && comp[d.i(x, y)] === best && d.solid[d.i(x, y)] !== WALL;
   if (bestN < n * 0.3) return bad("too little floor");
   const clr = clearance(d.solid, w, h);
@@ -153,6 +160,8 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const nSide = spec.job === "boss" || spec.job === "endless" ? 1 : g.int(1, 2);
   for (let k = 0; k < nSide; k++) { const p = spot(90, 11, 2, null); if (p) { const kk = k ? "radio" : "stash"; d.set(p.x, p.y, LOW); sides.push({ k: kk, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 5 }); } }
 
+  const close = (z: HazardDef, p: { x: number; y: number }, r: number) => (z.x - p.x) ** 2 + (z.y - p.y) ** 2 < r * r; d.hazards = d.hazards.filter((z) => z.k === "car" || !(close(z, start, 7) || close(z, exit, 6) || taken.slice(2).some((q) => close(z, q, 3))));
+
   // gathering spots: wide floor a crowd can fill
   const gathers: { x: number; y: number; c: number }[] = [];
   for (let k = 0; k < 900 && gathers.length < 12; k++) {
@@ -168,55 +177,58 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     const s = [a - side, a + side, b - side, b + side]; if (s.some((i) => d.solid[i] || field[i] === 65535)) continue;
     const gain = Math.max(Math.abs(field[s[0]] - field[s[1]]), Math.abs(back[s[0]] - back[s[1]])) / 10; weak.push({ x: across ? x + 1 : x + 0.5, y: across ? y + 0.5 : y + 1, r: across ? Math.PI / 2 : 0, cells: [a, b], gain: gain + (gain < 5 ? -20 : 0) + g.range(0, 12) });
   }
-  weak.sort((a, b) => b.gain - a.gain); const cracks: typeof weak = [], most = spec.biome === "galleria" ? 8 : 5;
-  for (const q of weak) if (cracks.length < (q.gain < 0 ? 2 : most) && !cracks.some((o) => (o.x - q.x) ** 2 + (o.y - q.y) ** 2 < 64)) cracks.push(q);
+  weak.sort((a, b) => b.gain - a.gain); const cracks: typeof weak = [], drums = wallDrums(spec, total), most = !play.includes("wall") ? 0 : Math.min(spec.biome === "galleria" ? 8 : 5, Math.ceil(drums * 1.5));
+  for (const q of weak) if (cracks.length < Math.min(most, q.gain < 0 ? 2 : 9) && !cracks.some((o) => (o.x - q.x) ** 2 + (o.y - q.y) ** 2 < 64)) cracks.push(q);
   for (const q of cracks) d.hazards.push({ k: "wall", x: q.x, y: q.y, r: q.r, cells: q.cells });
   // hazards near them
   let live = new Uint8Array(n); const liveR = spec.rules.includes("downpour") ? 3.6 : 2.7, probe = new Uint16Array(n); // ground that live cables cover
   const clear = (next: Uint8Array): boolean => { walk(d.solid, w, h, start.x, start.y, probe, next); for (let i = 0; i < n; i++) if (field[i] < 65535 && !d.solid[i] && !next[i] && probe[i] === 65535) return false; return true; };
-  type Made = "drum" | "cable" | "oil" | "crane" | "gas" | "fall" | "hydrant";
   const nine = (x: number, y: number) => { for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (!d.inb(a, b) || d.solid[d.i(a, b)] || d.keep[d.i(a, b)]) return false; return true; };
-  const addHaz = (k: Made, p: { x: number; y: number }, R = 3.4, indoors = false, tries = 24): boolean => {
+  const byWall = new Set<HazardDef>(); let floods = 0; const mall = spec.biome === "galleria"; // drums that belong to a wall, and how often the whole map was walked
+  const have: Partial<Record<Made, number>> = {}; for (const z of d.hazards) if (z.k !== "wall") have[z.k] = (have[z.k] ?? 0) + 1;
+  /** Puts one down near p, or doesn't. at: where to point it. wall: the drum of a cracked wall. */
+  const addHaz = (k: Made, p: { x: number; y: number }, R = 3.4, indoors = false, tries = 24, at?: { x: number; y: number }, wall = false): HazardDef | null => {
+    const put = (z: HazardDef) => { d.hazards.push(z); have[k] = (have[k] ?? 0) + 1; if (wall) byWall.add(z); return z; };
     for (let q = 0; q < tries; q++) {
       const x = Math.floor(p.x + g.range(-R, R)), y = Math.floor(p.y + g.range(-R, R));
       if (!d.inb(x, y) || !inMain(x, y) || onRail(d, y)) continue;
+      if (d.hazards.some((z) => { if (z.k === "wall") return false; const r = gap(k, z.k, wall || byWall.has(z)); return (z.x - x - 0.5) ** 2 + (z.y - y - 0.5) ** 2 < r * r; }) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
       const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
-      if (!(indoors && (k === "drum" || k === "gas" || k === "hydrant") ? nine(x, y) : d.free(x - 1, y - 1, 3, 3, false)) || clr[d.i(x, y)] < Math.min(3, need)) continue;
+      if (!(indoors && (k === "drum" || k === "gas" || k === "hydrant" || (mall && (k === "cable" || k === "oil"))) ? nine(x, y) : d.free(x - 1, y - 1, 3, 3, false)) || clr[d.i(x, y)] < Math.min(3, need)) continue;
       if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 4)) continue;
       if (k === "crane") { // its load blocks three by six meters when it lands, so there must be a way round and nothing to bury
         let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)] || d.keep[d.i(x + ox, y + oy)]) room = false;
         if (!room || taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 36)) continue;
       }
-      if (d.hazards.some((z) => z.k !== "wall" && (z.x - x) ** 2 + (z.y - y) ** 2 < (z.k === "crane" || k === "crane" ? 49 : 9)) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
+      if ((k === "cable" || k === "fall") && ++floods > 90) return null;
       if (k === "cable") { // it may never be the only way through
         const next = live.slice(); for (let b = Math.max(0, y - 4); b <= Math.min(h - 1, y + 4); b++) for (let a = Math.max(0, x - 4); a <= Math.min(w - 1, x + 4); a++) if ((a - x) ** 2 + (b - y) ** 2 < liveR * liveR) next[b * w + a] = 1;
         if (!clear(next)) continue; live = next;
       }
       if (k === "fall") { // it blocks where it lands, so everything must still be in reach with it down
-        const F = FALLS[spec.biome], dirs = g.shuffle([0, 1, 2, 3]); let done = false;
+        const F = FALLS[spec.biome], dirs = g.shuffle([0, 1, 2, 3]); let done: HazardDef | null = null; if (at) dirs.sort((a, b) => facing(b, at.x - x, at.y - y) - facing(a, at.x - x, at.y - y));
         for (const o of dirs) { const dx = [1, 0, -1, 0][o], dy = [0, 1, 0, -1][o], cells: number[] = []; let room = true;
           for (let s = 1; s <= F.len && room; s++) { const a = x + dx * s, b = y + dy * s; if (!inMain(a, b) || d.solid[d.i(a, b)] || d.keep[d.i(a, b)] || d.room[d.i(a, b)] !== d.room[d.i(x, y)] || onRail(d, b) || taken.some((s2) => (s2.x - a) ** 2 + (s2.y - b) ** 2 < 6) || d.hazards.some((z) => z.k !== "wall" && (z.x - a) ** 2 + (z.y - b) ** 2 < 4)) room = false; else cells.push(d.i(a, b)); }
           if (!room) continue; const next = live.slice(); next[d.i(x, y)] = 1; for (const c of cells) next[c] = 1; if (!clear(next)) continue;
-          live = next; d.set(x, y, LOW); d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r: o * (Math.PI / 2), cells }); taken.push({ x: x + dx * 2, y: y + dy * 2, r: 3 }); done = true; break; }
-        if (done) return true; continue;
+          live = next; d.set(x, y, LOW); done = put({ k, x: x + 0.5, y: y + 0.5, r: o * (Math.PI / 2), cells }); taken.push({ x: x + dx * 2, y: y + dy * 2, r: 3 }); break; }
+        if (done) return done; continue;
       }
-      if (k === "drum" || k === "gas" || k === "hydrant") d.set(x, y, LOW);
-      const r = g.int(0, 3) * (Math.PI / 2);
-      if (k === "cable") { d.set(x, y, LOW); }
-      d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r });
+      let o = g.int(0, 3); if (k === "gas") { // a pipe needs a street to blow into
+        if (at) { o = [0, 1, 2, 3].reduce((a, b) => (facing(b, at.x - x - 0.5, at.y - y - 0.5) > facing(a, at.x - x - 0.5, at.y - y - 0.5) ? b : a)); if (blow(x, y, o) < 3 || Math.abs((at.x - x - 0.5) * (o & 1 ? 1 : 0) + (at.y - y - 0.5) * (o & 1 ? 0 : 1)) > 1) continue; }
+        else o = [0, 1, 2, 3].map((a) => (o + a) & 3).reduce((a, b) => (blow(x, y, b) > blow(x, y, a) ? b : a));
+      }
+      if (k === "drum" || k === "gas" || k === "hydrant" || k === "cable") d.set(x, y, LOW);
       if (k === "crane") taken.push({ x, y, r: 6 });
-      return true;
+      return put({ k, x: x + 0.5, y: y + 0.5, r: o * (Math.PI / 2) });
     }
-    return false;
+    return null;
   };
-  const menu: Record<BiomeId, [Made, number][]> = {
-    oldtown: [["drum", 5], ["cable", 2], ["gas", 2], ["oil", 1.4], ["hydrant", 2], ["fall", 1.6]], rows: [["drum", 5], ["cable", 2.4], ["gas", 1.6], ["oil", 1], ["hydrant", 1.8], ["fall", 2.4]], port: [["drum", 4], ["crane", 3], ["oil", 2], ["fall", 2], ["hydrant", 1]],
-    switchyard: [["drum", 5], ["oil", 2], ["cable", 1.6], ["fall", 2], ["hydrant", 1]], pinewood: [["drum", 4.5], ["oil", 1.6], ["cable", 1.6], ["fall", 3.4]], galleria: [["drum", 4], ["cable", 2.6], ["gas", 2.2], ["hydrant", 1.8], ["fall", 1.4]],
-  };
-  const locked: Zone["caches"] = [], asleep: Zone["foes"] = []; sealRooms();
+  /** free meters before a pipe, up to six */
+  const blow = (x: number, y: number, o: number) => { let s = 1; while (s <= 6 && !d.sol(x + [1, 0, -1, 0][o] * s, y + [0, 1, 0, -1][o] * s)) s++; return s - 1; };
+  const locked: Zone["caches"] = [], asleep: Zone["foes"] = []; if (play.includes("wall")) sealRooms();
   /** Turns one or two small closed buildings into loot rooms: a cracked wall is the only way in, and there is always a drum or a car near enough to open it. */
   function sealRooms() {
-    const far = (x: number, y: number, p: { x: number; y: number }, r: number) => (p.x - x) ** 2 + (p.y - y) ** 2 >= r * r, most = g.chance(0.4) ? 2 : 1;
+    const far = (x: number, y: number, p: { x: number; y: number }, r: number) => (p.x - x) ** 2 + (p.y - y) ** 2 >= r * r, most = g.chance(0.4) && drums > 2 ? 2 : 1;
     const inner = (b: Building) => (b.w - 2) * (b.h - 2), list = g.shuffle(d.buildings.filter((b) => !b.open && b.w >= 4 && b.h >= 4 && b.w + b.h >= 9 && inner(b) <= 36)).sort((a, b) => Number(inner(a) > 20) - Number(inner(b) > 20)); // small ones first
     // a wall facing the camera reads best, so those are tried first. The north side is hidden, so it is never used
     for (const south of [true, false]) for (const b of list) {
@@ -234,7 +246,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
         // the ground before it stays clear, then something that blows up goes close by
         const mine: number[] = []; for (const c of q.cells) for (let k = 1; k <= 2; k++) { const i = c + (q.ox + q.oy * w) * k; if (!d.keep[i]) { d.keep[i] = 1; mine.push(i); } }
         const near2: { x: number; y: number }[] = []; for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) { const X = Math.floor(q.x) + x, Y = Math.floor(q.y) + y, D = (X + 0.5 - q.x) ** 2 + (Y + 0.5 - q.y) ** 2; if (D > 5 && D < 21 && (X + 0.5 - q.x) * q.ox + (Y + 0.5 - q.y) * q.oy > 1) near2.push({ x: X + 0.5, y: Y + 0.5 }); }
-        const ready = g.shuffle(near2).some((p) => addHaz("drum", p, 0, true, 1)) || d.hazards.some((z) => z.k === "car" && !far(z.x, z.y, q, 5.2) && (z.x - q.x) * q.ox + (z.y - q.y) * q.oy > 0.5);
+        const ready = g.shuffle(near2).some((p) => addHaz("drum", p, 0, true, 1, undefined, true)) || d.hazards.some((z) => z.k === "car" && !far(z.x, z.y, q, 5.2) && (z.x - q.x) * q.ox + (z.y - q.y) * q.oy > 0.5);
         if (!ready) { for (const i of mine) d.keep[i] = 0; continue; }
         for (const c of q.cells) for (let k = 1; k <= 4; k++) for (const s of [-1, 0, 1]) { const i = c + (q.ox + q.oy * w) * k + (q.oy ? s : s * w); if (i >= 0 && i < n) d.tall[i] = 0; } // no tall grass over the light on the ground
         fillRoom(b, q); break;
@@ -250,17 +262,44 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     const from = (p: { x: number; y: number }, o: { x: number; y: number }) => Math.sqrt((p.x - o.x) ** 2 + (p.y - o.y) ** 2), best = (v: (p: { x: number; y: number }) => number) => all.reduce((a, p) => (v(p) > v(a) ? p : a));
     const one = best((p) => from(p, q)), two = best((p) => Math.min(from(p, q), from(p, one) * 1.1)); locked.push({ ...one, k: "find", sealed: true }, { ...two, k: g.chance(0.5) ? "meds" : "scrap", sealed: true });
     if (iw > 2 && ih > 2) for (const [x, y] of [[x0, y0], [x0 + iw - 1, y0], [x0, y0 + ih - 1], [x0 + iw - 1, y0 + ih - 1]]) if (from({ x: x + 0.5, y: y + 0.5 }, q) > 1.9 && from({ x: x + 0.5, y: y + 0.5 }, one) > 0.9 && from({ x: x + 0.5, y: y + 0.5 }, two) > 0.9 && g.chance(0.75)) d.block(g.pick(["shelf", "crate", "locker", "barrel"]), x, y, y === y0 ? 0 : Math.PI, g.int(0, 3));
-    const beds = all.filter((p) => !d.solid[d.i(Math.floor(p.x), Math.floor(p.y))] && from(p, one) > 0.9 && from(p, two) > 0.9 && from(p, q) > 1.6).sort((a, p) => Number(from(p, q) > 2.2) - Number(from(a, q) > 2.2)); // out of reach of the falling wall, where there is room
+    const beds = all.filter((p) => !d.solid[d.i(Math.floor(p.x), Math.floor(p.y))] && from(p, one) > 0.9 && from(p, two) > 0.9 && from(p, q) > 1.6 && from(p, start) > 13).sort((a, p) => Number(from(p, q) > 2.2) - Number(from(a, q) > 2.2)); // out of reach of the falling wall, where there is room
     for (const p of beds.slice(0, g.int(0, iw * ih < 9 ? 2 : 3))) asleep.push({ k: "drifter", x: p.x, y: p.y, sleep: true });
     d.lamps.push({ x: q.x - q.ox * 1.4, y: q.y - q.oy * 1.4, c: 4, on: true, ht: 2.1 });
   }
   // most cracked walls have a drum beside them. The others need one rolled over
-  cracks.forEach((q, i) => { if (i % 3 !== 2) addHaz("drum", { x: q.x + (q.r ? 0 : (g.chance(0.5) ? 1 : -1) * 2.6), y: q.y + (q.r ? (g.chance(0.5) ? 1 : -1) * 2.6 : 0) }, 1.6, true); });
-  const want = (spec.job === "gather" ? 16 : 10) + Math.min(4, spec.line >> 2);
-  for (let k = 0, made = 0; k < want * 3 && made < want && gathers.length; k++) if (addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], gathers[k % gathers.length], 3.4, spec.biome === "galleria")) made++;
-  // then the empty corners: no street should be far from something to use
-  { const most = (spec.job === "gather" ? 34 : 28) + d.sealed.length, bare: { x: number; y: number }[] = []; for (let y = 3; y < h - 3; y += 3) for (let x = 3; x < w - 3; x += 3) if (field[d.i(x, y)] < 65535) bare.push({ x, y });
-    for (let k = 0; k < 40 && d.hazards.length < most; k++) { let far = bare[0], fv = 0; for (const q of bare) { let v = 1e9; for (const z of d.hazards) if (z.k !== "wall") v = Math.min(v, (z.x - q.x) ** 2 + (z.y - q.y) ** 2); if (v > fv) { fv = v; far = q; } } if (fv < (d.hazards.length < 20 ? 50 : 110)) break; if (!addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], far, 3.4, true)) bare.splice(bare.indexOf(far), 1); } }
+  cracks.forEach((q, i) => { if ((i % 3 !== 2 || mood === "bare") && byWall.size < drums) for (const s of g.shuffle([1, -1])) if (addHaz("drum", { x: q.x + (q.r ? 0 : s * 2.6), y: q.y + (q.r ? s * 2.6 : 0) }, 1.6, true, 14, undefined, true)) break; });
+  setPieces();
+  /** Three to six planned pairs where a crowd would gather, then single ones between them, with a stretch or two left quiet. */
+  function setPieces() {
+    const ks = shares(spec, have.car ?? 0), quota = deal(ks, total, have, g), inside = mall, count = () => { let c = 0; for (const k in have) c += have[k as Made]!; return c; };
+    const floor: { x: number; y: number }[] = []; for (let y = 3; y < h - 3; y += 3) for (let x = 3; x < w - 3; x += 3) if (field[d.i(x, y)] < 65535) floor.push({ x, y }); if (!floor.length) return;
+    // a boss gets them in a ring around where it stands
+    const boss = spec.job === "boss" ? sites[0] : null, turn = g.f() * TAU, ring = [0, 3, 6, 1, 4, 7, 2, 5].map((k) => ({ x: boss ? boss.x + dcos(turn + (k / 8) * TAU) * 9.5 : 0, y: boss ? boss.y + dsin(turn + (k / 8) * TAU) * 9.5 : 0 }));
+    const spots: { x: number; y: number }[] = boss ? ring : g.shuffle([...gathers]); while (spots.length < 6) spots.push(g.pick(floor));
+    const take = (k: Made, z: HazardDef | null) => { if (z) quota[k] = Math.max(0, (quota[k] ?? 0) - 1); return z; }, used = new Set<HazardDef>(), left = (k: Made) => (quota[k] ?? 0) > 0;
+    const most = pieces(spec, total), done: { x: number; y: number }[] = [];
+    for (let k = 0; k < 40 && left("crane"); k++) { const z = take("crane", addHaz("crane", k < 12 && spots[k] ? spots[k] : g.pick(floor), 5, inside)); if (z) used.add(z); } // these need the most room, so they go first
+    for (let k = 0; k < spots.length * 2 && done.length < most; k++) {
+      const p = spots[k % spots.length], near = (a: HazardDef, b: HazardDef) => (a.x - p.x) ** 2 + (a.y - p.y) ** 2 - (b.x - p.x) ** 2 - (b.y - p.y) ** 2;
+      const old = { car: d.hazards.filter((z) => z.k === "car" && !used.has(z)).sort(near), wall: [...byWall].filter((z) => !used.has(z)).sort(near) };
+      const ok = PIECES.filter((q) => left(q.b) && (q.from ? old[q.from].length > 0 : left(q.a) && (q.a !== q.b || quota[q.a]! > 1))); if (!ok.length) break;
+      const q = g.weighted(ok, (o) => o.w * Math.sqrt((o.from ? 1 : quota[o.a]!) * quota[o.b]!)), a = q.from ? old[q.from][0] : take(q.a, addHaz(q.a, p, 3.4, inside, 24, p)); if (!a) continue;
+      used.add(a); const turn = g.int(0, 15), sides = Array.from({ length: 16 }, (_, i) => ((i + turn) / 16) * TAU), out = (s: number) => dcos(s) * (a.x - p.x) + dsin(s) * (a.y - p.y); // the second goes to the first free side
+      if (q.from === "car") sides.sort((i, j) => out(j) - out(i)); // behind the car, seen from the crowd
+      if (q.aim) sides.splice(0, 16, ...[0, 1, 2, 3].map((i) => ((turn + i) & 3) * (TAU / 4)));
+      for (let i = 0; i < sides.length * (q.aim ? 5 : 2); i++) { const s = sides[i % sides.length], r = g.range(q.lo + 0.2, q.hi), z = take(q.b, addHaz(q.b, { x: a.x + dcos(s) * r, y: a.y + dsin(s) * r }, 0, inside || q.from === "wall", 1, q.aim ? a : p)); if (z) { used.add(z); done.push(a); break; } }
+    }
+    // single ones, never near the last. A few places stay quiet
+    const quiet = mood === "loaded" || boss ? [] : g.shuffle([...floor]).filter((q) => done.every((o) => (o.x - q.x) ** 2 + (o.y - q.y) ** 2 > 144)).slice(0, total > 18 ? 1 : 2);
+    const order = Object.keys(ks) as Made[], miss: Partial<Record<Made, number>> = {};
+    const mine = OWN[mood]; for (let k = 0; k < 200 && count() < total; k++) {
+      let open = order.filter((o) => o !== "car" && left(o) && (miss[o] ?? 0) < (mine?.[o] ? 40 : 12));
+      if (!open.length) { open = order.filter((o) => o !== "car" && (miss[o] ?? 0) < (mine?.[o] ? 40 : 12)); if (!open.length) break; quota[g.weighted(open, (o) => ks[o]!)] = 1; continue; } // no room for that one: something else then
+      const kind = g.weighted(open, (o) => quota[o]! * (mine?.[o] ? 3 : 1)); let to = floor[0], tv = -1;
+      for (let i = 0; i < 9; i++) { const q = boss && k < 40 ? { x: boss.x + g.range(-17, 17), y: boss.y + g.range(-17, 17) } : g.pick(floor); let v = 1e9; for (const z of d.hazards) if (z.k !== "wall") v = Math.min(v, (z.x - q.x) ** 2 + (z.y - q.y) ** 2); v = Math.min(v, 150); if (k < 60 && quiet.some((o) => (o.x - q.x) ** 2 + (o.y - q.y) ** 2 < 100)) v = 0; if (v > tv) { tv = v; to = q; } }
+      if (!take(kind, addHaz(kind, to, k < 60 ? 3.4 : 6, true)) && (!boss || k >= 40)) miss[kind] = (miss[kind] ?? 0) + 1;
+    }
+  }
 
   // caches, mostly indoors
   const caches: Zone["caches"] = [];
@@ -316,14 +355,36 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const alt = walk(d.solid, w, h, start.x, start.y, undefined, block);
   const narrow = alt[d.i(exit.x, exit.y)] === 65535;
   let nearHazards = 0; for (const z of d.hazards) if (gathers.some((q) => (q.x - z.x) ** 2 + (q.y - z.y) ** 2 < 144)) nearHazards++;
-  if (nearHazards + d.rails.length * 2 < 3 || d.hazards.filter((z) => z.k !== "wall").length + d.rails.length * 2 < 10) why = "too few hazards";
-  if (!cracks.length) why = "no wall to open";
+  // worth another try or two, but some plans just have less room
+  if (t < 2 && d.hazards.filter((z) => z.k !== "wall").length < (spec.job === "gather" ? 14 : total * 0.6)) why = "too few hazards";
+  if (t < 2 && play.includes("wall") && !cracks.length) why = "no wall to open";
   const deadEnds = countDeadEnds(d);
   if (deadEnds > 6) why = "dead ends";
   if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 144)) why = "crowded start";
   const zone = finish(d, spec, t, { x: start.x + 0.5, y: start.y + 0.5 }, { x: exit.x + 0.5, y: exit.y + 0.5 }, foes, edges, narrow, gathers);
   zone.sites = sites; zone.sides = sides; zone.caches = [...caches, ...locked]; // the locked ones come last and are never counted on
   return { zone, rep: { ok: !why, playable, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
+}
+/** how well direction o (0 right, 1 down, 2 left, 3 up) points along x, y */
+const facing = (o: number, x: number, y: number) => [x, y, -x, -y][o];
+/** the cells a parked car fills */
+function carCells(d: Draft, c: HazardDef): number[] {
+  const across = Math.abs(dcos(c.r)) > 0.7, cw = across ? 4 : 2, ch = across ? 2 : 4, x0 = Math.floor(c.x - cw / 2), y0 = Math.floor(c.y - ch / 2), out: number[] = [];
+  for (let y = y0; y < y0 + ch; y++) for (let x = x0; x < x0 + cw; x++) if (d.inb(x, y) && d.solid[d.i(x, y)] === LOW) out.push(d.i(x, y));
+  return out;
+}
+/** The street plan parks the cars. This keeps as many as the street should have, never two side by side, and parks more in a jam. */
+function keepCars(d: Draft, spec: ZoneSpec, total: number) {
+  const g = d.rng, jam = spec.mood === "jam", few = spec.line <= 1 && (spec.stop ?? 1) <= 0;
+  const oil = kindsFor(spec).includes("oil") && spec.mood !== "bare" ? d.hazards.filter((z) => z.k === "oil") : []; // slicks a plan has drawn stay. Anything else is placed here
+  for (const z of d.hazards) if (z.k !== "car" && z.k !== "oil" && z.k !== "wall") d.set(Math.floor(z.x), Math.floor(z.y), OPEN);
+  d.hazards = d.hazards.filter((z) => z.k === "car");
+  if (jam || (few && !d.hazards.length)) { const spots: { x: number; y: number; r: number }[] = []; for (let t = 0; t < 500; t++) { const x = g.int(4, d.w - 5), y = g.int(4, d.h - 5); if (d.lane[d.i(x, y)] && !onRail(d, y)) spots.push({ x, y, r: g.int(0, 1) * (Math.PI / 2) }); } parkCars(d, jam ? Math.max(0, 22 - d.hazards.length) : 1, spots); }
+  const cars = d.hazards.length, s = shares(spec, cars), all = Object.values(s).reduce((a, b) => a + b, 0);
+  const most = jam ? Math.max(9, Math.round(total * 0.75)) : few ? g.int(1, 2) : Math.min(cars, Math.round((total * (s.car ?? 0)) / all + g.range(-0.4, 0.4)));
+  const kept: HazardDef[] = []; for (const c of g.shuffle([...d.hazards])) if (kept.length < most && !kept.some((o) => (o.x - c.x) ** 2 + (o.y - c.y) ** 2 < gap("car", "car") ** 2)) kept.push(c); else for (const i of carCells(d, c)) d.solid[i] = OPEN;
+  for (const z of oil) if (!kept.some((o) => (o.x - z.x) ** 2 + (o.y - z.y) ** 2 < gap(o.k, "oil") ** 2)) kept.push(z);
+  d.hazards = kept;
 }
 function onRail(d: Draft, y: number) { return d.rails.some((r) => Math.abs(r.y - y - 0.5) < 2.6); }
 function near(d: Draft, p: { x: number; y: number }): [number, number] {
