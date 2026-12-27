@@ -13,8 +13,8 @@ const A = app(mid), B = app(fresh); A.watch = () => {}; A.goOnline = async () =>
 // an online guild with real members, through the real server code
 const { handle } = await import("../../server/service"), { MemoryStore } = await import("../../server/store"), { HttpProvider } = await import("../../src/core/boards"), { replay } = await import("../../tests/meta_fake");
 let clock = THU - 9 * 864e5; const store = new MemoryStore(), web = (async (u: string, o: any = {}) => { const x = await handle({ store, replay, now: () => clock, version: "1" }, { method: o.method ?? "GET", path: String(u), token: (o.headers?.authorization ?? "").slice(7), ip: "i" + Math.random(), body: o.body ? JSON.parse(o.body) : {} }); return new Response(JSON.stringify(x.body), { status: x.status }); }) as unknown as typeof fetch;
-const css = fs.readFileSync("src/ui/kit.css", "utf8").replace(/@import[^;]+;/g, "");
-const vars: Record<string, string> = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const css = (fs.readFileSync("src/ui/kit.css", "utf8") + fs.readFileSync("src/ui/look.css", "utf8")).replace(/@import[^;]+;/g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/animation(-delay)?:[^;}]+/g, "").replace(/url\("\/assets/g, `url("file://${process.cwd()}/public/assets`);
+const vars: Record<string, string> = Object.fromEntries([...(css.match(/:root \{[^}]*\}/g) ?? []).join(";").matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 async function shot(name: string, draw: (r: HTMLElement) => void) {
   const root = document.createElement("div"); draw(root); await new Promise((r) => setTimeout(r, 15));
   root.querySelectorAll<HTMLElement>(".fold").forEach((f) => { const g = f.querySelector<HTMLElement>(":scope > .grow")!, w = Number(/--w:(\d+)px/.exec(f.getAttribute("style") ?? "")?.[1] ?? 110) * T; g.setAttribute("style", `flex:1 1 ${Math.min(w, Math.min(560, W) - 32 - (f.classList.contains("line") ? 28 : 24) - 56)}px`); });
@@ -27,7 +27,7 @@ async function shot(name: string, draw: (r: HTMLElement) => void) {
   // the drawing tool has no currentColor inside inline SVG, so give strokes a fixed color
   html = html.replace(/<button class="main"[\s\S]*?<\/button>/g, (b) => b.replace(/currentColor/g, "#1d1206").replace(/class="a"/g, 'stroke="#1d1206"')).replace(/currentColor/g, "#f2e8d8").replace(/class="a"/g, 'stroke="#d99a4e"');
   html = html.replace(/<button /g, "<xb ").replace(/<\/button>/g, "</xb>");
-  fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><meta charset="utf-8"><style>@page{size:${W}px ${H}px;margin:0;background:#0e1718}:root{${"--tier:#2b454b"}}body{margin:0;background:#0e1718}${sub(c)} .nav{position:static}${W > 560 ? `.scr{width:560px}.home{width:430px}` : ""}</style><body>${sub(html)}</body>`);
+  fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><meta charset="utf-8"><style>@page{size:${W}px ${H}px;margin:0;background:#0e1718}:root{${"--tier:#2b454b"}}body{margin:0;background:#0f1a1a}${c} .nav{position:static}${W > 560 ? `.scr{width:560px}.home{width:430px}` : ""}</style><body>${sub(html)}</body>`);
 }
 await shot("01-home-new", (r) => mount(r, B, "home")); await shot("02-home", (r) => mount(r, A, "home")); await shot("03-lines", (r) => mount(r, A, "lines")); await shot("04-gear", (r) => mount(r, A, "gear")); await shot("05-item", (r) => mount(r, A, "item", mid.equipped.tool)); await shot("06-depot", (r) => mount(r, A, "depot")); await shot("07-ringers", (r) => mount(r, A, "ringers")); await shot("08-power", (r) => mount(r, A, "power"));
 await shot("09-findguild", (r) => mount(r, A, "findguild"));

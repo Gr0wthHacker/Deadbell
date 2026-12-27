@@ -5,10 +5,10 @@ import pymupdf
 from PIL import Image
 d = sys.argv[1]
 fonts = "/home/user/deadbell/node_modules/@fontsource"
-face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower()}/files/{n.lower()}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700)])
+face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower().replace(' ','-')}/files/{n.lower().replace(' ','-')}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700), ("Barlow Condensed", 600), ("Barlow Condensed", 700)])
 ims = []
 for f in sorted(glob.glob(d + "/*.html")):
-    s = open(f).read().replace("<style>", "<style>" + face, 1)
+    s = open(f).read().replace('src="assets', 'src="file:///home/user/deadbell/public/assets').replace("<style>", "<style>" + face, 1)
     pdf = HTML(string=s).write_pdf()
     doc = pymupdf.open(stream=pdf)
     pages = [doc[i].get_pixmap(matrix=pymupdf.Matrix(1.33, 1.33)) for i in range(min(2, len(doc)))]

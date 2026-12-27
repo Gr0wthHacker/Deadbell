@@ -1,0 +1,66 @@
+/* The look: enamel plates with brass rims, printed tickets, chunky buttons, destination blinds. Loaded after kit.css. */
+@import "@fontsource/barlow-condensed/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+:root {
+  --ground: #0f1a1a; --panel: #16453b; --raised: #1e5a4d; --rule: rgba(255, 230, 180, .16); --ink: #fff3dc; --muted: #b9c9bd; --paper: #f5e7c9; --print: #33200f; --print2: #7a5a36;
+  --bronze: #f0b052; --bronze-ink: #3a1d03; --verd: #57b8a3; --danger: #f0694a; --hush: #b9d957; --cond: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+}
+.scr { font-size: calc(17px * var(--t)); padding-bottom: 104px; }
+.scr:not(.home)::before { content: ""; position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 60% at 50% 0, rgba(70, 120, 105, .35), rgba(15, 26, 26, 0) 70%), url("/assets/ui/wall.png") 0 0 / 256px; }
+.scr { isolation: isolate; }
+.scr h1 { font: 700 calc(29px * var(--t))/1.05 var(--cond); letter-spacing: .3px; }
+.scr h2 { font: 700 calc(22px * var(--t))/1.1 var(--cond); letter-spacing: .2px; color: #ffdf9f; margin: 22px 18px 8px; }
+.scr h3 { font: 700 calc(19px * var(--t))/1.15 var(--cond); letter-spacing: .15px; }
+.scr .num, .scr b.num { font-family: var(--cond); font-size: 1.12em; }
+.scr .small { font-size: calc(15px * var(--t)); }
+.scr .good { color: #9be8c8; } .scr .bad { color: #ff9b80; } .scr .gold { color: #ffd17c; }
+
+/* plates, tickets, blinds: any element can take one of these */
+.panel, .rows, .fr-plate { border: 14px solid transparent; border-image: url("/assets/ui/plate_plain.png") 48 fill / 16px stretch; background: none; border-radius: 0; }
+.fr-screws { border-image: url("/assets/ui/plate.png") 60 fill / 20px stretch; } .fr-dark { border-image: url("/assets/ui/plate_dark.png") 48 fill / 16px stretch; } .fr-red { border-image: url("/assets/ui/plate_red.png") 48 fill / 16px stretch; } .fr-lit { border-image: url("/assets/ui/plate_lit.png") 48 fill / 16px stretch; }
+.panel { padding: 4px 4px 5px; margin: 0 12px 10px; }
+.fr-ticket, .fr-ticket-gold, .fr-ticket-used { border: 16px solid transparent; border-image: url("/assets/ui/ticket.png") 60 fill / 20px stretch; background: none; border-radius: 0; color: var(--print); --ink: var(--print); --muted: var(--print2); --rule: rgba(110, 66, 22, .28); --panel: #ead7ae; --raised: #e0ca9a; --bronze: #a35a0c; --verd: #1f7463; --danger: #ae2a12; }
+.fr-ticket-gold { border-image-source: url("/assets/ui/ticket_gold.png"); } .fr-ticket-used { border-image-source: url("/assets/ui/ticket_used.png"); }
+.scr .fr-ticket h2, .scr .fr-ticket-gold h2, .scr .fr-ticket h3, .scr .fr-ticket-gold h3 { color: var(--print); } .scr .fr-ticket .good, .scr .fr-ticket-gold .good { color: #1b6b52; } .scr .fr-ticket .bad { color: #ae2a12; } .scr .fr-ticket .gold { color: #96500a; }
+.top { margin: 10px 10px 12px; padding: 0; gap: 8px; }
+.top > .grow { border: 0 solid transparent; border-width: 9px 24px 11px; border-image: url("/assets/ui/blind.png") 30 78 fill / 11px 28px stretch; min-height: 60px; display: flex; flex-direction: column; justify-content: center; }
+.top h1 { color: #ffd98a; text-shadow: 0 0 14px rgba(255, 180, 70, .45); } .top .sub { font-size: calc(15px * var(--t)); line-height: 1.2; color: #d8c9a6; }
+
+/* buttons */
+.scr .main, .over .main { border: 18px solid transparent; border-width: 13px 16px 18px; border-image: url("/assets/ui/btn.png") 48 48 60 48 fill / 16px 16px 20px stretch; background: none; border-radius: 0; min-height: 66px; padding: 0 4px; color: #3a1d03; font: 700 calc(25px * var(--t))/1 var(--cond); letter-spacing: .3px; text-shadow: 0 1px 0 rgba(255, 240, 200, .55); }
+.scr .main:active, .over .main:active { border-image-source: url("/assets/ui/btn_down.png"); padding-top: 4px; }
+.scr .main.go { border-image-source: url("/assets/ui/btn_red.png"); color: #fff6e2; text-shadow: 0 2px 0 rgba(80, 14, 2, .7); } .scr .main.go:active { border-image-source: url("/assets/ui/btn_red_down.png"); } .scr .main.go .ic .a { stroke: #ffd98a; }
+.scr .main[disabled] { border-image-source: url("/assets/ui/btn_off.png"); color: #a9b6b4; text-shadow: none; background: none; }
+.scr .side, .over .side { border: 14px solid transparent; border-width: 9px 13px 13px; border-image: url("/assets/ui/btn_teal.png") 48 48 60 48 fill / 14px 14px 17px stretch; background: none; border-radius: 0; min-height: 50px; padding: 0 2px; font: 700 calc(19px * var(--t))/1.05 var(--cond); color: #fffaf0; text-shadow: 0 1px 1px rgba(0, 40, 30, .8); }
+.scr .side:active, .over .side:active { border-image-source: url("/assets/ui/btn_teal_down.png"); padding-top: 3px; }
+.scr .side.danger, .over .side.danger { border-image-source: url("/assets/ui/btn_red.png"); } .scr .side[disabled] { border-image-source: url("/assets/ui/btn_off.png"); color: #a9b6b4; } .scr .side.chosen { border-image-source: url("/assets/ui/btn.png"); color: #3a1d03; text-shadow: none; background: none; }
+.scr .iconbtn { width: 52px; height: 54px; border: 14px solid transparent; border-width: 9px 11px 13px; border-image: url("/assets/ui/btn_teal.png") 48 48 60 48 fill / 13px 13px 17px stretch; background: none; border-radius: 0; }
+.scr .text { font: 700 calc(18px * var(--t))/1.1 var(--cond); }
+
+/* meters */
+.scr .bar, .hud .bar, .over .bar { height: 16px; background: none; border: 6px solid transparent; border-image: url("/assets/ui/trough.png") 24 fill / 8px stretch; border-radius: 0; overflow: visible; padding: 0; box-sizing: border-box; position: relative; }
+.scr .bar i { position: absolute; left: -4px; top: -4px; height: 11px; min-width: 8px; max-width: calc(100% + 8px); background: none; border: 0 solid transparent; border-image: url("/assets/ui/fill_teal.png") 16 fill / 5px stretch; }
+.scr .bar.b i { border-image-source: url("/assets/ui/fill_brass.png"); } .scr .bar.d i { border-image-source: url("/assets/ui/fill_red.png"); }
+.ticks i { height: 9px; background: rgba(0, 0, 0, .45); border-radius: 2px; } .ticks i.y { background: linear-gradient(#ffd98a, #d48a28); }
+
+/* pictures of things sit in a slot whose rim shows the tier */
+.plate, .pic { border: 7px solid transparent; border-image: url("/assets/ui/slot_t0.png") 36 fill / 10px stretch; background: none; border-radius: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none; }
+.plate { width: 56px; height: 56px; } .plate img, .pic img { width: calc(100% + 10px); height: calc(100% + 10px); margin: -5px; object-fit: contain; display: block; flex: none; }
+.t0 { border-image-source: url("/assets/ui/slot_t0.png") !important; } .t1 { border-image-source: url("/assets/ui/slot_t1.png") !important; } .t2 { border-image-source: url("/assets/ui/slot_t2.png") !important; } .t3 { border-image-source: url("/assets/ui/slot_t3.png") !important; } .t4 { border-image-source: url("/assets/ui/slot_t4.png") !important; } .t5 { border-image-source: url("/assets/ui/slot_t5.png") !important; }
+
+/* lists */
+.rows { margin: 0 12px; overflow: visible; } .rows > li, .rows > button, .rows > div { padding: 8px 0; border-bottom: 1.5px solid var(--rule); min-height: 64px; } .scr .rows > button:hover, .scr .on { background: none; } .scr .rows > button:active { opacity: .75; }
+
+/* tab bar */
+.nav { background: url("/assets/ui/bar.png") 0 0 / 48px 100%; border: 0; height: calc(78px + env(safe-area-inset-bottom, 0px)); align-items: flex-start; }
+.scr .nav button { min-height: 76px; max-width: 120px; padding-top: 8px; font: 600 calc(16px * min(var(--t), 1.15))/1 var(--cond); color: #c9cdbb; gap: 3px; justify-content: flex-start; } .scr .nav button img { width: 46px; height: 46px; display: block; opacity: .8; }
+.scr .nav button.sel { color: #ffd98a; } .scr .nav button.sel img { opacity: 1; transform: translateY(-9px) scale(1.24); } .scr .nav button.sel::before { display: none; }
+.scr .nav .dot, .dot { width: 15px; height: 15px; border: 2px solid #3d0c02; background: #ff5f3c; border-radius: 15px; }
+
+/* tabs inside a screen */
+.tabs { border: 0; gap: 6px; margin: 0 12px 10px; } .scr .tabs button { min-height: 46px; border: 0 solid transparent; border-width: 8px 10px 9px; border-image: url("/assets/ui/plate_dark.png") 48 fill / 13px stretch; margin: 0; font: 700 calc(18px * var(--t))/1.05 var(--cond); color: #c3cdc0; } .scr .tabs button.sel { border-image-source: url("/assets/ui/plate_lit.png"); color: #fff; border-color: transparent; }
+.toast { border-radius: 0; }
+/* movement */
+@keyframes in { from { opacity: 0; transform: translateY(14px); } } @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } } @keyframes glow { 50% { filter: brightness(1.18); } }
+.scr:not(.home) > *:not(.nav) { animation: in .22s both cubic-bezier(.2, .9, .3, 1); } .scr:not(.home) > :nth-child(3) { animation-delay: .03s; } .scr:not(.home) > :nth-child(4) { animation-delay: .06s; } .scr:not(.home) > :nth-child(n+5) { animation-delay: .09s; }
+.still .scr * { animation: none !important; } @media (prefers-reduced-motion: reduce) { .scr * { animation: none !important; } }

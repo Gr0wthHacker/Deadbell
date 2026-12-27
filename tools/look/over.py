@@ -6,7 +6,7 @@ import pymupdf
 from PIL import Image
 d, W, H, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 root = os.path.join(os.path.dirname(__file__), "../..")
-css = open(root + "/src/ui/kit.css").read() + open(root + "/src/ui/hud.css").read()
+css = open(root + "/src/ui/kit.css").read() + open(root + "/src/ui/look.css").read() + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 V = {m[1]: m[2].strip() for m in re.finditer(r"--([\w-]+):\s*([^;}]+)[;}]", css)}
@@ -17,6 +17,7 @@ if land:
 css = re.sub(r"@media[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
 css = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
 css = re.sub(r"animation[^;:]*:[^;}]+", "", css)
+css = css.replace('url("/assets', f'url("file://{os.path.abspath(root)}/public/assets')
 def px(v):
     v = v.strip(); m = re.fullmatch(r"(-?[\d.]+)(px|vw|vh|dvh|)", v)
     if not m: return None
@@ -39,7 +40,7 @@ def ev(c):
         c = n
     return re.sub(r"([\d.]+)(d?vh|vw)\b", lambda q: f"{px(q[0]):.1f}px", c)
 fonts = os.path.abspath(root + "/node_modules/@fontsource")
-face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower()}/files/{n.lower()}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700)])
+face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower().replace(' ','-')}/files/{n.lower().replace(' ','-')}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700), ("Barlow Condensed", 600), ("Barlow Condensed", 700)])
 css = ev(css).replace("position: fixed", "position: absolute")
 css = re.sub(r"(^|[\s,}>])button\b", r"\1xb", css)
 page = f"@page{{size:{W}px {H}px;margin:0}}html,body{{margin:0;height:{H}px}}[hidden]{{display:none!important}}#ui,#play{{position:absolute;left:0;top:0;width:{W}px;height:{H}px;overflow:hidden}}#ui{{background:#0e1718}}#ui.clear{{background:none}}#toast,#load,#view{{display:none}}.pad{{display:none}}xb{{display:block}}"
@@ -49,7 +50,7 @@ for name in names:
     h = re.sub(r"<canvas[^>]*></canvas>", "", h)
     for t in ("hp", "xp"): pass
     h = h.replace("<button", "<xb").replace("</button>", "</xb>").replace("currentColor", "#f2e8d8").replace('class="a"', 'stroke="#d99a4e"')
-    h = ev(h)
+    h = ev(h).replace('src="assets', f'src="file://{os.path.abspath(root)}/public/assets')
     h = re.sub(r'class="cd">', 'class="cd" fill="none" stroke-width="5">', h).replace('class="tr" cx', 'stroke="#4b5a5a" cx').replace('class="fg" cx', 'stroke="#d99a4e" cx')
     doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{css}{page}</style><body>{h}</body>").write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
