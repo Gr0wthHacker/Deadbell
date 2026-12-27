@@ -1,3 +1,4 @@
+import { B } from "../src/core/contract";
 /** The promise the boards rest on: the same setup and the same inputs give the same run, everywhere. */
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ const child = () => new Promise<string>((ok, no) => execFile(process.execPath, [
 
 /** Lets the test runner answer between long stretches of work. */
 const breathe = () => new Promise((r) => setTimeout(r));
+const quiet = (s: Sim) => { s.foes = s.foes.filter((f) => f.k === "nest"); s.hp = s.maxHp; };
 describe("same setup, same inputs, same run", () => {
   it("in one process and in two others", async () => {
     const kids = Promise.all([child(), child()]);
@@ -60,7 +62,6 @@ describe("a record plays back to exactly what happened", () => {
 });
 
 describe("a player can always finish the job", () => {
-  const quiet = (s: Sim) => { s.foes = s.foes.filter((f) => f.k === "nest"); s.hp = s.maxHp; };
   it("a friend who is walled in catches up", () => {
     const s = new Sim(setup(80, "escort", [])), a = s.allies[0], cx = Math.floor(a.x), cy = Math.floor(a.y); a.found = true;
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y) s.solid[(cy + y) * s.w + cx + x] = 1;
@@ -87,18 +88,30 @@ describe("a player can always finish the job", () => {
   });
 });
 
+describe("shooting by hand", () => {
+  const still = (n: number, i: Partial<import("../src/core/contract").Input>, foe?: [number, number, number]) => {
+    const s = new Sim(setup(71, "power", [])); const o = s.landing(s.zone.gathers[0]?.x ?? s.x, s.zone.gathers[0]?.y ?? s.y); s.x = s.px = o.x; s.y = s.py = o.y; quiet(s); const f = foe ? s.addFoe("drifter", s.x + foe[0], s.y + foe[1], foe[2]) : null; if (f) f.hp = f.max = 1e6; let fired = 0, a = 0;
+    for (let k = 0; k < n; k++) { s.step({ ...NO_INPUT, ...i }); for (const e of s.ev) if (e.t === "fire") { fired++; a = e.a!; } } return { s, f, fired, a };
+  };
+  it("never fires while told to hold, even with one of them awake beside you", () => expect(still(40, { b: B.hold }, [3, 0, 3]).fired).toBe(0));
+  it("fires where it is aimed with nobody there", () => { const r = still(40, { b: B.hold | B.fire, aim: 64 }); expect(r.fired).toBeGreaterThan(1); expect(Math.sin(r.a)).toBeCloseTo(1, 1); });
+  it("hits a sleeper on the line, and helps a shot that is a little off", () => { for (const aim of [0, 3]) { const r = still(50, { b: B.hold | B.fire, aim }, [3.2, 0, 0]); expect(r.fired).toBeGreaterThan(0); expect(r.f!.hp).toBeLessThan(r.f!.max); } });
+  it("does not turn toward someone well off the line", () => { const r = still(12, { b: B.hold | B.fire, aim: 128 }, [3.2, 0, 0]); expect(Math.cos(r.a)).toBeCloseTo(-1, 1); });
+  it("reloads when asked", () => { const r = still(30, { b: B.hold | B.fire, aim: 64 }); const was = r.s.ammo[r.s.wi]; r.s.step({ ...NO_INPUT, b: B.hold, pick: 6 }); expect(r.s.reload).toBeGreaterThan(0); for (let k = 0; k < 120; k++) r.s.step({ ...NO_INPUT, b: B.hold }); expect(r.s.ammo[r.s.wi]).toBeGreaterThan(was); });
+});
+
 describe("bad records are turned away", () => {
   const cfg = setup(70, "power", []), live = playLive(cfg, 1, 5), good = live.inputs;
   const bad = (s: unknown) => expect(() => replayZone(cfg, s as string)).toThrow();
   it("plays the good one", () => expect(replayZone(cfg, good)).toEqual(live.result));
-  it("wrong characters", () => { bad("!" + good.slice(1)); bad(good.slice(0, -1) + "="); bad(good.slice(0, -1) + "é"); bad(" ".repeat(7)); });
-  it("cut or stretched", () => { bad(good.slice(0, -3)); bad(good + "A"); bad(good + "AAAA"); bad(""); bad(good.slice(0, -7)); bad(undefined); bad(null); bad(12); bad([]); });
-  it("anything after the zone ended", () => { bad(good + "AAAAAAB"); bad(good + good); });
-  it("a step count of zero", () => bad("AAAAAAA" + good));
-  it("too long", () => { let n = 0; expect(() => { for (const _ of readInputs("AAAAA__".repeat(Math.ceil(MAX_TICKS / 4095) + 1))) n++; }).toThrow("too long"); expect(n).toBe(MAX_TICKS); });
+  it("wrong characters", () => { bad("!" + good.slice(1)); bad(good.slice(0, -1) + "="); bad(good.slice(0, -1) + "é"); bad(" ".repeat(8)); });
+  it("cut or stretched", () => { bad(good.slice(0, -3)); bad(good + "A"); bad(good + "AAAA"); bad(""); bad(good.slice(0, -8)); bad(undefined); bad(null); bad(12); bad([]); });
+  it("anything after the zone ended", () => { bad(good + "AAAAAAAB"); bad(good + good); });
+  it("a step count of zero", () => bad("AAAAAAAA" + good));
+  it("too long", () => { let n = 0; expect(() => { for (const _ of readInputs("AAAAAA__".repeat(Math.ceil(MAX_TICKS / 4095) + 1))) n++; }).toThrow("too long"); expect(n).toBe(MAX_TICKS); });
   it("setups and records that do not pair up", () => expect(() => replayRun({ configs: [cfg], inputs: [] })).toThrow());
   it("the recorder and the reader agree on every kind of input", () => {
-    const rec = new Recorder(), put = []; for (let k = 0; k < 600; k++) { const i = { dir: (k * 7) & 63, mag: (k % 3) as 0 | 1 | 2, b: (k * 13) & 127, aim: (k * 11) & 63, dist: k & 15, pick: k % 6 }; put.push(i); rec.add(i); }
+    const rec = new Recorder(), put = []; for (let k = 0; k < 600; k++) { const i = { dir: (k * 7) & 63, mag: (k % 3) as 0 | 1 | 2, b: (k * 13) & 255, aim: (k * 11) & 255, dist: k & 63, pick: k % 6 }; put.push(i); rec.add(i); }
     for (let k = 0; k < 9000; k++) { put.push(NO_INPUT); rec.add(NO_INPUT); }
     expect([...readInputs(rec.text())]).toEqual(put);
   });

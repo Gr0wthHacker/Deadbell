@@ -6,7 +6,7 @@ import { St } from "../core/sim";
 import { h, ic, n } from "../ui/screens/dom";
 import { B } from "../core/contract";
 import type { View } from "../render/view";
-import { hazard, stirBell, thing } from "./art";
+import { mouse, hazard, stirBell, thing } from "./art";
 import { Draft } from "./draft";
 import { Floats } from "./floats";
 import type { Controls } from "./input";
@@ -24,13 +24,13 @@ const circle = (cls: string, r: number, len: number) => { const s = document.cre
 const PEAL_AT = [10, 25, 50];
 
 export class Hud {
-  el: HTMLElement; private q: Record<string, HTMLElement> = {}; private memo: Memo = { walked: 0, crept: 0, bells: 0, dashes: 0, sets: 0, hurts: 0, time: 0 }; private calls: { t: string; s: string; k: string }[] = []; private callUntil = 0; private draft: Draft | null = null; private draftKey: unknown = null;
+  el: HTMLElement; private q: Record<string, HTMLElement> = {}; private memo: Memo = { walked: 0, crept: 0, bells: 0, dashes: 0, sets: 0, hurts: 0, time: 0, fired: 0, autos: 0, touch: false }; private calls: { t: string; s: string; k: string }[] = []; private callUntil = 0; private draft: Draft | null = null; private draftKey: unknown = null;
   private map: HTMLCanvasElement; private mapBase: HTMLCanvasElement | null = null; private mapT = 0; private lastHp = 1; private was: Record<string, string> = {}; private big = false; private met = new Set<string>(); private metT = 0; private lx = 0; private ly = 0; private shown = 0; private chip = ""; private vigAt = -9; private harmAt: Record<string, number> = {}; private clock = 0; private threats: { e: HTMLElement; p: HTMLElement; k: string }[] = []; private threatT = 0; private introT = -1; private digits: HTMLElement[] = []; private pealTop = -9; private exits = false; private sayAt = 0;
   private street = new StreetPointer(); floats = new Floats(); teach: Teacher; hurts = 0; readonly still = document.documentElement.classList.contains("still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   onPause: () => void = () => {}; onMet: (id: string) => void = () => {}; onLesson: (done: boolean) => void = () => {};
   constructor(root: HTMLElement, private c: Controls, private o: { left: boolean; teach: boolean; met: string[]; buttons: number }) {
     const q = this.q; for (const m of o.met) this.met.add(m); this.floats.still = this.still;
-    const token = (k: string, cls: string, label: string, kc: string, ...kids: any[]) => (q[k] = h("button.rb." + cls, { "aria-label": label }, ...kids, kc && h("kbd", null, kc))), sweep = (k: string) => (q[k] = circle("cd", 21, PIE));
+    const token = (k: string, cls: string, label: string, kc: string, ...kids: any[]) => (q[k] = h("button.rb." + cls, { "aria-label": label }, ...kids, kc && h("kbd", null, kc))), word = (t: string) => h("em.w", null, t), sweep = (k: string) => (q[k] = circle("cd", 21, PIE));
     this.map = document.createElement("canvas"); this.map.width = this.map.height = 176;
     this.el = h("div.hud", { class: o.left ? "lefty" : "" },
       (q.vig = div("vig", h("i"))), this.floats.el, (q.arrows = div("edge")), (q.goal = h("div.goal", { "aria-hidden": "true" }, h("i.ptr"), (q.goalp = h("span.gp")), (q.goald = h("b")))), (this.threats = Array.from({ length: 3 }, () => { const p = h("span.gp"); return { e: h("div.threat", { "aria-hidden": "true" }, h("i.ptr"), p), p, k: "" }; })).map((t) => t.e),
@@ -40,13 +40,16 @@ export class Hud {
       (q.call = h("div.call", { role: "status" }, (q.callt = h("b")), (q.calls = h("span")))), (q.peal = div("peal", (q.pealn = h("b")), (q.pealt = h("span")), div("pb", (q.pealb = h("i"))))), (q.intro = div("intro")),
       (q.tip = div("tip", (q.tipp = h("span.gp")), (q.tipt = h("span.tt")))), (q.work = div("work", (q.workt = h("span")), div("wb", (q.workb = h("i"))))), (q.hear = div("hear", ic("noise", 22), (q.hearn = h("b")), (q.heart = h("span")))),
       (q.stick = div("stick", h("i.zone"), (q.knob = h("i.knob")))),
-      (q.pad = h("div.btns", { style: `--b:${o.buttons}` }, token("trig", "trig", "Set off", "G", (q.trigi = h("span.i")), (q.trign = h("b.n")), (q.trigt = h("span.tl2"))), token("gad", "gad", "Gadget", "F", (q.gadi = h("span.i")), (q.gadn = h("b.n"))), token("swap", "swap", "Swap weapon", "X", (q.swi = h("span.i")), sweep("scd"), (q.ammo = h("b.n")), (q.hold = h("em", null, "Hold"))), token("dash", "dash", "Dash", "Space", h("span.i", null, ic("dash", 40)), sweep("dcd")), token("bell", "bell", "Throw bell", "E", (q.belli = h("span.i")), sweep("bcd"), (q.belln = h("b.n"))))));
+      (q.pad = h("div.btns", { style: `--b:${o.buttons}` }, token("trig", "trig", "Set off", "G", (q.trigi = h("span.i")), (q.trign = h("b.n")), (q.trigt = h("span.tl2"))), token("gad", "gad", "Gadget", "Q", (q.gadi = h("span.i")), (q.gadn = h("b.n")), word("Gadget")), token("gun", "gun", "Shoot", "", (q.swi = h("span.i")), sweep("scd"), (q.ammo = h("b.n")), h("span.kb", null, mouse()), word("Shoot")), token("swap", "swap", "Swap weapon", "X", (q.oth = h("span.i")), ic("swap", 20), word("Swap")), token("dash", "dash", "Dash", "Space", h("span.i", null, ic("dash", 40)), sweep("dcd"), word("Dash")), token("bell", "bell", "Throw bell", "", (q.belli = h("span.i")), sweep("bcd"), (q.belln = h("b.n")), h("span.kb", null, mouse(true), h("kbd", null, "E")), word("Bell")),
+        (q.autob = h("button.auto", { role: "switch", "aria-label": "Auto-fire" }, h("kbd", null, "C"), h("span", null, "Auto-fire"), (q.autov = h("b")))), h("div.more", null, h("span", null, h("kbd", null, "Shift"), "Creep"), h("span", null, h("kbd", null, "R"), "Reload")))));
     this.teach = new Teacher(o.teach, () => c.touch, (id) => (id === "stick" ? q.stick : id === "job" ? q.job : q[id] ?? null)); this.teach.onDone = () => this.onLesson(true); this.el.append(this.teach.el, this.street.el); root.append(this.el);
     for (let i = 0; i < 7; i++) { const d = h("i.dg", null, h("em", null, "0123456789".split("").map((x) => h("u", null, x)))); this.digits.push(d); q.score.append(d); if (i === 0 || i === 3) q.score.append(h("s", null, ",")); }
     c.bindAim(q.bell, "bell"); c.bindAim(q.gad, "gadget"); c.bindTap(q.dash, () => c.tap(B.dash)); c.bindTap(q.trig, () => { this.memo.sets++; c.tap(B.trigger); }); c.bindTap(q.pause, () => this.onPause()); c.bindTap(q.mapbox, () => { this.big = !this.big; q.mapbox.classList.toggle("big", this.big); });
-    c.bindHold(q.swap, () => c.tap(B.swap), () => { c.holdFire = !c.holdFire; this.say(c.holdFire ? "Holding fire" : "Shooting again", c.holdFire ? "Press and hold the weapon to shoot again" : "", ""); });
+    c.bindFire(q.gun); c.bindTap(q.swap, () => c.tap(B.swap)); c.bindTap(q.autob, () => c.setAuto(!c.auto));
     c.onStick = (s) => { q.stick.classList.toggle("on", s.on); if (s.on) { q.stick.style.left = `${s.x}px`; q.stick.style.top = `${s.y}px`; q.stick.style.right = q.stick.style.bottom = "auto"; } else q.stick.style.left = q.stick.style.right = q.stick.style.top = q.stick.style.bottom = ""; q.knob.style.transform = `translate(${s.dx}px,${s.dy}px)`; };
   }
+  /** the player turned shooting on its own on or off */
+  auto(on: boolean) { this.memo.autos++; this.say(on ? "Auto-fire on" : "Auto-fire off", on ? "You shoot whoever comes close" : this.c.touch ? "Hold the gun to shoot. Drag it to aim" : "You only shoot when you press", ""); }
   private set(k: string, v: string) { if (this.was[k] !== v) { this.was[k] = v; this.q[k].textContent = v; } }
   private sty(k: string, p: string, v: string) { const id = k + p; if (this.was[id] !== v) { this.was[id] = v; this.q[k].style.setProperty(p, v); } }
   private cls(k: string, c: string, on: boolean) { const id = k + "." + c, v = on ? "1" : ""; if ((this.was[id] ?? "") !== v) { this.was[id] = v; this.q[k].classList.toggle(c, on); } }
@@ -86,8 +89,8 @@ export class Hud {
   }
   private pealSlam(name: string, pts: number) { this.pealTop = this.clock; this.was.pealt = ""; this.set("pealt", `${name} +${n(pts)}`); this.kick("peal", "slam"); }
 
-  frame(s: Sim, now: number, dt: number, tgt: { x: number; y: number; d: number } | null, view: View, aim: { x: number; y: number; n: number; what: string } | null) {
-    const q = this.q; this.clock = now; this.memo.time += dt; if (q.arrows.firstChild) { const p = view.project(s.x, s.y, 0.8); q.arrows.style.left = `${p.x}px`; q.arrows.style.top = `${p.y}px`; }
+  frame(s: Sim, now: number, dt: number, tgt: { x: number; y: number; d: number } | null, view: View, aim: { x: number; y: number; n: number; what: string; off: boolean } | null) {
+    const q = this.q; this.clock = now; this.memo.time += dt; this.memo.touch = this.c.touch; if (this.c.firing) this.memo.fired += dt; if (q.arrows.firstChild) { const p = view.project(s.x, s.y, 0.8); q.arrows.style.left = `${p.x}px`; q.arrows.style.top = `${p.y}px`; }
     const mv = Math.hypot(s.x - this.lx, s.y - this.ly); this.lx = s.x; this.ly = s.y; this.memo.walked += mv; if (s.mag === 1) this.memo.crept += dt; this.intro(dt, s.mag > 0 || this.memo.bells + this.memo.dashes > 0);
     this.floats.frame(now, view); this.edges(s, dt, view, tgt);
     // you: health, level, Stir
@@ -101,7 +104,7 @@ export class Hud {
     const pe = s.peal >= 4 || now - this.pealTop < 1; this.cls("peal", "show", pe); if (s.peal >= 4) { if (this.was.pealn !== String(s.peal)) { this.set("pealn", String(s.peal)); this.sty("peal", "--s", (Math.min(1, s.peal / 50) ** 0.6).toFixed(2)); this.cls("peal", "hot", s.peal >= 25); } if (now - this.pealTop > 1.1) { const nx = PEAL_AT.find((v) => v > s.peal); this.set("pealt", nx ? `Peal, ${nx - s.peal} to ${nx === 10 ? "Ring" : nx === 25 ? "Chorus" : "Full peal"}` : "Full peal"); } this.sty("pealb", "width", `${Math.min(100, (s.pealT / 3) * 100).toFixed(0)}%`); }
     this.work(s, view);
     // who would hear the throw being aimed
-    this.cls("hear", "show", !!aim); if (aim) { const p = view.project(aim.x, aim.y, 0); this.sty("hear", "transform", `translate(${Math.max(76, Math.min(view.width - 76, p.x)).toFixed(0)}px,${Math.max(view.width > view.height ? 66 : this.teach.busy ? 218 : 120, p.y - 46).toFixed(0)}px)`); this.set("hearn", String(aim.n)); this.set("heart", aim.what === "bell" ? (aim.n === 1 ? "hears it" : "hear it") : "in reach"); this.cls("hear", "none", !aim.n); }
+    this.cls("hear", "show", !!aim); if (aim) { const p = view.project(aim.x, aim.y, 0); this.sty("hear", "transform", `translate(${Math.max(76, Math.min(view.width - 76, p.x)).toFixed(0)}px,${Math.max(view.width > view.height ? 66 : this.teach.busy ? 218 : 120, p.y - 46).toFixed(0)}px)`); this.set("hearn", aim.off ? "" : String(aim.n)); this.set("heart", aim.off ? "Let go to keep it" : aim.what === "bell" ? (aim.n === 1 ? "hears it" : "hear it") : "in reach"); this.cls("hear", "none", !aim.n); }
     // boss
     const boss = s.foes.find((f) => (f.d.boss || f.k === "marked") && f.st !== St.sleep && (f.d.boss || (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < 240)); this.cls("boss", "show", !!boss); if (this.was.bossy !== (boss ? "1" : "")) { this.was.bossy = boss ? "1" : ""; this.el.classList.toggle("bossy", !!boss); } if (boss) { this.put("bossp", boss.k, () => thing("foe_" + boss.k, 54, "boss")); this.set("bossn", boss.d.name); const w = `${Math.max(0, (boss.hp / boss.max) * 100).toFixed(1)}%`; this.sty("bossb", "width", w); this.sty("bossg", "width", w); this.cls("boss", "stun", boss.stun > 0); }
     // callouts, one at a time, never over the blind
@@ -125,7 +128,7 @@ export class Hud {
   private buttons(s: Sim) {
     const bm = s.bellMax(), full = s.bellCharges >= bm; this.put("belli", s.bell, () => thing(s.bell, 76, s.bell)); this.set("belln", bm > 1 ? String(s.bellCharges) : ""); this.sweep("bcd", full ? 0 : 1 - Math.min(1, s.bellCd / s.bellCdMax())); this.cls("bell", "off", s.bellCharges < 1); this.cls("bell", "lit", s.bellCharges > 0);
     this.sweep("dcd", s.dashCd > 0 ? s.dashCd / s.dashCdMax() : 0); this.cls("dash", "off", s.dashCd > 0); if (s.gadget) this.put("gadi", s.gadget, () => thing(s.gadget!, 50, s.gadget!)); this.cls("gad", "none", !s.gadget); this.set("gadn", String(s.gadgets)); this.cls("gad", "off", s.gadgets < 1);
-    this.put("swi", s.weapon.id, () => thing(s.weapon.id, 54, s.weapon.id)); const am = s.ammo[s.wi]; this.set("ammo", s.reload > 0 ? "" : String(am)); this.cls("ammo", "few", am <= Math.ceil(s.weapon.mag * 0.25)); this.sweep("scd", s.reload > 0 ? s.reload / (s.weapon.reload * s.mods.reload) : 0); this.cls("swap", "off", s.reload > 0); this.cls("swap", "holding", this.c.holdFire); this.cls("pad", "carry", s.carry);
+    this.put("swi", s.weapon.id, () => thing(s.weapon.id, 54, s.weapon.id)); const am = s.ammo[s.wi]; this.set("ammo", s.reload > 0 ? "" : String(am)); this.cls("ammo", "few", am <= Math.ceil(s.weapon.mag * 0.25)); this.sweep("scd", s.reload > 0 ? s.reload / (s.weapon.reload * s.mods.reload) : 0); this.cls("gun", "off", s.reload > 0); this.cls("gun", "on", this.c.firing && !s.carry); const two = s.weapons.length > 1; this.cls("swap", "none", !two); if (two) this.put("oth", s.weapons[s.wi ^ 1], () => thing(s.weapons[s.wi ^ 1], 34, s.weapons[s.wi ^ 1])); const auto = this.c.auto ? "On" : "Off"; if (this.was.autov !== auto) { this.set("autov", auto); this.cls("autob", "on", this.c.auto); this.q.autob.setAttribute("aria-checked", String(this.c.auto)); } this.cls("pad", "carry", s.carry);
     const hn = s.hint && (s.hint.n > 0 || s.hint.label === "alarm") && !s.over ? s.hint : null; this.cls("trig", "show", !!hn); if (hn) { this.put("trigi", hn.label, () => hazard(hn.label)); this.set("trigt", HINT[hn.label] ?? "Set off"); this.set("trign", hn.n ? String(hn.n) : ""); this.cls("trig", "hot", hn.n >= 4); }
   }
   private work(s: Sim, view: View) {

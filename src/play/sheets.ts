@@ -9,7 +9,7 @@ import { findArt, thing } from "./art";
 import { gems, numbers } from "./draft";
 
 const fams = Object.keys(FAMILIES) as Family[];
-export interface PauseDeps { set: Settings; touch: boolean; hold: boolean; ranked: boolean; resume(): void; leave(): void; volume(k: "music" | "sfx", v: number): void; holdFire(on: boolean): void }
+export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; volume(k: "music" | "sfx", v: number): void; setAuto(on: boolean): void }
 export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)]; let sure = false;
   const show = (id: string, b: HTMLElement) => { for (const q of grid.querySelectorAll(".sel")) q.classList.remove("sel"); b.classList.add("sel"); const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length; info.replaceChildren(h("b", null, f.name), " ", ...numbers(f.line), c > 1 ? `. Held ${c} times` : ""); };
@@ -18,14 +18,16 @@ export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const vol = (k: "music" | "sfx", t: string) => h("label", null, h("span.vl", null, t), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(d.set[k]), oninput: (e: Event) => d.volume(k, Number((e.target as HTMLInputElement).value)) }));
   const lose = d.ranked ? "The run ends here and the try is used. Points so far still count" : "This zone counts as lost. You keep gear from cleared stops, and most of the materials", warn = h("p.lose", null, lose); warn.hidden = true;
   const quit = h("button.side.danger", { onclick: () => { if (!sure) { sure = true; warn.hidden = false; quit.textContent = "Yes, leave the zone"; return; } d.leave(); } }, "Leave the zone");
-  const keys: [string, string][] = [["WASD", "Walk"], ["Shift", "Creep"], ["Space", "Dash"], ["E", "Bell"], ["F", "Gadget"], ["X", "Swap"], ["G", "Set off"], ["C", "Hold fire"]];
+  const keys: [string, string][] = [["WASD", "Walk"], ["Shift", "Hold to creep"], ["Space", "Dash"], ["Click", "Hold to shoot at the pointer"], ["Right click", "Hold to aim the bell, let go to throw"], ["E", "The same for the bell, on a key"], ["Q", "Hold to aim the gadget, let go to throw"], ["Esc", "Keep a throw you are aiming"], ["C", "Auto-fire on or off"], ["R", "Reload"], ["X", "Swap weapon"], ["G", "Set off what is near"]];
+  const touches: [string, string][] = [["Gun", "Hold to shoot, drag to aim"], ["Bell", "Press, drag to aim, let go to throw. A tap picks the spot"], ["Gadget", "The same as the bell"], ["Auto-fire", "Off keeps you quiet until you press the gun"], ["Stick", "Push a little to creep, all the way to run"]];
   return h("div.over", null, h("div.sheet.psheet", { role: "dialog", "aria-label": "Paused" }, h("h1", null, "Paused"),
     h("button.main", { onclick: d.resume }, "Carry on"),
     h("div.remind", null, thing("job_" + sp.job, 52, sp.job), h("div", null, h("b", null, JOBS[sp.job].name), h("span", null, s.exitOpen ? "Job done. Ride home from the tram stop" : JOBS[sp.job].brief))), sp.rules.map((r) => h("div.rulel", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief))),
     h("h2", null, "Finds"), have.length ? [grid, info, sets] : h("p.none", null, "They come with each level and in blue caches"),
+    h("h2", null, "Controls"),
+    h("label", null, h("input", { type: "checkbox", checked: d.auto, onchange: (e: Event) => d.setAuto((e.target as HTMLInputElement).checked) }), h("span", null, "Auto-fire: shoot on your own")),
+    d.touch ? h("div.keysl.wide", null, touches.map(([k, t]) => h("span", null, h("b", null, k), t))) : h("div.keysl.wide", null, keys.map(([k, t]) => h("span", null, h("kbd", null, k), t))),
     h("h2", null, "Sounds"), vol("music", "Music"), vol("sfx", "Sounds"),
-    h("label", null, h("input", { type: "checkbox", checked: d.hold, onchange: (e: Event) => d.holdFire((e.target as HTMLInputElement).checked) }), h("span", null, "Hold fire")),
-    d.touch ? h("p.none", null, "Bell and gadget: tap to throw at the best spot, drag to aim. Weapon: tap to swap, press and hold to hold fire") : h("div.keysl", null, keys.map(([k, t]) => h("span", null, h("kbd", null, k), t))),
     warn, quit));
 }
 

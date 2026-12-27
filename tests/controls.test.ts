@@ -16,8 +16,8 @@ beforeEach(() => { Object.assign(window, { innerWidth: 390, innerHeight: 844 });
 describe("touch", () => {
   it("walks with one finger while another aims and lets go", () => {
     const bell = document.createElement("button"); document.body.append(bell); c.bindAim(bell, "bell");
-    ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); ev(bell, "pointerdown", 2, 300, 700); ev(window, "pointermove", 2, 300, 620); expect(c.aim?.live).toBe(true);
-    ev(window, "pointerup", 2, 300, 620); const i = c.take(); expect(i.mag).toBe(2); expect(i.b & B.bell).toBeTruthy(); expect(i.aim).toBe(48); expect(i.dist).toBeGreaterThan(8); expect(c.take().b).toBe(0);
+    ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); ev(bell, "pointerdown", 2, 300, 700); ev(window, "pointermove", 2, 300, 620); expect(c.aim?.mode).toBe("aim");
+    ev(window, "pointerup", 2, 300, 620); const i = c.take(); expect(i.mag).toBe(2); expect(i.b & B.bell).toBeTruthy(); expect(i.aim).toBe(192); expect(i.dist).toBeGreaterThan(40); expect(c.take().b).toBe(0);
     ev(window, "pointerup", 1, 140, 600); expect(c.take().mag).toBe(0);
   });
   it("throws nothing when the aim is dragged back or taken away", () => {
@@ -38,6 +38,25 @@ describe("presses", () => {
   });
   it("forgets everything held when it is told to", () => { key("keydown", "KeyD"); c.send("bell", 5, 9); c.tap(B.dash); c.pick = 2; c.release(); expect(c.take()).toEqual({ dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }); });
   it("does not keep a key a Mac forgot to give back", () => { key("keydown", "KeyD"); key("keydown", "MetaLeft"); key("keyup", "MetaLeft"); expect(c.take().mag).toBe(0); });
+});
+describe("shooting by hand", () => {
+  const mb = (t: string, button: number, el: EventTarget = window) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, button }));
+  beforeEach(() => { c.touch = false; c.auto = false; c.mouse = { dx: 0, dy: 6, used: true }; c.range = () => 9; });
+  it("stays silent until fire is pressed, then shoots where the mouse points", () => {
+    expect(c.take().b).toBe(B.hold); mb("mousedown", 0, pad); let i = c.take(); expect(i.b).toBe(B.hold | B.fire); expect(i.aim).toBe(64); expect(i.dist).toBe(42); c.mouse.dx = 6; c.mouse.dy = 0; expect(c.take().aim).toBe(0); mb("mouseup", 0); expect(c.take().b).toBe(B.hold);
+  });
+  it("gives a quick click its shot, even when the gun needs a moment", () => { let ok = false; c.can = (b) => (b === B.fire && !ok ? "soon" : "yes"); mb("mousedown", 0, pad); mb("mouseup", 0); expect(c.take().b & B.fire).toBeTruthy(); expect(c.take().b & B.fire).toBeTruthy(); ok = true; expect(c.take().b & B.fire).toBeTruthy(); expect(c.take().b & B.fire).toBe(0); });
+  it("aims the bell with the right button and throws when it is let go", () => {
+    mb("mousedown", 2, pad); expect(c.aim?.mode).toBe("aim"); expect(c.take().b & B.bell).toBe(0); c.mouse.dx = -5.5; c.mouse.dy = 0; mb("mouseup", 2); const i = c.take(); expect([i.b & B.bell, i.aim, i.dist]).toEqual([B.bell, 128, 32]); expect(c.take().b & B.bell).toBe(0);
+  });
+  it("aims with a key, and Escape keeps the throw without stopping the game", () => {
+    let paused = 0; c.onPause = () => paused++; key("keydown", "KeyE"); expect(c.aim?.what).toBe("bell"); key("keydown", "Escape"); expect(c.aim).toBe(null); key("keyup", "KeyE"); expect(c.take().b & B.bell).toBe(0); expect(paused).toBe(0); key("keydown", "Escape"); expect(paused).toBe(1);
+    key("keydown", "KeyQ"); key("keyup", "KeyQ"); expect(c.take().b & B.gadget).toBeTruthy();
+  });
+  it("shoots at the nearest while the gun button is held, and along a drag", () => {
+    const gun = document.createElement("button"); document.body.append(gun); c.bindFire(gun); c.nearest = () => Math.PI; ev(gun, "pointerdown", 1, 300, 600); expect(c.touch).toBe(true); let i = c.take(); expect([i.b & B.fire, i.aim]).toEqual([B.fire, 128]); ev(window, "pointermove", 1, 300, 560); expect(c.take().aim).toBe(192); expect(c.line).toBeCloseTo(-Math.PI / 2); ev(window, "pointerup", 1, 300, 560); expect(c.take().b & B.fire).toBe(0);
+  });
+  it("switches auto-fire and says so", () => { const said: boolean[] = []; c.onAuto = (v) => said.push(v); key("keydown", "KeyC"); expect(c.take().b).toBe(0); key("keydown", "KeyC"); expect(c.take().b).toBe(B.hold); expect(said).toEqual([true, false]); });
 });
 describe("gamepad", () => {
   it("does nothing behind a plate but answer it", () => {

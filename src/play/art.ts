@@ -25,4 +25,5 @@ export const hazard = (k: string) => svg(HAZ[k] ?? HAZ.drum, "0 0 48 48", "haz")
 /** a pointing hand, the finger tip at 20,4 */
 export const hand = () => svg(`<path d="M17 6.500a3.500 3.500 0 0 1 7 0V20l2-.5a3 3 0 0 1 3.500 1.200 3 3 0 0 1 4.500.8 3 3 0 0 1 4.300 2.300c.7 5 .2 10-2.300 14.200V44H20c-2-4-6-8-9.500-12.500-1.800-2.500 1-5.500 3.700-3.700L17 30z" fill="#fff3dc" stroke="#33200f" stroke-width="2.200" stroke-linejoin="round"/><path d="M24 20v6M29.500 21v5M34 22.500v4" stroke="#33200f" stroke-width="1.800" stroke-linecap="round"/><path d="M19 38h17v6H20z" fill="#1f7463"/>`, "0 0 48 48", "hand");
 export const key = (t: string) => h("kbd", null, t);
-export const mouse = () => svg(`<path d="M14 6h20a4 4 0 0 1 4 4v18a14 14 0 0 1-28 0V10a4 4 0 0 1 4-4z" fill="#f5e7c9" stroke="#33200f" stroke-width="2.500"/><path d="M10 21V10a4 4 0 0 1 4-4h10v15z" fill="#f0b052" stroke="#33200f" stroke-width="2.500"/>`, "0 0 48 48", "mouse");
+/** a mouse with the button to press lit */
+export const mouse = (right = false) => svg(`<path d="M14 6h20a4 4 0 0 1 4 4v18a14 14 0 0 1-28 0V10a4 4 0 0 1 4-4z" fill="#f5e7c9" stroke="#33200f" stroke-width="2.500"/><path d="${right ? "M38 21V10a4 4 0 0 0-4-4H24v15z" : "M10 21V10a4 4 0 0 1 4-4h10v15z"}" fill="#e2701c" stroke="#33200f" stroke-width="2.500"/>`, "0 0 48 48", "mouse");

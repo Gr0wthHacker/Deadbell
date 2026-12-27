@@ -101,7 +101,7 @@ export const HELPERS: { id: string; name: string; line: string; at: number }[] =
 export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number }[]; seen: Record<string, number> }
 export interface Contract { id: string; n: number }
 export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string }
-export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
+export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
 export interface Save {
   v: number; id: string; name: string; created: number;
   ringer: RingerId; ringerXp: Record<RingerId, number>; ringersOwned: RingerId[];
@@ -119,7 +119,7 @@ export interface Save {
   stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
 }
 export function defaultSettings(): Settings {
-  return { music: 0.7, sfx: 0.9, vibrate: true, shake: true, flashes: true, motion: true, left: false, oneThumb: false, buttons: 1, text: 1, slow: false, colors: "standard", quality: "auto", analytics: false };
+  return { music: 0.7, sfx: 0.9, vibrate: true, shake: true, flashes: true, motion: true, left: false, oneThumb: false, autoTouch: true, autoKeys: false, buttons: 1, text: 1, slow: false, colors: "standard", quality: "auto", analytics: false };
 }
 export function newSave(seed: number, name: string, now = 0): Save {
   const mk = (id: number, slot: SlotId, kind: string): Item => ({ id, slot, tier: 0, lv: 1, refine: 0, set: "ironside", kind, spent: 0 });

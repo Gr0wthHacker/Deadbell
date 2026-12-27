@@ -33,12 +33,14 @@ export interface ZoneResult {
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
   /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
 }
-/** One tick of player input. dir and aim are 0-63 (64ths of a turn). */
+/** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */
+export const AIM = 256, FAR = 63;
+/** One tick of player input. dir is in 64ths of a turn, aim in steps of AIM, dist 0 (not aimed) to FAR. */
 export interface Input {
   dir: number; mag: 0 | 1 | 2;
   /** bit flags, see B */
   b: number; aim: number; dist: number;
-  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip */
+  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads */
   pick: number;
 }
-export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, hold: 32, quit: 64 } as const;
+export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, /** no shooting unless fire is pressed */ hold: 32, quit: 64, /** shoot where aim points */ fire: 128 } as const;

@@ -86,7 +86,7 @@ describe("garbage input", () => {
         if (g.chance(calm ? 0.05 : 0.4)) { dir = g.int(0, 63); mag = g.int(0, 2) as 0 | 1 | 2; }
         if (i % 60 === 0 && s.hp < s.maxHp) s.hp = s.maxHp; // keep going long enough to be a test
         if (i === 60 && g.chance(0.5)) { const q = g.pick(s.zone.gathers); s.x = s.px = q.x; s.y = s.py = q.y; if (s.solid[s.cell(q.x, q.y)]) { const o = s.landing(q.x, q.y); s.x = s.px = o.x; s.y = s.py = o.y; } } // drop in among a crowd
-        s.step({ dir, mag, b: g.int(0, 63), aim: g.int(0, 63), dist: g.int(0, 15), pick: g.int(0, 7) });
+        s.step({ dir, mag, b: g.int(0, 63) | (g.int(0, 2) ? 0 : 128), aim: g.int(0, 255), dist: g.int(0, 63), pick: g.int(0, 7) });
         if (!(s.x >= 0 && s.y >= 0 && s.x < s.w && s.y < s.h)) throw new Error(`${tag}: player at ${s.x},${s.y}`);
         if (s.solid[s.cell(s.x, s.y)]) throw new Error(`${tag}: player inside a wall, step ${i}`);
         if (!Number.isFinite(s.hp) || !Number.isFinite(s.stir) || !Number.isFinite(s.xp)) throw new Error(`${tag}: ${s.hp} ${s.stir} ${s.xp}`);

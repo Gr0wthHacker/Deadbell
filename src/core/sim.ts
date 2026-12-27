@@ -1,7 +1,7 @@
 /** The whole game rule set for one zone. No browser features, no clock, no Math.random:
  *  the same ZoneConfig and inputs give the same result on a phone, in a test and on the server. */
 import type { Input, ZoneConfig, ZoneResult } from "./contract";
-import { B } from "./contract";
+import { AIM, B, FAR } from "./contract";
 import {
   BELLS, DT, FOES, FOE_LINE, GADGETS, JOBS, LAST_TRAM_S, LEVEL_XP, MAX_FOES, MIXES, PEALS, PLAYER, RULES, STIR_MULT, STIR_WAVE, WEAPONS,
   type BellId, type Foe, type FoeId, type GadgetId, type RuleId, type WeaponId,
@@ -39,7 +39,7 @@ export class Sim {
   zone: Zone; w: number; h: number; solid: Uint8Array; rng: Rng;
   tick = 0; t = 0; ev: Ev[] = []; over: "" | "cleared" | "down" | "left" = "";
   // player
-  x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false;
+  x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false; /** shooting by hand this tick, toward fireA */ firing = false; private fireA = 0; private fireD = 0;
   dashT = 0; dashCd = 0; dashA = 0; hurtT = 9; iT = 0; stillT = 0; carry = false; lockT = 0; tdCd = 0; quietT = 0; lastShot = 9; windUsed = 0; standUsed = false;
   weapons: WeaponId[]; wi = 0; ammo: number[]; fireCd = 0; reload = 0; hitN = 0;
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
@@ -346,7 +346,9 @@ export class Sim {
     const m = this.mods, s = this.cfg.stats;
     this.hurtT += DT; this.lastShot += DT; this.quietT += DT; this.tdCd -= DT; this.lockT -= DT;
     if (this.dashCd > 0) { this.dashCd -= DT; if (this.dashCd <= 0) this.emit({ t: "dashready" }); }
-    this.hold = (inp.b & B.hold) !== 0;
+    this.hold = (inp.b & B.hold) !== 0; this.firing = (inp.b & B.fire) !== 0 && !this.carry;
+    // one tick carries one aim, so a throw in the middle of a burst leaves the gun where it was
+    if (this.firing && !(inp.b & (B.bell | B.gadget))) { this.fireA = ((inp.aim % AIM) / AIM) * TAU; this.fireD = inp.dist / FAR; }
     const ang = ((inp.dir & 63) / 64) * TAU; this.mag = inp.mag;
     if (inp.mag) this.face = ang;
     if ((inp.b & B.dash) && this.dashCd <= 0 && this.dashT <= 0) {
@@ -387,6 +389,7 @@ export class Sim {
     if ((inp.b & B.bell) && this.bellCharges > 0) this.throwBell(inp);
     if ((inp.b & B.gadget) && this.gadget && this.gadgets > 0 && !this.carry) this.useGadget(inp);
     if (inp.b & B.trigger) this.pullTrigger();
+    if (inp.pick === 6 && !this.carry && this.ammo[this.wi] < this.weapon.mag) this.startReload();
     if (!this.carry) { this.takedown(); this.stepGun(); } else if (this.tick % 12 === 0) this.noiseSum += 1;
   }
   bellMax() { return BELLS[this.bell].charges + this.mods.bellCharges; }
@@ -443,14 +446,29 @@ export class Sim {
     this.fireCd -= DT;
     if (this.reload > 0) { this.reload -= DT; if (this.reload <= 0) this.ammo[this.wi] = w.mag; else return; }
     if (this.ammo[this.wi] <= 0) { this.startReload(); return; }
-    if (this.hold || this.fireCd > 0 || this.lockT > 0) return;
-    const f = this.target();
+    if (this.fireCd > 0 || this.lockT > 0) return;
+    if (this.firing) { this.fireByHand(); return; }
+    const f = this.hold ? null : this.target();
     if (!f) { if (this.ammo[this.wi] < w.mag * 0.5 && this.lastShot > 2.2) this.startReload(); return; }
     // lead the target a little
     const d = Math.sqrt((f.x - this.x) ** 2 + (f.y - this.y) ** 2), lead = w.speed > 0 ? d / w.speed : 0;
     this.aimA = datan2(f.y + f.vy * lead - this.y, f.x + f.vx * lead - this.x);
     this.shoot(this.aimA, f, d);
     void m;
+  }
+  /** Whoever stands on the line of a hand-aimed shot, with a little help: the nearest foe the line passes close to. */
+  inLine(a: number, wide = 0.4): FoeE | null {
+    const R = this.weapon.range * this.mods.range, c = dcos(a), n = dsin(a); let best: FoeE | null = null, bv = 1e9;
+    this.near(this.x, this.y, R, (f) => {
+      const dx = f.x - this.x, dy = f.y - this.y, on = dx * c + dy * n, off = Math.abs(dy * c - dx * n); if (on < 0 || off > f.d.r + wide) return;
+      const v = on * 0.2 + off * 2; if (v < bv && this.los(this.x, this.y, f.x, f.y)) { bv = v; best = f; }
+    });
+    return best;
+  }
+  private fireByHand() {
+    const w = this.weapon, R = w.range * this.mods.range, f = this.inLine(this.fireA, w.kind === "arc" ? 1.1 : 0.4); let a = this.fireA, d = this.fireD > 0 ? this.fireD * R : R * 0.75;
+    if (f && w.kind !== "lob") { const D = Math.sqrt((f.x - this.x) ** 2 + (f.y - this.y) ** 2), lead = w.speed > 0 ? D / w.speed : 0; a = datan2(f.y + f.vy * lead - this.y, f.x + f.vx * lead - this.x); d = D; }
+    this.aimA = a; if (!this.mag) this.face = a; this.shoot(a, f, d);
   }
   private shoot(a: number, f: FoeE | null, d: number) {
     const w = this.weapon, m = this.mods, g = this.rng, k = this.dmgMul(f ?? undefined);
@@ -460,7 +478,7 @@ export class Sim {
     this.emit({ t: "fire", x: this.x, y: this.y, a, k: w.id, r: loud });
     const mx = this.x + dcos(a) * 0.55, my = this.y + dsin(a) * 0.55;
     const crit = g.f() < this.cfg.stats.crit; const dm = w.dmg * k * (crit ? this.cfg.stats.critDmg : 1);
-    if (w.kind === "arc") { if (f) this.arc(f, dm, w.pierce + m.arcJumps, this.x, this.y); return; }
+    if (w.kind === "arc") { if (f) this.arc(f, dm, w.pierce + m.arcJumps, this.x, this.y); else { const D = w.range * m.range * 0.8; this.emit({ t: "arc", x: this.x, y: this.y, a: this.x + dcos(a) * D, r: this.y + dsin(a) * D }); } return; }
     for (let i = 0; i < w.pellets; i++) {
       const b = a + g.range(-w.spread, w.spread);
       const s: Shot = { id: this.nid++, k: w.kind === "flame" ? "flame" : w.kind === "saw" ? "saw" : w.kind === "lob" ? "lob" : "shot", w: w.id, x: mx, y: my, px: mx, py: my, vx: dcos(b) * w.speed, vy: dsin(b) * w.speed, life: w.kind === "saw" ? 2.6 : (w.range * m.range) / w.speed, age: 0, dmg: dm, pierce: w.pierce + (w.kind === "shot" ? m.pierce : 0), r: w.kind === "flame" ? 0.45 : w.kind === "saw" ? 0.42 : 0.14, hits: [], tx: 0, ty: 0, T: 0, back: false, foe: false, crit, blast: w.blast ?? 0 };
@@ -516,7 +534,7 @@ export class Sim {
   }
   private throwBell(inp: Input) {
     const R = PLAYER.bellThrow * this.mods.bellThrow; let tx: number, ty: number;
-    if (inp.dist > 0) { const a = (inp.aim / 64) * TAU, d = Math.min(R, (inp.dist / 15) * R); tx = this.x + dcos(a) * d; ty = this.y + dsin(a) * d; } else { const p = this.autoThrow(R); tx = p.x; ty = p.y; }
+    if (inp.dist > 0) { const a = (inp.aim / AIM) * TAU, d = Math.min(R, (inp.dist / FAR) * R); tx = this.x + dcos(a) * d; ty = this.y + dsin(a) * d; } else { const p = this.autoThrow(R); tx = p.x; ty = p.y; }
     const o = this.landing(tx, ty); const D = Math.sqrt((o.x - this.x) ** 2 + (o.y - this.y) ** 2);
     this.bellCharges--; this.thrown.push({ id: this.nid++, k: "bell", bell: this.bell, x: this.x, y: this.y, sx: this.x, sy: this.y, tx: o.x, ty: o.y, t: 0, T: 0.3 + D * 0.035, small: false });
     this.emit({ t: "throw", x: this.x, y: this.y, a: datan2(o.y - this.y, o.x - this.x), k: "bell" });
@@ -529,16 +547,20 @@ export class Sim {
     for (let oy = -5; oy <= 5; oy++) for (let ox = -5; ox <= 5; ox++) { const cx = Math.floor(x) + ox, cy = Math.floor(y) + oy; if (this.sol(cx, cy) || this.playerField[cy * this.w + cx] === 65535) continue; const d = (cx + 0.5 - x) ** 2 + (cy + 0.5 - y) ** 2; if (d < bd) { bd = d; bx = cx + 0.5; by = cy + 0.5; } }
     return { x: bx, y: by };
   }
+  /** Where a tapped gadget goes: smoke at your feet, anything else on the thickest group in reach. */
+  autoGadget(k: GadgetId): { x: number; y: number } {
+    const G = GADGETS[k];
+    let f: FoeE | null = null, bv = 0; if (k !== "smoke") this.near(this.x, this.y, G.throwR + 1, (q) => { let n = 0; this.near(q.x, q.y, 1.8, () => n++); if (n > bv) { bv = n; f = q; } });
+    const q = f as FoeE | null; const a = q ? datan2(q.y - this.y, q.x - this.x) : this.face; const d = q ? Math.min(G.throwR, Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2)) : k === "smoke" ? 0.1 : G.throwR * 0.6; 
+    return { x: this.x + dcos(a) * d, y: this.y + dsin(a) * d };
+  }
   private useGadget(inp: Input) {
     const k = this.gadget!, G = GADGETS[k];
     if (k === "medkit") { if (this.hp >= this.maxHp - 1) return; this.gadgets--; this.heal(40); this.emit({ t: "gadget", k, x: this.x, y: this.y }); return; }
     this.gadgets--;
     let tx: number, ty: number;
-    if (inp.dist > 0) { const a = (inp.aim / 64) * TAU, d = Math.min(G.throwR, (inp.dist / 15) * G.throwR); tx = this.x + dcos(a) * d; ty = this.y + dsin(a) * d; }
-    else {
-      let f: FoeE | null = null, bv = 0; if (k !== "smoke") this.near(this.x, this.y, G.throwR + 1, (q) => { let n = 0; this.near(q.x, q.y, 1.8, () => n++); if (n > bv) { bv = n; f = q; } });
-      const q = f as FoeE | null; const a = q ? datan2(q.y - this.y, q.x - this.x) : this.face; const d = q ? Math.min(G.throwR, Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2)) : k === "smoke" ? 0.1 : G.throwR * 0.6; tx = this.x + dcos(a) * d; ty = this.y + dsin(a) * d;
-    }
+    if (inp.dist > 0) { const a = (inp.aim / AIM) * TAU, d = Math.min(G.throwR, (inp.dist / FAR) * G.throwR); tx = this.x + dcos(a) * d; ty = this.y + dsin(a) * d; }
+    else { const p = this.autoGadget(k); tx = p.x; ty = p.y; }
     const o = this.landing(tx, ty), D = Math.sqrt((o.x - this.x) ** 2 + (o.y - this.y) ** 2);
     this.thrown.push({ id: this.nid++, k, bell: "hand", x: this.x, y: this.y, sx: this.x, sy: this.y, tx: o.x, ty: o.y, t: 0, T: 0.18 + D * 0.035, small: false }); this.emit({ t: "throw", x: this.x, y: this.y, a: datan2(o.y - this.y, o.x - this.x), k });
   }

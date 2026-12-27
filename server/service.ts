@@ -19,7 +19,7 @@ class Stop extends Error { constructor(public status: number, public why: string
 const no = (status: number, why: string): never => { throw new Stop(status, why); };
 export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const TICKET_MS = 3 * 36e5;
-const MAX_INPUT = 200_000;
+const MAX_INPUT = 500_000;
 
 export async function handle(c: Ctx, q: Req): Promise<Res> {
   for (let i = 0; ; i++) {

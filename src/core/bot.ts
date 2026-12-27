@@ -187,7 +187,7 @@ export class HumanBot {
     // fingers: things decided a moment ago
     if (this.dashAt >= 0 && s.tick >= this.dashAt) { this.dashAt = -1; if (s.dashCd <= 0 && !s.carry) o.b |= B.dash; }
     if (this.bellAt >= 0 && s.tick >= this.bellAt) {
-      this.bellAt = -1; if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64); o.dist = 3 + Math.floor(this.f() * 6); } }
+      this.bellAt = -1; if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } }
     }
     if (this.dropAt >= 0 && s.tick >= this.dropAt) { this.dropAt = -1; if (s.carry) { o.b |= B.dash; this.nextGoal = 0; } }
     if (this.toolAt >= 0 && s.tick >= this.toolAt) { this.toolAt = -1; o.b |= B.gadget; }
