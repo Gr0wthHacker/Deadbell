@@ -4,7 +4,7 @@ import { MemoryStore } from "../server/store";
 import { runScore, type Run } from "../src/core/route";
 import { fakeZone, replay } from "./meta_fake";
 import { moveSave } from "../server/move";
-import { goOnline, HttpProvider, OFFLINE, openOnline, parFor, parKey, type KV } from "../src/core/boards";
+import { GAME_VERSION, goOnline, HttpProvider, OFFLINE, openOnline, parFor, parKey, type KV } from "../src/core/boards";
 import { makeCode, WAR_PAY } from "../src/core/guild";
 import { newSave, NO_HALL, power, type Save } from "../src/core/meta";
 import { applyResult, bank, pickOffer, rerollRoute, startRun } from "../src/core/route";
@@ -15,7 +15,7 @@ const simulate: typeof Simulate = (...a) => { const r = simulated(...a), s = r.s
 const MON = Date.UTC(2026, 11, 28, 12);
 function world() {
   const store = new MemoryStore(); let now = MON;
-  const c: Ctx = { store, replay, now: () => now, version: "1" };
+  const c: Ctx = { store, replay, now: () => now, version: GAME_VERSION };
   const call = (token: string, method: string, path: string, body: unknown = {}) => handle(c, { method, path, token, ip: "1.1.1." + token.length, body });
   const join = async (name: string, line = 1) => { const r = (await handle(c, { method: "POST", path: "/account", token: "", ip: "ip" + name, body: { name } })).body as any; const p = store.players.get(r.id)!; p.save.lineOpen = line; return r as { id: string; token: string; name: string }; };
   /** plays a run honestly */
@@ -60,7 +60,7 @@ describe("runs", () => {
     expect((await w.call(a.token, "POST", "/run/submit", body)).status).toBe(200); expect((await w.call(a.token, "POST", "/run/submit", body)).status).toBe(400);
     const s2 = (await w.call(a.token, "POST", "/run/start", { mode: "single" })).body as any; expect((await w.call(b.token, "POST", "/run/submit", { ...body, ticket: s2.ticket })).status).toBe(400);
     const s3 = (await w.call(a.token, "POST", "/run/start", { mode: "single" })).body as any; w.tick(4 * 36e5); expect(((await w.call(a.token, "POST", "/run/submit", { ...body, ticket: s3.ticket })).body as any).why).toMatch(/too old/);
-    const s4 = (await w.call(a.token, "POST", "/run/start", { mode: "single" })).body as any; w.tick(3e5); w.c.version = "2"; expect(((await w.call(a.token, "POST", "/run/submit", { ...body, ticket: s4.ticket })).body as any).why).toMatch(/Update/);
+    const s4 = (await w.call(a.token, "POST", "/run/start", { mode: "single" })).body as any; w.tick(3e5); w.c.version = "newer"; expect(((await w.call(a.token, "POST", "/run/submit", { ...body, ticket: s4.ticket })).body as any).why).toMatch(/Update/);
   });
   it("refuses a false claim, a run faster than time, a stop never offered and an unfinished run", async () => {
     const w = world(), a = await w.join("Ada");
@@ -77,7 +77,7 @@ describe("runs", () => {
     const w = world(), a = await w.join("Ada"); await w.play(a.token, { mode: "daily" }, ["win"]); expect((await w.call(a.token, "POST", "/run/start", { mode: "daily" })).status).toBe(400);
     for (let i = 0; i < 3; i++) await w.play(a.token, { mode: "weekly" }, ["win", "win", "win", "win"]); expect((await w.call(a.token, "POST", "/run/start", { mode: "weekly" })).status).toBe(400);
     const b = await w.join("Boo"), ref = `/replay/${encodeURIComponent(`daily~2026-12-28~all~${a.id}`)}`; expect((await w.call(b.token, "GET", ref)).status).toBe(403); expect((await w.call(a.token, "GET", ref)).status).toBe(200); w.at(MON + 864e5); const r = await w.call(b.token, "GET", ref);
-    const y = (await w.call(b.token, "GET", "/board/daily/1")).body as any; expect(y.rows[0].replay).toBe(true); expect(y.left).toBeNull(); expect(((await w.call(b.token, "GET", "/board/daily")).body as any).rows.length).toBe(0); w.c.version = "2"; expect((await w.call(b.token, "GET", ref)).status).toBe(404); expect(r.status).toBe(200); expect((r.body as any).inputs).toEqual(["win"]);
+    const y = (await w.call(b.token, "GET", "/board/daily/1")).body as any; expect(y.rows[0].replay).toBe(true); expect(y.left).toBeNull(); expect(((await w.call(b.token, "GET", "/board/daily")).body as any).rows.length).toBe(0); w.c.version = "newer"; expect((await w.call(b.token, "GET", ref)).status).toBe(404); expect(r.status).toBe(200); expect((r.body as any).inputs).toEqual(["win"]);
   });
 });
 describe("guilds online", () => {

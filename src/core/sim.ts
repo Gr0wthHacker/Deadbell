@@ -55,7 +55,7 @@ export class Sim {
   peal = 0; pealT = 0; pealPaid = 0; bestPeal = 0; noiseSum = 0; stirMax = 0; kills = 0; hazardKills = 0; takedowns = 0; killsBy: Partial<Record<FoeId, number>> = {};
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false;
   hint: { i: number; n: number; label: string } | null = null; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean } | null = null;
-  marker: { x: number; y: number } | null = null; supply: { x: number; y: number; at: number } | null = null;
+  marker: { x: number; y: number; k: "cache" | "drop" | "ally" | "trader" } | null = null; supply: { x: number; y: number; at: number } | null = null;
   /** the surprises of this zone, see street.ts */ street: Street;
 
   constructor(public cfg: ZoneConfig, zone?: Zone) {
@@ -910,7 +910,7 @@ export class Sim {
       this.keepOut(a);
       if (a.k.startsWith("survivor") && this.tick % 24 === 0 && a.sp > 1) this.noise(a.x, a.y, 5.5, "gun", 1.4, 1.2, 0.0008, {});
       if (a.k === "ringer" && a.cd <= 0) { let f: FoeE | null = null, bd = 99; this.near(a.x, a.y, 9, (q, d2) => { if (d2 < bd && (q.st === St.hunt || q.st === St.wind) && this.los(a.x, a.y, q.x, q.y)) { bd = d2; f = q; } }); if (f) { const q = f as FoeE; a.cd = 0.55; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, 17 * this.cfg.stats.dmg, "shot", a.face, false, 0.3); } }
-      if (a.k === "dog" && this.tick % 30 === 0) { let c: { x: number; y: number } | null = null, bd = 1e9; for (const q of this.caches) if (!q.open) { const D = (q.x - this.x) ** 2 + (q.y - this.y) ** 2; if (D < bd) { bd = D; c = q; } } this.marker = c; }
+      if (a.k === "dog" && this.tick % 30 === 0) { let c: { x: number; y: number } | null = null, bd = 1e9; for (const q of this.caches) if (!q.open) { const D = (q.x - this.x) ** 2 + (q.y - this.y) ** 2; if (D < bd) { bd = D; c = q; } } this.marker = c ? { x: (c as { x: number; y: number }).x, y: (c as { x: number; y: number }).y, k: "cache" } : null; }
       if (a.hp <= 0 && a.k !== "dog") { a.dead = true; this.emit({ t: "allydown", x: a.x, y: a.y, k: a.k }); }
     }
   }
@@ -1020,15 +1020,15 @@ export class Sim {
   private stepEvents() {
     if (this.events.length && this.t > this.events[0].at && !this.exitOpen) {
       const k = this.events.shift()!.k, p = this.spotNear(12, 34); if (!p && k !== "cut") return;
-      if (k === "drop") { this.supply = { x: p!.x, y: p!.y, at: this.t + 6 }; this.noise(p!.x, p!.y, 26, "drop", 2.45, 10, 0.1, {}); this.marker = { x: p!.x, y: p!.y }; }
+      if (k === "drop") { this.supply = { x: p!.x, y: p!.y, at: this.t + 6 }; this.noise(p!.x, p!.y, 26, "drop", 2.45, 10, 0.1, {}); this.marker = { x: p!.x, y: p!.y, k: "drop" }; }
       else if (k === "herd") {
         const a = this.edge(20), es = this.zone.edges; if (!a) return; let b = es[0], bd = 0; for (const e of es) { const d = (e.x - a.x) ** 2 + (e.y - a.y) ** 2; if (d > bd) { bd = d; b = e; } }
         const at: Attr = { id: this.nid++, kind: "herd", x: b.x, y: b.y, r: 0, prio: 1, until: this.t + 60, field: this.pool.pop() ?? new Uint16Array(this.w * this.h), bell: null, own: 0, slow: 1 }; this.fillField(at.field, b.x, b.y); this.attrs.push(at);
         for (let i = 0; i < 26; i++) { const q = this.addFoe("drifter", a.x + this.rng.range(-2, 2), a.y + this.rng.range(-2, 2), St.march); if (q) { q.attr = at.id; q.prio = 1; q.sp *= 1.1; this.settle(q, a.x, a.y); } }
       } else if (k === "cut") { this.cutUntil = this.t + 40; this.lampsOn = this.lampsOn.map((v, i) => (this.zone.lamps[i].c === 1 ? v : false)); }
-      else if (k === "ally") { const o = this.landing(p!.x, p!.y); this.allies.push({ id: this.nid++, k: "ringer", x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp: Math.round(90 * this.cfg.stats.hp), max: Math.round(90 * this.cfg.stats.hp), found: false, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 }); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU, q = this.addFoe("drifter", o.x + dcos(a) * 4, o.y + dsin(a) * 4, St.idle); if (q) this.settle(q, o.x, o.y); } this.marker = { x: o.x, y: o.y }; }
+      else if (k === "ally") { const o = this.landing(p!.x, p!.y); this.allies.push({ id: this.nid++, k: "ringer", x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp: Math.round(90 * this.cfg.stats.hp), max: Math.round(90 * this.cfg.stats.hp), found: false, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 }); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU, q = this.addFoe("drifter", o.x + dcos(a) * 4, o.y + dsin(a) * 4, St.idle); if (q) this.settle(q, o.x, o.y); } this.marker = { x: o.x, y: o.y, k: "ally" }; }
       else if (k === "dog") { const o = this.landing(this.x + 4, this.y + 4); this.allies.push({ id: this.nid++, k: "dog", x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp: 9999, max: 9999, found: true, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 }); }
-      else if (k === "trader") { const o = this.landing(p!.x, p!.y); this.trader = { x: o.x, y: o.y, p: 0, used: false }; this.marker = { x: o.x, y: o.y }; }
+      else if (k === "trader") { const o = this.landing(p!.x, p!.y); this.trader = { x: o.x, y: o.y, p: 0, used: false }; this.marker = { x: o.x, y: o.y, k: "trader" }; }
       this.emit({ t: "event", k, x: p?.x, y: p?.y });
     }
     if (this.supply && this.t > this.supply.at) { const s = this.supply; this.supply = null; const o = this.landing(s.x, s.y); s.x = o.x; s.y = o.y; this.caches.push({ x: s.x, y: s.y, k: "find", open: false, p: 0 }); this.drop("scrap", s.x, s.y, 10); this.drop("bronze", s.x, s.y, 1); this.emit({ t: "landed", x: s.x, y: s.y }); }

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { handle, turn, type Ctx } from "../server/service";
 import { MemoryStore } from "../server/store";
-import { HttpProvider, LocalProvider, type KV } from "../src/core/boards";
+import { GAME_VERSION, HttpProvider, LocalProvider, type KV } from "../src/core/boards";
 import { newSave, NO_HALL, type Save } from "../src/core/meta";
 import { applyResult, pickOffer, startRun, type Run, type StartOptions } from "../src/core/route";
 import { NET, Net, type NetHost } from "../src/net";
 import { fakeZone, replay } from "./meta_fake";
 
 const MON = Date.UTC(2026, 11, 28, 12), BASE = "https://x/api";
-function world() { const store = new MemoryStore(), w = { now: MON, store, c: null as unknown as Ctx }; w.c = { store, replay, now: () => w.now, version: "1" }; return w; }
+function world() { const store = new MemoryStore(), w = { now: MON, store, c: null as unknown as Ctx }; w.c = { store, replay, now: () => w.now, version: GAME_VERSION }; return w; }
 type W = ReturnType<typeof world>;
 /** A phone with the game open. drop: which answers get lost on the way back. */
 function phone(w: W, m = new Map<string, string>(), base = BASE) {
@@ -87,8 +87,8 @@ describe("losing the connection", () => {
 });
 describe("versions and records", () => {
   it("tells an old game to update before it takes a try, and never marks the player", async () => {
-    const w = world(), f = await online(w); w.c.version = "2"; expect(await f.ride({ mode: "daily" })).toBe("Update the game to post scores"); expect(w.store.tryMap.size).toBe(0); expect(typeof (await f.ride())).toBe("object"); expect(f.said).toContain(NET.old); expect(theirs(w, f).strikes).toBe(0);
-    w.c.version = "1"; const r = (await f.ride({ mode: "daily" })) as Run; w.c.version = "2"; const s = await f.net.submit(r, f.save, w.now); expect(s.why).toMatch(/Update/); expect(s.haul!.scrap).toBe(0); expect(theirs(w, f).strikes).toBe(0); // the server moved on in the middle of a ride
+    const w = world(), f = await online(w); w.c.version = "newer"; expect(await f.ride({ mode: "daily" })).toBe("Update the game to post scores"); expect(w.store.tryMap.size).toBe(0); expect(typeof (await f.ride())).toBe("object"); expect(f.said).toContain(NET.old); expect(theirs(w, f).strikes).toBe(0);
+    w.c.version = GAME_VERSION; const r = (await f.ride({ mode: "daily" })) as Run; w.c.version = "newer"; const s = await f.net.submit(r, f.save, w.now); expect(s.why).toMatch(/Update/); expect(s.haul!.scrap).toBe(0); expect(theirs(w, f).strikes).toBe(0); // the server moved on in the middle of a ride
   });
   it("tells a hidden player once, and lets them play", async () => {
     const w = world(), f = await online(w), b = await online(w, "Boo"); await f.net.submit((await f.ride({ mode: "daily" }, 9)) as Run, f.save, w.now); theirs(w, f).hidden = true; const g = phone(w, f.m); await g.open(); expect(g.said).toEqual([NET.hidden]); await g.net.board("daily", g.save, w.now); expect(g.said.length).toBe(1);

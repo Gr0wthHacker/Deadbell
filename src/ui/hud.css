@@ -19,6 +19,7 @@
 
 /* pointers at the edge */
 .hud .goal, .hud .threat { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; } .hud .goal.show, .hud .threat.show { display: block; }
+.hud .errand .ptr::before { border-left-color: #8fe0d0; } .hud .errand > b { color: #c9f5ea; }
 .hud .gp { display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%; } .hud .goal .gp { position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; background: url("/assets/ui/token.png") 50% 50% / 50px; } .hud .threat .gp { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border: 3px solid #e8482a; background: #2b0e08; box-shadow: 0 2px 4px rgba(0, 0, 0, .5); } .hud .threat.big .gp { width: 48px; height: 48px; left: -24px; top: -24px; }
 .hud .ptr { position: absolute; left: 0; top: 0; width: 0; height: 0; } .hud .ptr::before { content: ""; position: absolute; left: 20px; top: -9px; border-left: 13px solid #ffb84a; border-top: 9px solid transparent; border-bottom: 9px solid transparent; } .hud .threat .ptr::before { left: 16px; border-left-color: #ff5a34; } .hud .threat.big .ptr::before { left: 23px; }
 .hud .goal > b { position: absolute; left: -28px; width: 56px; top: 21px; text-align: center; font: 700 16px/18px var(--cond); color: #ffe1a6; -webkit-text-stroke: 4px #14110c; paint-order: stroke fill; }
