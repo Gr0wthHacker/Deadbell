@@ -1,7 +1,8 @@
 import { RINGERS } from "../../core/data";
 import { exportSave, importSave, power, rankFromXp, type Settings } from "../../core/meta";
+import { hasTitle, TITLES, titleOf } from "../../core/events";
 import type { App } from "./app";
-import { bar, h, ic, n, screen } from "./dom";
+import { bar, change, h, ic, n, screen, still } from "./dom";
 
 export interface Ware { id: string; name: string; what: string; usd: string; kind: "outfit" | "bell" | "tram" | "hall" | "pack" | "season"; tint: string; icon: string }
 /** Looks only. Nothing here changes a number in the game. */
@@ -41,11 +42,14 @@ export function mountProfile(root: HTMLElement, app: App): void {
   const s = app.save, r = rankFromXp(s.totalXp), name = h("input.field", { id: "pname", maxlength: 16, value: s.name, "aria-label": "Your name" }) as HTMLInputElement, box = h("textarea.field", { id: "savecode", rows: 3, "aria-label": "Save code", placeholder: "Paste a save code here", spellcheck: "false" }) as HTMLTextAreaElement;
   let sure = "";
   const load = h("button.side", { onclick: () => { const v = importSave(box.value); if (!v) return app.toast("That code is not complete"); if (sure !== box.value) { sure = box.value; load.textContent = "Tap again to replace this save"; return; } Object.assign(s, v); app.persist(); app.applySettings?.(); app.toast("Save loaded"); mountProfile(root, app); } }, "Load a code");
+  const goB = h("button.main", { onclick: async () => { const here = still(root); (goB as HTMLButtonElement).disabled = true; goB.textContent = "Moving your save"; const why = await app.goOnline!(); app.toast(why || "You are online"); if (here()) mountProfile(root, app); } }, "Go online");
   const stat = (k: string, v: string) => h("div", null, h("div.k", null, k), h("div.v.num", null, v));
-  screen(root, app, { title: s.name, sub: `Account rank ${r.rank}, riding as ${RINGERS[s.ringer].name}`, back: "home", tab: "home" },
+  screen(root, app, { title: s.name, sub: `${titleOf(s) ? `${titleOf(s)}. ` : ""}Account rank ${r.rank}, riding as ${RINGERS[s.ringer].name}`, back: "home", tab: "home" },
     h("div.panel", null, h("p.small.muted", null, `${n(r.need - r.into)} experience to rank ${r.rank + 1}. Each rank adds 0.3% damage and health`), bar(r.into / r.need, "b")),
     h("h2", null, "So far"), h("div.panel", null, h("div.facts", null, stat("Power", n(power(s, app.hall))), stat("Furthest", s.lineOpen > 30 ? `Depth ${s.deepest}` : `Line ${s.lineOpen}`), stat("Runs", n(s.stats.runs)), stat("Zones", n(s.stats.zones)), stat("Hushed dropped", n(s.stats.kills)), stat("By hazards", n(s.stats.hazard)), stat("Best peal", n(s.stats.bestPeal)), stat("Best run", n(s.stats.bestScore)))),
-    h("h2", null, "Name"), h("div.pair", null, name, h("button.side", { style: "flex:0 0 100px", onclick: async () => { const why = await app.provider.setName(s, name.value); app.toast(why || "Name changed"); if (!why) { app.persist(); mountProfile(root, app); } } }, "Change")),
-    h("h2", null, "Move your save"), h("p.note", { style: "margin:0 16px 10px" }, "Copy this code to another device and load it there. Keep it to yourself."), h("div", { style: "margin:0 16px 10px" }, box),
-    h("div.pair", null, h("button.side", { onclick: async () => { const c = exportSave(s); box.value = c; try { await navigator.clipboard.writeText(c); app.toast("Copied"); } catch { box.select(); app.toast("Select the code and copy it"); } } }, "Make a code"), load));
+    h("h2", null, "Titles"), h("div.rows", null, Object.entries(TITLES).map(([id, t]) => { const own = hasTitle(s, id), on = own && s.cosmetics.title === id; return own ? h("button", { class: on ? "on" : "", "aria-pressed": on, onclick: () => void change(root, app, on ? "Title taken off" : `You are now ${t.name}`, () => mountProfile(root, app), "title", on ? "" : id) }, h("div.grow", null, h("h3", null, t.name), h("p.small.muted", null, t.how)), on ? ic("check", 22, "Shown") : h("span.small.muted", null, "Show")) : h("div", null, h("div.grow", null, h("h3.muted", null, t.name), h("p.small.muted", null, t.how)), ic("lock", 18, "Not earned yet")); })),
+    h("h2", null, "Name"), h("div.pair", null, name, h("button.side.fix", { onclick: async () => { const why = await app.provider.setName(s, name.value); app.toast(why || "Name changed"); if (!why) { app.persist(); mountProfile(root, app); } } }, "Change")),
+    !app.provider.online && app.goOnline && [h("h2", null, "Play online"), h("div.panel", null, h("p", null, "Boards and guilds with other players. This save moves to an online record, once."), h("p.small.muted", { style: "margin:8px 0 12px" }, "The server checks that your runs could have earned what you have. Gear, materials, levels and the depot move over. Titles, board scores and practice guilds stay behind. A copy of this save is kept here."), goB)],
+    app.provider.online ? [h("h2", null, "Online record"), h("p.note", { style: "margin-top:0" }, "Your save is kept on the server. A code can't replace it.")] : [h("h2", null, "Move your save"), h("p.note", { style: "margin:0 16px 10px" }, "Copy this code to another device and load it there. Keep it to yourself."), h("div", { style: "margin:0 16px 10px" }, box),
+    h("div.pair", null, h("button.side", { onclick: async () => { const c = exportSave(s); box.value = c; try { await navigator.clipboard.writeText(c); app.toast("Copied"); } catch { box.select(); app.toast("Select the code and copy it"); } } }, "Make a code"), load)]);
 }

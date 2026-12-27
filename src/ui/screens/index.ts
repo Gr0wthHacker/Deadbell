@@ -1,6 +1,7 @@
 import type { App, ScreenId } from "./app";
 import { mountDepot, mountGear, mountItem, mountRingers } from "./depot";
-import { mountBoards, mountFindGuild, mountGuild, mountMembers, mountRaid, mountWar } from "./guild";
+import { mountBoards, mountEvents } from "./boards";
+import { mountFindGuild, mountGuild, mountGuildSet, mountMembers, mountRaid, mountWar } from "./guild";
 import { mountContracts, mountHome, mountLines, mountPower } from "./play";
 import { mountProfile, mountSettings, mountStore } from "./you";
 
@@ -19,6 +20,8 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "guild": return mountGuild(root, app);
     case "findguild": return void mountFindGuild(root, app);
     case "members": return mountMembers(root, app);
+    case "guildset": return mountGuildSet(root, app);
+    case "events": return void mountEvents(root, app);
     case "war": return mountWar(root, app, arg as number | undefined);
     case "raid": return mountRaid(root, app);
     case "boards": return void mountBoards(root, app, arg as any);

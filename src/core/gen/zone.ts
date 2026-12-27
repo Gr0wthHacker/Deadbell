@@ -30,12 +30,14 @@ export interface Zone {
 /** Mutable canvas the generators draw on. */
 export class Draft {
   w: number; h: number; solid: Uint8Array; surf: Uint8Array; room: Uint8Array; tall: Uint8Array; lane: Uint8Array;
+  /** cells in front of and behind doorways, where nothing solid may stand */
+  keep: Uint8Array;
   buildings: Building[] = []; props: Prop[] = []; hazards: HazardDef[] = []; rails: Rail[] = []; caches: Cache[] = []; sites: Site[] = []; sides: Site[] = []; lamps: Lamp[] = [];
   constructor(w: number, h: number, public rng: Rng, ground: number) {
     this.w = w; this.h = h;
     const n = w * h;
     this.solid = new Uint8Array(n); this.surf = new Uint8Array(n).fill(ground);
-    this.room = new Uint8Array(n); this.tall = new Uint8Array(n); this.lane = new Uint8Array(n);
+    this.room = new Uint8Array(n); this.tall = new Uint8Array(n); this.lane = new Uint8Array(n); this.keep = new Uint8Array(n);
   }
   i(x: number, y: number) { return y * this.w + x; }
   inb(x: number, y: number) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
@@ -49,7 +51,7 @@ export class Draft {
     if (x < 1 || y < 1 || x + w > this.w - 1 || y + h > this.h - 1) return false;
     for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) {
       const i = b * this.w + a;
-      if (this.solid[i] || this.room[i] || (lanes && this.lane[i])) return false;
+      if (this.solid[i] || this.room[i] || this.keep[i] || (lanes && this.lane[i])) return false;
     }
     return true;
   }
@@ -66,7 +68,7 @@ export class Draft {
   prop(k: string, x: number, y: number, r = 0, s = 1, v = 0) { this.props.push({ k, x, y, r, s, v }); }
   /** low cover that takes up one cell */
   block(k: string, x: number, y: number, r = 0, v = 0, solid = LOW, s = 1) {
-    if (!this.inb(x, y) || this.solid[this.i(x, y)]) return false;
+    if (!this.inb(x, y) || this.solid[this.i(x, y)] || this.keep[this.i(x, y)]) return false;
     this.set(x, y, solid);
     this.prop(k, x + 0.5, y + 0.5, r, s, v);
     return true;
@@ -91,12 +93,12 @@ export function enterable(d: Draft, x: number, y: number, w: number, h: number, 
     const px = x + g.int(4, w - 5);
     for (let b2 = y + 1; b2 < y + h - 1; b2++) d.set(px, b2, WALL);
     const dy = y + g.int(1, h - 4);
-    d.set(px, dy, OPEN); d.set(px, dy + 1, OPEN);
+    gapAt(d, px, dy, false);
   } else if (h >= 10 && w >= 6) {
     const py = y + g.int(4, h - 5);
     for (let a = x + 1; a < x + w - 1; a++) d.set(a, py, WALL);
     const dx = x + g.int(1, w - 4);
-    d.set(dx, py, OPEN); d.set(dx + 1, py, OPEN);
+    gapAt(d, dx, py, true);
   }
   const sides = g.shuffle([0, 1, 2, 3]);
   let made = 0;
@@ -118,11 +120,24 @@ export function enterable(d: Draft, x: number, y: number, w: number, h: number, 
     }
     if (!spots.length) continue;
     const o = g.pick(spots);
-    if (horiz) { const yy = s === 0 ? y : y + h - 1; d.set(x + o, yy, OPEN); d.set(x + o + 1, yy, OPEN); d.prop("doorway", x + o + 1, yy + 0.5, 0, 1, id); }
-    else { const xx = s === 2 ? x : x + w - 1; d.set(xx, y + o, OPEN); d.set(xx, y + o + 1, OPEN); d.prop("doorway", xx + 0.5, y + o + 1, Q, 1, id); }
+    if (horiz) doorAt(d, id, x + o, s === 0 ? y : y + h - 1, true); else doorAt(d, id, s === 2 ? x : x + w - 1, y + o, false);
     made++;
   }
   return b;
+}
+
+/** A two-wide gap in a wall, kept clear for two cells on both sides. */
+function gapAt(d: Draft, x: number, y: number, across: boolean) {
+  for (let k = 0; k < 2; k++) {
+    const cx = across ? x + k : x, cy = across ? y : y + k;
+    d.set(cx, cy, OPEN);
+    for (let q = -2; q <= 2; q++) { const a = across ? cx : cx + q, b = across ? cy + q : cy; if (d.inb(a, b)) d.keep[d.i(a, b)] = 1; }
+  }
+}
+/** Opens a two-wide doorway and keeps both sides of it clear. (x, y) is its first cell; across = the wall runs left to right. */
+export function doorAt(d: Draft, id: number, x: number, y: number, across: boolean) {
+  gapAt(d, x, y, across);
+  if (across) d.prop("doorway", x + 1, y + 0.5, 0, 1, id); else d.prop("doorway", x + 0.5, y + 1, Q, 1, id);
 }
 
 /** Furniture inside a building, never in front of an opening. */

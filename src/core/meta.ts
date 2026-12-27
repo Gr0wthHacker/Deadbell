@@ -4,19 +4,21 @@ import { FLAT_STATS } from "./contract";
 import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
 import { ipow } from "./dmath";
 import { Rng, hashStr } from "./rng";
-import { attackValue, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
+import { attackValue, early, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
 
 export const SAVE_VERSION = 3;
 
 // ------------------------------------------------------------------ zone levels
+/** The first lines step up faster than the rest, because the first gear levels do too (see early in gear.ts). */
+const HP_STEP = 1.0994, DMG_STEP = 1.0615;
 /** Foe health for a line (1-30) or a Deep Line depth past 30. */
 export function foeHp(level: number): number {
   const a = Math.min(level, 30), d = Math.max(0, level - 30);
-  return ipow(1.11, a - 1) * ipow(1.08, d);
+  return early(a - 1, 0.32, 0.5) * ipow(HP_STEP, a - 1) * ipow(1.08, d);
 }
 export function foeDmg(level: number): number {
   const a = Math.min(level, 30), d = Math.max(0, level - 30);
-  return ipow(1.07, a - 1) * ipow(1.05, d);
+  return early(a - 1, 0.26, 0.5) * ipow(DMG_STEP, a - 1) * ipow(1.05, d);
 }
 export function recommendedPower(level: number): number {
   return Math.round(100 * Math.sqrt(foeHp(level) * foeDmg(level)));
@@ -38,7 +40,7 @@ export function payFactor(power: number, rec: number): number {
 
 // ------------------------------------------------------------------ levels
 export const MAX_LEVEL = 60;
-export function xpForLevel(lv: number): number { return Math.round(110 + 34 * lv + 8 * lv * lv); }
+export function xpForLevel(lv: number): number { return Math.round(115 + 40 * lv + 9.5 * lv * lv); }
 export function levelFromXp(xp: number): { lv: number; into: number; need: number } {
   let lv = 1, left = xp;
   while (lv < MAX_LEVEL) { const n = xpForLevel(lv); if (left < n) return { lv, into: left, need: n }; left -= n; lv++; }
@@ -51,7 +53,7 @@ export function rankFromXp(xp: number): { rank: number; into: number; need: numb
 export const MASTERY_MAX = 20;
 export function masteryFrom(xp: number): { rank: number; into: number; need: number } {
   let rank = 0, left = xp;
-  while (rank < MASTERY_MAX) { const n = 60 + 70 * rank; if (left < n) return { rank, into: left, need: n }; left -= n; rank++; }
+  while (rank < MASTERY_MAX) { const n = 100 + 120 * rank; if (left < n) return { rank, into: left, need: n }; left -= n; rank++; }
   return { rank: MASTERY_MAX, into: 0, need: 0 };
 }
 
@@ -386,20 +388,20 @@ export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
     CONTRACTS.push(d); CONTRACT_BY_ID[id] = d;
   };
   for (const n of [1, 2, 3]) add(`quiet${n}`, `Clear a zone without passing ${n} ${n === 1 ? "bell" : "bells"} of Stir`, 1, (r) => (r.cleared && r.stirMax <= n ? 1 : 0), 1.6 - n * 0.2);
-  for (const [n, sz] of [[10, 0.8], [18, 1], [25, 1.3], [35, 1.7], [50, 2.4]]) add(`peal${n}`, `Score a peal of ${n}`, 1, (r) => (r.bestPeal >= n ? 1 : 0), sz);
+  for (const [n, sz] of [[18, 0.8], [30, 1], [50, 1.3], [80, 1.7], [120, 2.4]]) add(`peal${n}`, `Score a peal of ${n}`, 1, (r) => (r.bestPeal >= n ? 1 : 0), sz);
   for (const n of [8, 15, 25]) add(`take${n}`, `Take down ${n} Hushed from behind`, n, (r) => r.takedowns, 0.7 + n / 25);
-  for (const n of [60, 120, 200, 320]) add(`hazard${n}`, `Drop ${n} Hushed with hazards`, n, (r) => r.hazardKills, 0.6 + n / 200);
-  for (const n of [240, 200, 165]) add(`fast${n}`, `Clear a zone in ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} or less`, 1, (r) => (r.cleared && r.seconds <= n ? 1 : 0), 1 + (240 - n) / 90);
+  for (const n of [120, 240, 400, 640]) add(`hazard${n}`, `Drop ${n} Hushed with hazards`, n, (r) => r.hazardKills, 0.6 + n / 400);
+  for (const n of [180, 145, 110]) add(`fast${n}`, `Clear a zone in ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")} or less`, 1, (r) => (r.cleared && r.seconds <= n ? 1 : 0), 1 + (180 - n) / 85);
   for (const b of BIOMES) add(`place_${b.id}`, `Clear two zones in ${b.name.startsWith("The") ? b.name : "the " + b.name}`, 2, (r, c) => (r.cleared && c.spec.biome === b.id ? 1 : 0));
   for (const r of RULE_IDS) add(`rule_${r}`, `Clear a zone under ${RULES[r].name}`, 1, (z, c) => (z.cleared && c.spec.rules.includes(r) ? 1 : 0), 1.1);
   for (const w of WEAPON_IDS) add(`tool_${w}`, `Clear two zones carrying the ${WEAPONS[w].name}`, 2, (z) => (z.cleared && z.weapons.includes(w) ? 1 : 0));
   for (const n of [2, 5, 9]) add(`rescue${n}`, `Bring ${n} survivors home`, n, (r) => r.rescued, 0.8 + n / 6);
-  for (const n of [4000, 9000, 16000]) add(`score${n}`, `Score ${n.toLocaleString("en-US")} in one zone`, 1, (r) => (r.score >= n ? 1 : 0), 0.7 + n / 12000);
+  for (const n of [5000, 10000, 18000]) add(`score${n}`, `Score ${n.toLocaleString("en-US")} in one zone`, 1, (r) => (r.score >= n ? 1 : 0), 0.7 + n / 13500);
   for (const n of [4, 5]) add(`loud${n}`, `Clear a zone after reaching ${n} bells of Stir`, 1, (r) => (r.cleared && r.stirMax >= n ? 1 : 0), 1.2 + (n - 4) * 0.5);
   for (const n of [0.5, 0.8]) add(`whole${n}`, `Board the tram with ${Math.round(n * 100)}% health or more`, 1, (r) => (r.cleared && r.hp >= n ? 1 : 0), 0.6 + n);
   for (const f of ["listener", "slab", "crier", "gob", "mender", "echo"] as const) add(`foe_${f}`, `Drop ${f === "mender" || f === "echo" ? 4 : 8} ${f === "gob" ? "Gobs" : f[0].toUpperCase() + f.slice(1) + "s"}`, f === "mender" || f === "echo" ? 4 : 8, (r) => r.killsBy[f] ?? 0, 1.2);
   add("sexton", "Bring down the Sexton", 1, (r) => r.killsBy.sexton ?? 0, 2.6);
-  add("crowd300", "Drop 300 Hushed in one zone", 1, (r) => (r.kills >= 300 ? 1 : 0), 1.8);
+  add("crowd500", "Drop 500 Hushed in one zone", 1, (r) => (r.kills >= 500 ? 1 : 0), 1.8);
 }
 export function fillContracts(s: Save): void {
   const g = new Rng(hashStr(s.id) ^ Math.imul(s.contractsDone + 1, 0x9e3779b1), "contract" + s.contracts.length);
@@ -434,7 +436,7 @@ export function bronzeAt(level: number): number { return 1 + 0.12 * (Math.min(le
 export const STOP_XP = 130;
 export function zoneXp(level: number, r: ZoneResult): number {
   const base = STOP_XP * (1 + 0.11 * (level - 1));
-  const share = r.cleared ? 1 : Math.min(0.55, r.kills / 260);
-  return Math.round(base * share * (1 + Math.min(0.5, r.score / 40000)));
+  const share = r.cleared ? 1 : Math.min(0.55, r.kills / 500);
+  return Math.round(base * share * (1 + Math.min(0.5, r.score / 90000)));
 }
 export const FLAT = FLAT_STATS;

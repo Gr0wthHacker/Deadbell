@@ -94,7 +94,11 @@ export function paintGround(z: Zone, make: (w: number, h: number) => Canvasish, 
   for (let i = 0; i < 16 + z.w * z.h * 0.003; i++) { const x = r() * z.w, y = r() * z.h; if (free(x, y)) blot(x, y, 0.4 + r() * 0.8, "rgba(70,22,20,.30)", 9); }
   // hazard floor paint
   for (const h of z.hazards) {
-    if (h.k === "oil") { blot(h.x, h.y, 2.3, "rgba(10,10,16,.55)", 22); blot(h.x - 0.3, h.y - 0.3, 1.5, "rgba(70,60,110,.16)", 9); }
+    if (h.k === "oil") { // a slick: one wobbly edge, a lighter rim, and a thin sheen of color
+      const p0 = r() * 6.28, edge = (R: number) => { g.beginPath(); for (let i = 0; i <= 48; i++) { const q = (i / 48) * 6.283, d = R * (0.86 + 0.1 * Math.sin(q * 3 + p0) + 0.07 * Math.sin(q * 5 + p0 * 2.3) + 0.03 * Math.sin(q * 11 + p0)); g.lineTo(P(h.x + Math.cos(q) * d), P(h.y + Math.sin(q) * d)); } g.closePath(); };
+      g.fillStyle = "rgba(14,14,20,.22)"; edge(2.62); g.fill(); g.fillStyle = "rgba(17,18,26,.74)"; edge(2.4); g.fill(); g.save(); edge(2.3); g.clip(); g.lineWidth = P(0.16);
+      ["rgba(120,90,190,.20)", "rgba(70,140,170,.20)", "rgba(180,150,80,.16)"].forEach((c, k) => { g.strokeStyle = c; for (const [ox, oy, R] of [[-0.5, -0.4, 1.0], [0.9, 0.5, 0.65]]) { g.beginPath(); g.ellipse(P(h.x + ox), P(h.y + oy), P(R + k * 0.17), P((R + k * 0.17) * 0.6), p0, 0, 6.283); g.stroke(); } }); g.restore();
+      for (let k = 0; k < 6; k++) { const q = r() * 6.28, d = 2.5 + r() * 0.7; g.fillStyle = "rgba(17,18,26,.6)"; g.beginPath(); g.ellipse(P(h.x + Math.cos(q) * d), P(h.y + Math.sin(q) * d), P(0.06 + r() * 0.13), P(0.05 + r() * 0.09), q, 0, 6.283); g.fill(); } }
     if (h.k === "crane") { g.save(); g.translate(P(h.x), P(h.y)); g.lineWidth = 7; g.strokeStyle = "rgba(226,178,52,.85)"; g.setLineDash([16, 12]); g.strokeRect(-P(3), -P(1.5), P(6), P(3)); g.setLineDash([]); g.strokeStyle = "rgba(226,178,52,.35)"; g.lineWidth = 5; g.beginPath(); g.moveTo(-P(3), -P(1.5)); g.lineTo(P(3), P(1.5)); g.moveTo(P(3), -P(1.5)); g.lineTo(-P(3), P(1.5)); g.stroke(); g.restore(); }
     if (h.k === "drum") { g.strokeStyle = "rgba(226,178,52,.35)"; g.lineWidth = 3; g.setLineDash([7, 7]); g.beginPath(); g.arc(P(h.x), P(h.y), P(0.75), 0, 6.283); g.stroke(); g.setLineDash([]); }
   }

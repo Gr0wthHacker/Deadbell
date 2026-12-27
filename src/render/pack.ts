@@ -146,7 +146,8 @@ if ( uFade > 0.0 ) {
   vec3 rel = vWPos - uPlayer - vec3( 0.0, 0.7, 0.0 );
   float t = dot( rel, ax );
   float d = length( rel - ax * t );
-  float hide = smoothstep( 0.5, 1.1, t ) * ( 1.0 - smoothstep( uFadeR * 0.65, uFadeR * 1.25, d ) ) * smoothstep( uPlayer.y + 0.5, uPlayer.y + 0.8, vWPos.y );
+  float hide = smoothstep( 0.5, 1.1, t ) * ( 1.0 - smoothstep( uFadeR * 0.65, uFadeR * 1.25, d ) ) * smoothstep( uPlayer.y + 0.5, uPlayer.y + 0.8, vWPos.y )
+    * smoothstep( -0.1, 0.4, vWPos.z - uPlayer.z ); // the camera looks from the south, so what is north of the player never hides them
   if ( hide * uFade * 0.86 > kBayer( gl_FragCoord.xy ) ) discard;
 }
 #endif

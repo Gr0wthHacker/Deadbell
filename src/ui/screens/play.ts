@@ -1,4 +1,6 @@
 import { JOBS, MIXES, RINGERS, RULES, BIOMES, FOES, type RuleId } from "../../core/data";
+import type { Prize } from "../../core/events";
+import { TITLES, titleOf } from "../../core/events";
 import { FINDS } from "../../core/finds";
 import { itemName, slotName, TIERS, SLOTS } from "../../core/gear";
 import { Act, bestUpgrade, CONTRACT_BY_ID, levelFromXp, matchup, power, powerSources, recommendedPower, routeSwaps } from "../../core/meta";
@@ -11,14 +13,14 @@ import { bar, h, ic, n, screen } from "./dom";
 export function mountHome(root: HTMLElement, app: App): void {
   const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, level = deep ? 31 + s.deepest : s.lineOpen, m = matchup(pw, recommendedPower(level)), up = bestUpgrade(s, app.hall), first = s.stats.runs === 0;
   screen(root, app, { tab: "home", cls: "home" },
-    h("header.top", null, h("button.grow", { onclick: () => app.go("profile") }, h("h3", null, s.name), h("p.sub", null, `${RINGERS[s.ringer].name}, level ${levelFromXp(s.ringerXp[s.ringer]).lv}`)), h("button.iconbtn", { onclick: () => app.go("store"), "aria-label": "Store" }, ic("store")), h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings"))),
+    h("header.top", null, h("button.grow", { onclick: () => app.go("profile") }, h("h3", null, s.name), h("p.sub", null, `${titleOf(s) ? `${titleOf(s)}. ` : ""}${RINGERS[s.ringer].name}, level ${levelFromXp(s.ringerXp[s.ringer]).lv}`)), h("button.iconbtn", { onclick: () => app.go("store"), "aria-label": "Store" }, ic("store")), h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings"))),
     h("button.pw", { onclick: () => app.go("power") }, h("div.home-power", null, h("span.bignum", null, n(pw)), h("h3", null, "Power")), h("p.muted.small", null, "How strong you are. Tap to see what adds to it")),
     h("div.space"),
     h("div.base", null,
       up && up.gain > 0 && !first && h("button.panel", { style: "display:flex;align-items:center;gap:12px;width:calc(100% - 32px)", onclick: () => (up.kind === "build" ? app.go("depot") : app.go("item", up.id)) }, ic("up"), h("div.grow", null, h("h3", null, up.kind === "build" ? `Build the ${up.name}` : `Upgrade your ${up.name}`), h("p.small.good", null, `You can afford it. Adds ${n(up.gain)} Power`)), ic("next", 18)),
       h("div.panel", null, h("div", { style: "display:flex;gap:12px;align-items:center" }, h("div.grow", null, h("h2", { style: "margin:0" }, deep ? `Deep Line, depth ${level - 30}` : `Line ${level}`), h("p.small.muted", null, first ? "Three stops, then the terminus. About 15 minutes" : `${m.word}. ${m.line}`)), h("div.right", null, h("div.num", null, n(recommendedPower(level))), h("div.small.muted", null, "Power needed"))),
         h("button.main", { style: "margin-top:12px", onclick: () => (deep ? app.go("lines") : app.play({ mode: "line", level })) }, ic("tram"), deep ? "Choose the rule" : first ? "Ride the first line" : `Ride line ${level}`)),
-      h("div.links", null, h("button", { onclick: () => app.go("lines") }, ic("map", 22), "All rides"), h("button", { onclick: () => app.go("contracts") }, ic("contract", 22), "Contracts"), h("button", { onclick: () => app.go("ringers") }, ic("person", 22), "Ringers"))));
+      h("div.links", null, h("button", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"), h("button", { onclick: () => app.go("contracts") }, ic("contract", 20), "Contracts"), h("button", { onclick: () => app.go("ringers") }, ic("person", 20), "Ringers"))));
 }
 
 // ------------------------------------------------------------------ every way to play
@@ -31,7 +33,7 @@ export function mountLines(root: HTMLElement, app: App): void {
   const lines = Array.from({ length: Math.min(30, top + 2) }, (_, i) => i + 1).reverse();
   screen(root, app, { title: "Rides", sub: `Your Power is ${n(pw)}`, back: "home", tab: "home" },
     h("h2", null, "Same kit for everyone"),
-    h("div.rows", null, row("bell", "Daily Bell", "One zone. The same for every player today", start("daily"), d), row("flag", "Weekly Line", "Three zones and a boss. Best of three", start("weekly"), w)),
+    h("div.rows", null, row("bell", "Daily Bell", "One zone. The same for every player today", start("daily"), d), row("flag", "Weekly Line", "Three zones and a boss. Best of three", start("weekly"), w), row("trophy", "All contests", "What is on now, and what you can win", () => app.go("events"))),
     h("h2", null, "Your own gear"),
     h("div.rows", null, row("endless", "Long Night", "Last as long as you can in one zone", () => app.play({ mode: "night" })), row("tram", "Single stop", `One zone at line ${top}, about 4 minutes`, () => app.play({ mode: "single", level: top }))),
     deep && [h("h2", null, `Deep Line, depth ${s.deepest + 1}`), h("p.note", { style: "margin-top:0;margin-bottom:10px" }, `Needs ${n(recommendedPower(31 + s.deepest))} Power. Choose the rule for this depth`),
@@ -66,11 +68,12 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
 }
 
 // ------------------------------------------------------------------ coming home
-export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: () => void): void {
+export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: () => void, won?: Prize): void {
   const gain = x.power.after - x.power.before, lv = levelFromXp(app.save.ringerXp[run.equal ? app.save.ringer : run.ringer]);
   const words = run.over === "cleared" ? (run.mode === "night" ? "The night is over" : "The line is clear") : run.over === "home" ? "Home safe" : "You went down";
   screen(root, app, { title: words, sub: `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : ""}. ${n(x.score)} points${x.best ? ", your best yet" : ""}` },
     run.over === "down" && h("p.note", { style: "margin:0 16px 12px" }, "You keep all experience, gear from cleared stops, and half the materials from this one."),
+    won && h("div.panel.prize", null, h("div.line", null, ic("trophy", 32), h("div.grow", null, h("h3", null, `${n(won.marks)} marks won`), won.why.map((t) => h("p.small.muted", null, t)), won.titles.map((t) => h("p.small.gold", null, `New title: ${TITLES[t].name}`))))),
     x.opened.length > 0 && h("div.panel", null, x.opened.map((t) => h("h3.gold", null, t))),
     h("div.panel", null, h("div", { style: "display:flex;align-items:baseline;gap:10px" }, h("span.bignum", { style: "font-size:40px" }, n(x.power.after)), h("h3", null, "Power"), gain > 0 && h("span.good.num", null, `up ${n(gain)}`)),
       h("p.small.muted", { style: "margin-top:8px" }, x.level.after > x.level.before ? `Level ${x.level.after}, up from ${x.level.before}` : `Level ${x.level.after}. ${n(x.xp)} experience earned`), bar(lv.need ? lv.into / lv.need : 1, "b", "To the next level")),

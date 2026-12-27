@@ -6,12 +6,13 @@ import { hallLevel, hallBonus, newGuild, ROOM_IDS, upgradeRoom, roomCost, donate
 import { attackValue, guardValue, levelCap, levelCost, SLOT_IDS, tierCost } from "../src/core/gear";
 import { Rng } from "../src/core/rng";
 
-const LINE_AT_EVEN = 0.4, SLOPE = 5.2, ZONE_MIN = 4.4;
+/** measured with tools/balance.ts: an average player clears about 6 lines in 10 at even Power, 1 in 12 at 0.7, 9 in 10 at 1.4 */
+const LINE_AT_EVEN = 0.58, SLOPE = 6.5, ZONE_MIN = 4;
 /** chance to clear a full line at Power ratio r, spread over four stops */
 const lineChance = (r: number, skill: number) => 1 / (1 + Math.exp(-(Math.log(LINE_AT_EVEN / (1 - LINE_AT_EVEN)) + SLOPE * Math.log(r) + skill)));
 const FAKE = (g: Rng, cleared: boolean, run: Run): ZoneResult => {
-  const kills = Math.round(g.range(90, 210) * (cleared ? 1 : 0.55));
-  return { cleared, died: !cleared, seconds: 250, score: Math.round(kills * 22 + (cleared ? 1800 : 0)), parts: { kills: 0, peals: 0, job: 0, side: 0, caches: 0, time: 0, health: 0, rules: 0 }, kills, hazardKills: Math.round(kills * 0.45), takedowns: g.int(0, 8), killsBy: {}, noise: 0, stirMax: g.int(1, 4), bestPeal: g.int(6, 32), scrap: g.int(28, 52), bronze: g.int(3, 7), meds: g.int(1, 4), rescued: g.chance(0.4) ? g.int(1, 2) : 0, drops: 1, finds: [], level: 3, xp: 0, rerolls: 0, hp: cleared ? g.range(0.3, 0.9) : 0, weapons: run.weapons, bell: run.bell, gadget: run.gadget };
+  const kills = Math.round(g.range(230, 480) * (cleared ? 1 : 0.55));
+  return { cleared, died: !cleared, seconds: 250, score: Math.round(kills * 26 + (cleared ? 1800 : 0)), parts: { kills: 0, peals: 0, job: 0, side: 0, caches: 0, time: 0, health: 0, rules: 0 }, kills, hazardKills: Math.round(kills * 0.45), takedowns: g.int(0, 8), killsBy: {}, noise: 0, stirMax: g.int(1, 4), bestPeal: g.int(6, 32), scrap: g.int(28, 52), bronze: g.int(3, 7), meds: g.int(1, 4), rescued: g.chance(0.4) ? g.int(1, 2) : 0, drops: 1, finds: [], level: 3, xp: 0, rerolls: 0, hp: cleared ? g.range(0.3, 0.9) : 0, weapons: run.weapons, bell: run.bell, gadget: run.gadget };
 };
 /** Sensible spending: wear the best, keep the slots level, build when affordable. */
 export function spend(s: Save, hall = NO_HALL): number {

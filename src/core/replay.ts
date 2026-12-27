@@ -20,17 +20,19 @@ export class Recorder {
   text(): string { this.flush(); this.last = ""; return this.out.join(""); }
 }
 export function* readInputs(s: string): Generator<Input> {
-  if (s.length % 7) throw new Error("bad input record");
+  if (typeof s !== "string" || s.length % 7) throw new Error("bad input record");
   let ticks = 0;
   for (let p = 0; p < s.length; p += 7) {
     const v = [0, 1, 2, 3, 4, 5, 6].map((k) => A.indexOf(s[p + k])); if (v.some((q) => q < 0)) throw new Error("bad input record");
     const i: Input = { dir: v[0], mag: Math.min(2, v[1] & 3) as 0 | 1 | 2, pick: (v[1] >> 2) & 7, b: v[2] | ((v[3] & 3) << 6), dist: (v[3] >> 2) & 15, aim: v[4] };
-    for (let n = v[5] * 64 + v[6]; n > 0; n--) { if (++ticks > MAX_TICKS) throw new Error("too long"); yield i; }
+    let n = v[5] * 64 + v[6]; if (!n) throw new Error("bad input record");
+    for (; n > 0; n--) { if (++ticks > MAX_TICKS) throw new Error("too long"); yield i; }
   }
 }
 export function replayZone(cfg: ZoneConfig, inputs: string): ZoneResult {
   const s = new Sim(cfg);
-  for (const i of readInputs(inputs)) { s.step(i); if (s.over) break; }
+  // the game stops recording on the step that ends the zone, so anything after it was added by hand
+  for (const i of readInputs(inputs)) { if (s.over) throw new Error("the record goes on after the zone ended"); s.step(i); }
   if (!s.over) throw new Error("the record stops before the zone ends");
   return s.result();
 }

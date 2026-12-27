@@ -1,21 +1,22 @@
-/** Builds everything in a zone that does not move, merged into 14 m squares so only what is on screen gets drawn. */
+/** Builds everything in a zone that does not move, merged into 10 m squares so only what is on screen gets drawn. */
 import * as THREE from "three";
 import { LOW, VOID, WALL, type Building, type Zone } from "../core/gen/zone";
 import { kitMaterial, type Pack } from "./pack";
 import { paintGround, type Canvasish } from "./ground";
 
-const Q = Math.PI / 2, CH = 14;
+const Q = Math.PI / 2, CH = 10;
 const SKIN = ["brick", "plaster", "siding", "metal", "shop", "concrete"];
 const TINTS = [0x3d7d8c, 0xb5482f, 0xc89a3a, 0x5d6f7c, 0x7a8a4e, 0x9a5b34, 0x476a9a, 0xb8b0a0];
 const hash = (x: number, y: number, s = 0) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /** Collects transformed copies of kit models and turns them into one mesh. */
 export class Merge {
-  pos: number[][] = []; private parts: { g: THREE.BufferGeometry; m: THREE.Matrix4; tint: number | null }[] = []; nv = 0; ni = 0;
-  add(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number | null = null) { this.parts.push({ g, m: m.clone(), tint }); this.nv += g.attributes.position.count; this.ni += g.index!.count; }
+  pos: number[][] = []; private parts: { g: THREE.BufferGeometry; m: THREE.Matrix4; tint: number | null; cast: boolean }[] = []; nv = 0; ni = 0; /** how many of the first indices belong to things worth a shadow */ castN = 0;
+  add(g: THREE.BufferGeometry, m: THREE.Matrix4, tint: number | null = null, cast = true) { this.parts.push({ g, m: m.clone(), tint, cast }); this.nv += g.attributes.position.count; this.ni += g.index!.count; }
   build(): THREE.BufferGeometry | null {
     if (!this.parts.length) return null;
     const P = new Float32Array(this.nv * 3), N = new Int8Array(this.nv * 4), C = new Uint8Array(this.nv * 4), M = new Uint8Array(this.nv * 4), I = new Uint32Array(this.ni);
+    this.parts.sort((a, b) => Number(b.cast) - Number(a.cast)); this.castN = this.parts.reduce((k, p) => k + (p.cast ? p.g.index!.count : 0), 0);
     let v = 0, q = 0; const nm = new THREE.Matrix3(), c = new THREE.Color();
     for (const { g, m, tint } of this.parts) {
       const e = m.elements, p = g.attributes.position.array as Float32Array, n = g.attributes.normal.array as Int8Array, col = g.attributes.color.array as Uint8Array, mt = g.attributes.mat.array as Uint8Array, ix = g.index!.array, cnt = g.attributes.position.count;
@@ -40,6 +41,16 @@ export function paint(g: THREE.BufferGeometry, col: number, rough = 0.9, glow = 
   g.setAttribute("color", new THREE.BufferAttribute(C, 4, true)); g.setAttribute("mat", new THREE.BufferAttribute(M, 4, true)); g.setAttribute("normal", new THREE.BufferAttribute(N, 4, true)); g.deleteAttribute("uv");
   if (!g.index) { const ix = new Uint16Array(n); for (let i = 0; i < n; i++) ix[i] = i; g.setIndex(new THREE.BufferAttribute(ix, 1)); } return g;
 }
+/** flat on a wall or the floor, or too fine to matter: these are skipped when shadows are drawn, which halves that work */
+const NO_CAST = /^(panel_|rail$|sleepers$|tallgrass$|fern$|door_frame$|roofvent$|antenna$|rubble$)/;
+/** draws only the shadow part of a merged mesh when the shadow map is made */
+function castPart(m: THREE.Mesh, n: number) { const g = m.geometry; if (!n) { m.castShadow = false; return; } if (n >= g.index!.count) return; m.onBeforeShadow = () => g.setDrawRange(0, n); m.onAfterShadow = () => g.setDrawRange(0, Infinity); }
+/** ground past the edge of the zone, close to what the zone's own floor averages out to */
+const BEYOND: Record<string, number> = { oldtown: 0x524e4b, rows: 0x47502f, pinewood: 0x3f4730, port: 0x5e6062, switchyard: 0x5f5b55, galleria: 0x15191a };
+/** One material for every still thing in every zone, so its shader is built once. */
+let KIT: THREE.MeshStandardMaterial | null = null;
+/** Roofs lift away by thinning out in the kit's dot pattern. Blending would need a second shader and a sort. */
+const roofMat = () => kitMaterial({ key: "roof", extend: (s) => { s.fragmentShader = s.fragmentShader.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (opacity < 0.995 && opacity <= kBayer(gl_FragCoord.xy)) discard;"); } });
 const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const at = (x: number, y: number, z: number, r = 0, s = 1) => m4.compose(v1.set(x, y, z), qt.setFromAxisAngle(UP, r), v2.set(s, s, s));
 
@@ -57,19 +68,19 @@ function gable(w: number, d: number, col: number, rows = 7): THREE.BufferGeometr
 }
 
 export interface World { group: THREE.Group; roofs: Map<number, THREE.Mesh>; mats: THREE.Material[]; ground: THREE.Mesh; tris: number; dispose(): void }
-export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, h: number) => Canvasish; ppm?: number; low?: boolean; toTexture: (c: Canvasish) => THREE.Texture }): World {
+export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, h: number) => Canvasish; ppm?: number; low?: boolean; /** thinner grass, for phones */ thin?: boolean; toTexture: (c: Canvasish) => THREE.Texture }): World {
   const group = new THREE.Group(), cells = new Map<number, Merge>(), W = Math.ceil(z.w / CH);
   const put = (name: string | THREE.BufferGeometry, x: number, y: number, h: number, r = 0, s = 1, tint: number | null = null) => {
     const g = typeof name === "string" ? (pack.has(name) ? pack.geometry(name) : null) : name; if (!g) return;
-    const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); c.add(g, at(x, h, y, r, s), tint);
+    const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); c.add(g, at(x, h, y, r, s), tint, y <= z.h && !(typeof name === "string" && NO_CAST.test(name)));
   };
   const sol = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? WALL : z.solid[y * z.w + x]), room = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? 0 : z.room[y * z.w + x]);
   const dark = z.spec.time;
   const lit = (a: number) => a < (dark === 3 ? 0.1 : dark === 1 ? 0.3 : 0.2);
 
   // ---------------- buildings
-  const capCol = [0x4a3a36, 0x57504a, 0x4c4238, 0x3f474c, 0x4a4038, 0x4b4d4e], roofCol = [0x7c4636, 0x5d6468, 0x6e4a38, 0x4d6068, 0x54585e, 0x66686a];
-  const roofs = new Map<number, THREE.Mesh>(), kit = kitMaterial({ side: THREE.FrontSide }), roofMats: THREE.Material[] = [];
+  const capCol = [0x4a3a36, 0x57504a, 0x4c4238, 0x4a4744, 0x4a4038, 0x504c48], roofCol = [0x7c4636, 0x67625c, 0x6e4a38, 0x5e6460, 0x645d55, 0x706a62];
+  const roofs = new Map<number, THREE.Mesh>(), kit = (KIT ??= kitMaterial({ side: THREE.FrontSide })), roofMats: THREE.Material[] = [];
   const face = (b: Building, x: number, y: number, r: number, along: number, span: number, h: number, level: number, door: boolean) => {
     const st = b.kind === "house" || b.kind === "home" || b.kind === "cabin" || b.kind === "shed" ? SKIN[b.style] : b.style === 4 && level > 0 ? "brick" : b.style === 4 && r !== 0 ? "plaster" : SKIN[b.style], a = hash(Math.floor(x * 7), Math.floor(y * 7), level + 3);
     let v = "plain"; const edge = along === 0 || along === span - 1;
@@ -90,12 +101,12 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
         if (edge && p === x && out(-1, 0)) face(b, p, q + 0.5, -Q, q - y, h, 0, 0, false); else if (inn(-1, 0)) put("panel_plaster_plain", p, q + 0.5, 0, -Q);
         if (edge && p === x + w - 1 && out(1, 0)) face(b, p + 1, q + 0.5, Q, q - y, h, 0, 0, false); else if (inn(1, 0)) put("panel_plaster_plain", p + 1, q + 0.5, 0, Q);
       }
-      // roof on its own so it can lift away
+      // roof on its own so it can lift away. The mall has none: from above you look down into every shop
+      if (z.spec.biome === "galleria") continue;
       const mg = new Merge(); if (gab) mg.add(gable(w, h, b.kind === "cabin" ? 0x5b4a3a : [0x7c4636, 0x56656c, 0x6b5144][Math.floor(g0 * 3)]), at(cx, 2.72, cy));
-      else if (z.spec.biome === "galleria") mg.add(slab(w - 0.05, 0.12, h - 0.05, 0x3c4648, 0.8), at(cx, 2.7, cy));
       else { mg.add(slab(w, 0.16, h, roofCol[st], 0.95), at(cx, 2.7, cy)); const rim = capCol[st]; mg.add(slab(w + 0.1, 0.3, 0.22, rim), at(cx, 2.8, y + 0.1)); mg.add(slab(w + 0.1, 0.3, 0.22, rim), at(cx, 2.8, y + h - 0.1)); mg.add(slab(0.22, 0.3, h, rim), at(x + 0.1, 2.8, cy)); mg.add(slab(0.22, 0.3, h, rim), at(x + w - 0.1, 2.8, cy)); for (let k = 0; k < Math.floor((w * h) / 26); k++) { const n = ["ac", "roofvent", "skylight", "antenna", "roofvent"][Math.floor(hash(k, x, y) * 5)]; if (pack.has(n)) mg.add(pack.geometry(n), at(x + 1.3 + hash(k, 1, x) * (w - 2.6), 2.86, y + 1.2 + hash(k, 2, y) * (h - 2.4), Math.floor(hash(k, 3, x) * 4) * Q)); } }
       if (gab && pack.has("chimney") && b.kind !== "shed") mg.add(pack.geometry("chimney"), at(cx + w * 0.22, 3.1 + Math.min(w, h) * 0.12, cy - h * 0.14));
-      const rg = mg.build(); if (rg) { const mat = kitMaterial({ transparent: false, key: "roof" }); const mesh = new THREE.Mesh(rg, mat); mesh.castShadow = mesh.receiveShadow = true; roofs.set(b.id, mesh); roofMats.push(mat); group.add(mesh); }
+      const rg = mg.build(); if (rg) { const mat = roofMat(); const mesh = new THREE.Mesh(rg, mat); mesh.castShadow = mesh.receiveShadow = true; roofs.set(b.id, mesh); roofMats.push(mat); group.add(mesh); }
     } else {
       put(slab(w - 0.02, ht, h - 0.02, 0x5f5a54), cx, cy, 0);
       for (let l = 0; l < levels; l++) { for (let p = x; p < x + w; p++) if (sol(p, y + h) !== WALL || l > 0 || room(p, y + h) === 0) face(b, p + 0.5, y + h, 0, p - x, w, l * 2.7, l, false); for (let q = y; q < y + h; q++) { if (sol(x - 1, q) !== WALL || l > 0) face(b, x, q + 0.5, -Q, q - y, h, l * 2.7, l, false); if (sol(x + w, q) !== WALL || l > 0) face(b, x + w, q + 0.5, Q, q - y, h, l * 2.7, l, false); } }
@@ -112,6 +123,8 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
   // ---------------- props
   let rimI = 0;
   for (const p of z.props) {
+    // the homebound tram pulls in here, so nothing of the zone's border may stand in its way
+    if (p.y < 1.2 && p.y > z.exit.y - 6.4 && Math.abs(p.x - z.exit.x) < 10) continue;
     let r = -p.r, k = p.k, tint: number | null = null, h = 0, s = p.s, x = p.x, y = p.y;
     if (k === "doorway") { const v = Math.abs(p.r) > 0.1; put("door_frame", x, y + (v ? 0 : 0.5), 0, v ? Q : 0); continue; }
     if (k === "rimhouse") { const L = x < 1 ? Q : x > z.w - 1 ? -Q : y < 1 ? 0 : Math.PI; if (L === Math.PI) { continue; } const n = ["rimhouse_a", "rimhouse_b", "rimhouse_c"][rimI++ % 3]; put(n, x + (L === 0 ? 1.5 : L === Q ? -1.2 : 1.2), y + (L === 0 ? -1.3 : 1.5), 0, L); continue; }
@@ -122,7 +135,7 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
     if (k.startsWith("pine") || k === "tree_oak" || k === "bush") s *= 0.9 + hash(x, y, 4) * 0.25;
     put(k, x, y, h, r, s, tint);
   }
-  for (let y = 0; y < z.h; y++) for (let x = 0; x < z.w; x++) { if (z.tall[y * z.w + x] && !z.solid[y * z.w + x]) for (let k = 0; k < (opts.low ? 1 : 2); k++) put("tallgrass", x + 0.25 + hash(x, y, k) * 0.5, y + 0.25 + hash(y, x, k) * 0.5, 0, hash(x, y, k + 7) * 6.28, 0.8 + hash(x, y, k + 9) * 0.5); }
+  for (let y = 0; y < z.h; y++) for (let x = 0; x < z.w; x++) { if (z.tall[y * z.w + x] && !z.solid[y * z.w + x]) for (let k = 0; k < (opts.thin ? 1 : 2); k++) put("tallgrass", x + 0.25 + hash(x, y, k) * 0.5, y + 0.25 + hash(y, x, k) * 0.5, 0, hash(x, y, k + 7) * 6.28, (opts.thin ? 1.05 : 0.8) + hash(x, y, k + 9) * 0.5); }
   // what lies beyond the near edge, kept low so it never hides the street
   { const far = z.h + 2.4, rc = [0x7c4636, 0x56656c, 0x6b5144, 0x5b4a3a]; const b = z.spec.biome;
     if (b === "oldtown" || b === "rows" || b === "galleria") for (let x = -6, i = 0; x < z.w + 6; i++) { const w = 6 + Math.floor(hash(i, 3) * 4), d = 6 + hash(i, 4) * 2; const f = b === "galleria" || (b === "oldtown" && hash(i, 6) < 0.4); put(slab(w - 0.3, 2.1, d, b === "galleria" ? 0x4a5054 : 0x5f5048), x + w / 2, far + d / 2, 0); if (f) { put(slab(w, 0.3, d + 0.2, roofCol[i % 6]), x + w / 2, far + d / 2, 2.1); put(["ac", "skylight", "roofvent", "tank"][i % 4], x + w * 0.4, far + d * 0.5, 2.4, 0); put("roofvent", x + w * 0.75, far + d * 0.35, 2.4); } else { put(gable(w - 0.3, d, rc[i % 4]), x + w / 2, far + d / 2, 2.1); put("chimney", x + w * 0.7, far + d * 0.36, 3.5); } x += w + (b === "rows" ? 2 : 0.2); }
@@ -131,13 +144,13 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
     else for (let x = -4; x < z.w + 6; x += 4) for (const q of [4, 8]) { put("rail", x, z.h + q, 0); if (hash(x, q) < 0.22) put("flatwagon", x, z.h + q, 0.1); }
   }
   let tris = 0;
-  for (const c of cells.values()) { const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; group.add(m); }
+  for (const c of cells.values()) { const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; castPart(m, c.castN); group.add(m); }
 
   // ---------------- ground
   const gp = paintGround(z, opts.makeCanvas, opts.ppm ?? 24), tex = opts.toTexture(gp.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const wet = z.spec.rules.includes("downpour"), gm = new THREE.MeshStandardMaterial({ map: tex, roughness: wet ? 0.35 : 0.92, metalness: wet ? 0.12 : 0 });
   const gg = new THREE.PlaneGeometry(z.w, z.h).rotateX(-Q); const ground = new THREE.Mesh(gg, gm); ground.position.set(z.w / 2, 0, z.h / 2); ground.receiveShadow = true; group.add(ground);
-  const out = new THREE.Mesh(new THREE.PlaneGeometry(z.w + 90, z.h + 90).rotateX(-Q), new THREE.MeshStandardMaterial({ color: z.spec.biome === "pinewood" || z.spec.biome === "rows" ? 0x39422c : z.spec.biome === "galleria" ? 0x15191a : 0x3b3d3e, roughness: 1 })); out.position.set(z.w / 2, -0.06, z.h / 2); out.receiveShadow = true; group.add(out);
-  const mats: THREE.Material[] = [kit, gm, ...roofMats]; void LOW; void VOID;
+  const out = new THREE.Mesh(new THREE.PlaneGeometry(z.w + 90, z.h + 90).rotateX(-Q), new THREE.MeshStandardMaterial({ color: BEYOND[z.spec.biome] ?? 0x4c4a47, roughness: 1 })); out.position.set(z.w / 2, -0.07, z.h / 2); out.receiveShadow = true; group.add(out);
+  const mats: THREE.Material[] = [gm, out.material as THREE.Material, ...roofMats]; void LOW; void VOID;
   return { group, roofs, mats, ground, tris, dispose() { group.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); for (const m of mats) m.dispose(); tex.dispose(); group.removeFromParent(); } };
 }

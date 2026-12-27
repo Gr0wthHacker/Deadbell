@@ -5,7 +5,7 @@ import type { Run } from "../src/core/route";
 
 export interface Player { id: string; tokenHash: string; name: string; save: Save; guild: string | null; version: number; hidden: boolean; strikes: number; made: number; seen: number }
 export interface Ticket { id: string; player: string; run: Run; version: string; made: number; guild: string | null }
-export interface ScoreRow { board: string; key: string; bracket: string; player: string; name: string; value: number; at: number; run: { start: Run; picked: number[]; inputs: string[]; version: string } | null }
+export interface ScoreRow { board: string; key: string; bracket: string; player: string; name: string; value: number; at: number; run: { start: Run; picked: number[]; inputs: string[]; swaps?: number[]; version: string } | null }
 export interface Report { target: string; by: string; why: string; at: number; done: boolean }
 export class Conflict extends Error {}
 
@@ -29,6 +29,8 @@ export interface Store {
   countScores(board: string, key: string, bracket: string): Promise<number>;
   addGuild(g: Guild): Promise<void>;
   guild(id: string): Promise<{ g: Guild; version: number } | null>;
+  /** The guild with this invite code. */
+  guildByCode(code: string): Promise<{ g: Guild; version: number } | null>;
   putGuild(g: Guild, version: number): Promise<void>;
   deleteGuild(id: string): Promise<void>;
   guilds(): Promise<Guild[]>;
@@ -62,6 +64,7 @@ export class MemoryStore implements Store {
   async countScores(b: string, k: string, br: string) { return this.list(b, k, br, false).length; }
   async addGuild(g: Guild) { this.gs.set(g.id, { g: copy(g), version: 1 }); }
   async guild(id: string) { const g = this.gs.get(id); return g ? copy(g) : null; }
+  async guildByCode(code: string) { for (const x of this.gs.values()) if (x.g.code === code) return copy(x); return null; }
   async putGuild(g: Guild, version: number) { const o = this.gs.get(g.id); if (!o || o.version !== version) throw new Conflict(); this.gs.set(g.id, { g: copy(g), version: version + 1 }); }
   async deleteGuild(id: string) { this.gs.delete(id); }
   async guilds() { return [...this.gs.values()].map((x) => copy(x.g)); }

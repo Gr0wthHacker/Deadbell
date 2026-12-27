@@ -7,35 +7,35 @@ import { Draft, LOW, OPEN, S, WALL, type Site, type Zone, type ZoneSpec } from "
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
 const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
 
+const RING = 15, ring: number[][] = Array.from({ length: RING }, () => []), fill = new Int32Array(RING); // kept between calls: this runs many times a second
 /** Walking distance from one cell to every other, in tenths of a meter. 65535 = can't get there. */
 export function walk(solid: Uint8Array, w: number, h: number, sx: number, sy: number, out: Uint16Array = new Uint16Array(w * h), skip?: Uint8Array): Uint16Array {
   out.fill(65535);
-  const s = sy * w + sx;
+  const s = sy * w + sx, last = w * (h - 1);
   if (solid[s]) return out;
-  // two-cost ring buffer (10 straight, 14 diagonal)
-  const B = 15, q: number[][] = Array.from({ length: B }, () => []);
-  out[s] = 0; q[0].push(s);
-  let left = 1, c = 0;
-  while (left > 0) {
-    const b = q[c % B];
-    for (let k = 0; k < b.length; k++) {
-      const i = b[k]; left--;
-      if (out[i] !== c) continue;
-      const x = i % w, y = (i - x) / w;
-      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
-        if (!ox && !oy) continue;
-        const xx = x + ox, yy = y + oy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const j = yy * w + xx;
-        if (solid[j] || (skip && skip[j])) continue;
-        if (ox && oy && (solid[y * w + xx] || solid[yy * w + x])) continue; // no cutting corners
-        const v = c + (ox && oy ? 14 : 10);
-        if (v < out[j] && v < 65000) { out[j] = v; q[v % B].push(j); left++; }
+  // one bucket for each distance; a step costs 10 straight or 14 across a corner
+  out[s] = 0; ring[0][0] = s; let left = 1;
+  fill.fill(0); fill[0] = 1;
+  for (let c = 0; left > 0 && c < 64980; c++) {
+    const b = c % RING, n = fill[b]; if (!n) continue;
+    const q = ring[b], b1 = (c + 10) % RING, b2 = (c + 14) % RING, q1 = ring[b1], q2 = ring[b2], v1 = c + 10, v2 = c + 14; let n1 = fill[b1], n2 = fill[b2];
+    for (let k = 0; k < n; k++) {
+      const i = q[k]; if (out[i] !== c) continue;
+      const x = i % w, W = x > 0 && !solid[i - 1], E = x < w - 1 && !solid[i + 1], N = i >= w && !solid[i - w], D = i < last && !solid[i + w];
+      if (W && v1 < out[i - 1] && !(skip && skip[i - 1])) { out[i - 1] = v1; q1[n1++] = i - 1; }
+      if (E && v1 < out[i + 1] && !(skip && skip[i + 1])) { out[i + 1] = v1; q1[n1++] = i + 1; }
+      if (N) { // never across the corner of a wall
+        const j = i - w; if (v1 < out[j] && !(skip && skip[j])) { out[j] = v1; q1[n1++] = j; }
+        if (W && v2 < out[j - 1] && !solid[j - 1] && !(skip && skip[j - 1])) { out[j - 1] = v2; q2[n2++] = j - 1; }
+        if (E && v2 < out[j + 1] && !solid[j + 1] && !(skip && skip[j + 1])) { out[j + 1] = v2; q2[n2++] = j + 1; }
+      }
+      if (D) {
+        const j = i + w; if (v1 < out[j] && !(skip && skip[j])) { out[j] = v1; q1[n1++] = j; }
+        if (W && v2 < out[j - 1] && !solid[j - 1] && !(skip && skip[j - 1])) { out[j - 1] = v2; q2[n2++] = j - 1; }
+        if (E && v2 < out[j + 1] && !solid[j + 1] && !(skip && skip[j + 1])) { out[j + 1] = v2; q2[n2++] = j + 1; }
       }
     }
-    b.length = 0;
-    c++;
-    if (c > 64000) break;
+    left += n1 - fill[b1] + n2 - fill[b2] - n; fill[b1] = n1; fill[b2] = n2; fill[b] = 0;
   }
   return out;
 }
@@ -47,16 +47,17 @@ export function clearance(solid: Uint8Array, w: number, h: number): Uint8Array {
   return c;
 }
 
-export interface Report { ok: boolean; why: string; openShare: number; walkLen: number; narrow: boolean; deadEnds: number; nearHazards: number }
+export interface Report { ok: boolean; playable: boolean; why: string; openShare: number; walkLen: number; narrow: boolean; deadEnds: number; nearHazards: number }
 
 export function buildZone(spec: ZoneSpec): Zone {
-  let last: Zone | null = null;
-  for (let t = 0; t < 12; t++) {
+  let last: Zone | null = null, soft: Zone | null = null;
+  for (let t = 0; t < 24; t++) {
     const { zone, rep } = attempt(spec, t);
     last = zone;
     if (rep.ok) return zone;
+    if (rep.playable) soft ??= zone; // breaks a taste rule only: better than nothing
   }
-  return last!;
+  return soft ?? last!;
 }
 
 export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } {
@@ -67,7 +68,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const d = new Draft(w, h, g, GROUND[spec.biome]);
   GEN[spec.biome](d);
   const n = w * h;
-  const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
+  const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, playable: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
 
   // keep only the biggest connected floor; seal the rest
   const comp = new Int32Array(n).fill(-1);
@@ -78,7 +79,15 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     while (st.length) { const j = st.pop()!; c++; const x = j % w; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < n && !d.solid[k] && comp[k] < 0) { comp[k] = cid; st.push(k); } }
     if (c > bestN) { bestN = c; best = cid; } cid++;
   }
-  const inMain = (x: number, y: number) => d.inb(x, y) && comp[d.i(x, y)] === best;
+  // a building nobody can enter becomes a closed one; other cut-off corners are blocked
+  for (const b of d.buildings) if (b.open) {
+    let c = 0; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (comp[d.i(x, y)] === best) c++;
+    if (c >= 6) continue;
+    b.open = false; d.rectSolid(b.x, b.y, b.w, b.h, WALL);
+    d.props = d.props.filter((p) => p.x < b.x || p.y < b.y || p.x > b.x + b.w || p.y > b.y + b.h);
+  }
+  for (let i = 0; i < n; i++) if (!d.solid[i] && comp[i] !== best) d.solid[i] = LOW;
+  const inMain = (x: number, y: number) => d.inb(x, y) && comp[d.i(x, y)] === best && d.solid[d.i(x, y)] !== WALL;
   if (bestN < n * 0.3) return bad("too little floor");
   const clr = clearance(d.solid, w, h);
 
@@ -89,9 +98,11 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   if (cand.length < 8) return bad("no open ground");
   const rimD = (p: { x: number; y: number }) => Math.min(p.x, p.y, w - p.x, h - p.y);
   const starts = [...cand].sort((a, b) => rimD(a) - rimD(b)).slice(0, 12);
-  const start = g.pick(starts);
-  const field = walk(d.solid, w, h, start.x, start.y);
-  const exits = cand.filter((c) => { const v = field[d.i(c.x, c.y)]; return v >= 460 && v < 65535; });
+  let start = starts[0], field = new Uint16Array(n), exits: typeof cand = [];
+  for (let k = 0; k < 5 && !exits.length; k++) {
+    start = g.pick(starts); walk(d.solid, w, h, start.x, start.y, field);
+    exits = cand.filter((c) => { const v = field[d.i(c.x, c.y)]; return v >= 460 && v < 65535; });
+  }
   if (!exits.length) return bad("no far tram stop");
   exits.sort((a, b) => field[d.i(b.x, b.y)] - field[d.i(a.x, a.y)]);
   const exit = g.pick(exits.slice(0, Math.max(3, exits.length >> 1)));
@@ -99,12 +110,14 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   for (const [ox, oy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (!d.sol(exit.x + ox, exit.y + oy)) { d.block("tram_post", exit.x + ox, exit.y + oy); break; }
   d.lamps.push({ x: exit.x + 0.5, y: exit.y - 1.5, c: 0, on: true, ht: 3 });
 
-  // sites
+  // sites, placed so that the way start, job, tram is a real trip
+  const back = walk(d.solid, w, h, exit.x, exit.y);
+  let trip = spec.job === "gather" || spec.job === "endless" || spec.job === "boss" ? 0 : 750;
   const taken: { x: number; y: number; r: number }[] = [{ ...start, r: 13 }, { ...exit, r: 8 }];
   const spot = (minWalk: number, sep: number, cl: number, inside: boolean | null, tries = 1600): { x: number; y: number } | null => {
     for (let k = 0; k < tries; k++) {
       const x = g.int(3, w - 4), y = g.int(3, h - 4), i = d.i(x, y);
-      if (!inMain(x, y) || d.solid[i] || clr[i] < cl || field[i] === 65535 || field[i] < minWalk || onRail(d, y)) continue;
+      if (!inMain(x, y) || d.solid[i] || clr[i] < cl || field[i] === 65535 || field[i] < minWalk || field[i] + back[i] < trip || d.keep[i] || onRail(d, y)) continue;
       if (inside !== null && (d.room[i] > 0) !== inside) continue;
       if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < Math.max(s.r, sep) ** 2)) continue;
       return { x, y };
@@ -116,7 +129,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     let p = spot(minWalk, sep, cl, inside) ?? spot(minWalk * 0.6, sep * 0.6, Math.max(2, cl - 1), null);
     if (!p) return false;
     if (solidAt) d.set(p.x, p.y, solidAt);
-    sites.push({ k, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 6 });
+    sites.push({ k, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 6 }); trip = 0;
     return true;
   };
   let ok = true;
@@ -132,6 +145,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     default: break;
   }
   if (!ok) return bad("no room for the job");
+  trip = 0;
   const nSide = spec.job === "boss" || spec.job === "endless" ? 1 : g.int(1, 2);
   for (let k = 0; k < nSide; k++) { const p = spot(90, 11, 2, null); if (p) { const kk = k ? "radio" : "stash"; d.set(p.x, p.y, LOW); sides.push({ k: kk, x: p.x + 0.5, y: p.y + 0.5 }); taken.push({ ...p, r: 5 }); } }
 
@@ -144,17 +158,29 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     gathers.push({ x: x + 0.5, y: y + 0.5, c: clr[i] });
   }
   // hazards near them
+  let live = new Uint8Array(n); const liveR = spec.rules.includes("downpour") ? 3.6 : 2.7, probe = new Uint16Array(n); // ground that live cables cover
   const addHaz = (k: "drum" | "cable" | "oil" | "crane" | "gas", p: { x: number; y: number }): boolean => {
     for (let q = 0; q < 24; q++) {
       const x = Math.floor(p.x + g.range(-3.4, 3.4)), y = Math.floor(p.y + g.range(-3.4, 3.4));
       if (!d.inb(x, y) || !inMain(x, y) || onRail(d, y)) continue;
       const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
       if (!d.free(x - 1, y - 1, 3, 3, false) || clr[d.i(x, y)] < Math.min(3, need)) continue;
-      if (d.hazards.some((z) => (z.x - x) ** 2 + (z.y - y) ** 2 < 9) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
+      if (k === "crane") { // its load blocks three by six meters when it lands, so there must be a way round and nothing to bury
+        let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)]) room = false;
+        if (!room || taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 36)) continue;
+      }
+      if (d.hazards.some((z) => (z.x - x) ** 2 + (z.y - y) ** 2 < (z.k === "crane" || k === "crane" ? 49 : 9)) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
+      if (k === "cable") { // it may never be the only way through
+        const next = live.slice(); for (let b = Math.max(0, y - 4); b <= Math.min(h - 1, y + 4); b++) for (let a = Math.max(0, x - 4); a <= Math.min(w - 1, x + 4); a++) if ((a - x) ** 2 + (b - y) ** 2 < liveR * liveR) next[b * w + a] = 1;
+        walk(d.solid, w, h, start.x, start.y, probe, next);
+        let cut = false; for (let i = 0; i < n && !cut; i++) if (field[i] < 65535 && !d.solid[i] && !next[i] && probe[i] === 65535) cut = true;
+        if (cut) continue; live = next;
+      }
       if (k === "drum" || k === "gas") d.set(x, y, LOW);
       const r = g.int(0, 3) * (Math.PI / 2);
       if (k === "cable") { d.set(x, y, LOW); }
       d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r });
+      if (k === "crane") taken.push({ x, y, r: 6 });
       return true;
     }
     return false;
@@ -194,24 +220,24 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     const pack = f === "drifter" ? g.int(1, 4) : f === "skitter" ? g.int(2, 3) : 1;
     for (let q = 0; q < pack; q++) {
       const x = p.x + 0.5 + (q ? g.range(-1.6, 1.6) : 0), y = p.y + 0.5 + (q ? g.range(-1.6, 1.6) : 0);
-      if (!inMain(Math.floor(x), Math.floor(y)) || d.solid[d.i(Math.floor(x), Math.floor(y))]) continue;
+      if (!inMain(Math.floor(x), Math.floor(y)) || d.solid[d.i(Math.floor(x), Math.floor(y))] || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156) continue;
       foes.push({ k: f, x, y, sleep: f === "low" || g.chance(0.5) }); budget -= FOES[f].cost;
     }
   }
-  if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))]) foes.push({ k: "drifter", x, y, sleep: true }); }
+  if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))] && (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 >= 156) foes.push({ k: "drifter", x, y, sleep: true }); }
 
   // checks
   const f2 = walk(d.solid, w, h, start.x, start.y);
   const reach = (x: number, y: number) => { for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const xx = Math.floor(x) + ox, yy = Math.floor(y) + oy; if (d.inb(xx, yy) && f2[d.i(xx, yy)] < 65535) return f2[d.i(xx, yy)]; } return -1; };
   let open = 0; for (let i = 0; i < n; i++) if (!d.solid[i]) open++;
   const openShare = open / n;
-  let walkLen = 0, cur = start as { x: number; y: number }, left = sites.map((s) => s), why = "";
-  for (const s of [...sites, ...caches, ...sides, { k: "", ...exit }]) if (reach(s.x, s.y) < 0) why = "something can't be reached";
+  let walkLen = 0, cur = start as { x: number; y: number }, left = sites.map((s) => s), why = "", playable = true;
+  for (const s of [...sites, ...caches, ...sides, ...d.hazards, { k: "", ...exit }]) if (reach(s.x, s.y) < 0) { why = "something can't be reached"; playable = false; }
   while (left.length) { const fl = walk(d.solid, w, h, ...near(d, cur)); let bi = 0, bv = 1e9; left.forEach((s, i) => { const v = nearVal(d, fl, s); if (v < bv) { bv = v; bi = i; } }); walkLen += bv / 10; cur = left[bi]; left.splice(bi, 1); }
   { const fl = walk(d.solid, w, h, ...near(d, cur)); walkLen += nearVal(d, fl, exit) / 10; }
-  if (openShare < 0.35 || openShare > 0.78) why = "floor share";
+  if (openShare < 0.35 || openShare > 0.79) why = "floor share";
   if (walkLen > 290) why = "too far";
-  if (walkLen < 70) why = "too close";
+  if (walkLen < (sites.length ? 68 : 45)) why = "too close";
   // a second way round: block the middle of the shortest way and try again
   const block = new Uint8Array(n);
   { let x = exit.x, y = exit.y; const tot = f2[d.i(x, y)];
@@ -222,10 +248,10 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   if (nearHazards + d.rails.length * 2 < 3) why = "too few hazards";
   const deadEnds = countDeadEnds(d);
   if (deadEnds > 6) why = "dead ends";
-  if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 100)) why = "crowded start";
+  if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 144)) why = "crowded start";
   const zone = finish(d, spec, t, { x: start.x + 0.5, y: start.y + 0.5 }, { x: exit.x + 0.5, y: exit.y + 0.5 }, foes, edges, narrow, gathers);
   zone.sites = sites; zone.sides = sides; zone.caches = caches;
-  return { zone, rep: { ok: !why, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
+  return { zone, rep: { ok: !why, playable, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
 }
 function onRail(d: Draft, y: number) { return d.rails.some((r) => Math.abs(r.y - y - 0.5) < 2.6); }
 function near(d: Draft, p: { x: number; y: number }): [number, number] {

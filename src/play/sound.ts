@@ -44,5 +44,7 @@ export class Sounds {
     for (const q of s.sites) { if (q.k === "vault" && q.on && !q.done && q.foe < 1) L("drill", "z:vault", q.x, q.y, 0.8); if (q.k === "bigbell" && !q.done) L("bigbellring", "z:big", q.x, q.y, 0.9); } s.trams.forEach((q, i) => L("trampass", "z:t" + i, q.x, q.y, 1)); if (s.tramHere) L("tramidle", "z:tram", s.zone.exit.x, s.zone.exit.y, 0.7); if (s.hp < s.maxHp * 0.28 && !s.over) L("heartbeat", "z:heart", s.x, s.y, 0.8);
     const key = [...want.keys()].sort().join(); if (key !== this.last) { for (const id of this.last.split(",")) if (id && !want.has(id)) a.stopLoop(id, 0.25); this.last = key; } for (const g of want.values()) g();
   }
+  /** quiet while the game stands still. The loops start again with the next frame */
+  hush() { this.a.stopLoops("", 0.2); this.last = ""; this.left = 0; }
   end() { this.a.stopLoops("", 0.4); this.last = ""; this.a.setHidden(false); }
 }

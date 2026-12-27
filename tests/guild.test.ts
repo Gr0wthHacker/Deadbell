@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as G from "../src/core/guild";
-import { LocalProvider, BOARDS, type KV } from "../src/core/boards";
+import { LocalProvider, BOARDS, parFor, type KV } from "../src/core/boards";
+import { eventsNow, prizeSteps } from "../src/core/events";
 import { newSave, NO_HALL, power } from "../src/core/meta";
-import { applyResult, bank, pickOffer, startRun } from "../src/core/route";
+import { applyResult, bank, pickOffer, rerollRoute, startRun } from "../src/core/route";
 import { fakeZone } from "./meta_fake";
 
 const MON = Date.UTC(2026, 11, 28, 12), THU = MON + 3 * 864e5, SUN = MON + 6 * 864e5;
@@ -70,5 +71,48 @@ describe("on-device boards and practice guilds", () => {
     const stop = G.warStops(g.war!.key, g.war!.pair, g.war!.bracket)[4], w = startRun(s, { mode: "war", now: THU, war: { stop, bracket: g.war!.bracket } }); const c = pickOffer(w, 0); expect(c.spec.seed).toBe(stop.spec.seed); applyResult(w, fakeZone(c, "win 90000")); await p.submit(w, s, THU); g = (await p.guild(s, THU))!; expect(G.warTally(g.war!).held[4]).toBe("ours");
     const again = new LocalProvider(kv); expect((await again.guild(s, SUN))!.rooms.armory).toBe(1); g = (await again.guild(s, MON + 7 * 864e5))!; expect(g.war).toBeNull(); expect(g.week).toBe("2027-W01"); expect(g.log.some((l) => /Bell War/.test(l.text))).toBe(true);
     expect(await again.act(s, { a: "leave" }, SUN)).toBe(""); expect(await again.guild(s, SUN)).toBeNull();
+  });
+});
+describe("running a guild", () => {
+  it("settings are the Keeper's, and stay inside the lists", () => {
+    const g = guild("a", 3); G.setRole(g, "a0", "a1", "warden", MON); expect(G.setSettings(g, "a1", { motto: 1 })).toMatch(/Keeper/); expect(G.setSettings(g, "a0", { join: "request", minPower: 350, motto: 2 })).toBe(""); expect(g).toMatchObject({ join: "request", minPower: 350, motto: 2 }); expect(G.setSettings(g, "a0", { motto: -1 })).toBe(""); expect(G.MOTTOS[g.motto!]).toBeUndefined();
+    for (const bad of [{ join: "x" }, { minPower: -1 }, { minPower: NaN }, { motto: 99 }, { motto: 1.5 }, { banner: { shape: 0, ink: 0, ground: 9, mark: 0 } }, { banner: null }]) expect(G.setSettings(g, "a0", bad as any)).not.toBe(""); expect(g.minPower).toBe(350);
+  });
+  it("handing over leaves one Keeper, and never a practice player", () => { const g = guild("a", 3); g.members[2].bot = true; expect(G.setRole(g, "a0", "a2", "keeper", MON)).toMatch(/practice/); expect(G.setRole(g, "a0", "a1", "keeper", MON)).toBe(""); expect(g.members.map((m) => m.role)).toEqual(["warden", "keeper", "ringer"]); });
+  it("a code opens a closed door but not a full or early one", () => { const g = guild("a", 2); g.join = "closed"; g.minPower = 900; expect(G.join(g, { ...person("q"), line: 5 }, MON)).not.toBe(""); expect(G.join(g, { ...person("q"), line: 2 }, MON, true)).toMatch(/line 3/); expect(G.join(g, { ...person("q"), line: 5 }, MON, true)).toBe(""); expect(G.join(guild("f", 30), { ...person("q"), line: 5 }, MON, true)).toMatch(/full/); expect(G.readCode(" ab-cd 2345x")).toBe("ABCD2345"); });
+  it("room text says what the numbers do", () => {
+    const g = guild("a", 1); g.rooms.armory = 7; g.rooms.maproom = 9; const m = { ...g.members[0], joined: MON - 864e5 }, t = G.tenure(m.joined, MON), b = G.hallBonus(g, m, MON);
+    expect(G.roomGives("armory", 7, t)).toBe(`${Math.round(b.dmg * 1e4) / 100}% more damage`); expect(G.roomGives("maproom", 9, t)).toBe("1 route reroll a run"); expect(G.roomGives("maproom", 4, 1)).toBe(""); expect(G.roomGives("library", 0, 1)).toBe(""); expect(G.roomNext("maproom", 9)).toBe("One more route reroll"); expect(G.roomNext("maproom", 0)).toMatch(/^5 levels/);
+    const step = (id: G.RoomId, k: keyof typeof b, each: number) => { const x = guild("x", 1), y = guild("x", 1); y.rooms[id] = 1; expect(G.hallBonus(y, y.members[0], MON)[k] - G.hallBonus(x, x.members[0], MON)[k]).toBeCloseTo(each / 100, 6); expect(G.roomNext(id, 0)).toContain(`${each}%`); };
+    step("armory", "dmg", 1.2); step("infirmary", "hp", 1.2); step("belltower", "bellTime", 0.75); step("belltower", "bellCd", 0.5); step("foundry", "discount", 1); step("library", "xp", 1); step("kitchen", "heal", 1); step("kitchen", "loot", 0.5); step("trophies", "hazard", 0.75);
+  });
+  it("prizes go to those who took part", () => { const g = guild("a", 4); G.raidHit(g, "a1", 5, MON); G.raidHit(g, "a2", g.raid!.pool, MON); G.raidHit(g, "a3", 5, MON); G.raidHit(g, "a3", 5, MON); expect(Object.keys(g.owed!).sort()).toEqual(["a1", "a2", "a3"]); expect(g.owed!.a3.marks).toBe(G.RAID_PAY); expect(G.claim(g, "a1")!.marks).toBe(50); expect(G.claim(g, "a1")).toBeNull(); expect(G.claim(g, "a0")).toBeNull(); });
+  it("seasons follow the calendar", () => { expect(G.seasonAt(MON - 1)).toMatchObject({ n: 1, week: 0 }); expect(G.seasonAt(MON)).toMatchObject({ n: 1, week: 0 }); expect(G.seasonAt(MON + 41 * 864e5)).toMatchObject({ n: 1, week: 5 }); expect(G.seasonAt(MON + 42 * 864e5)).toMatchObject({ n: 2, week: 0 }); });
+});
+describe("contests", () => {
+  const pars = { daily: parFor("daily", "x"), weekly: parFor("weekly", "x"), night: parFor("night", "x") }, on = (t: number, g: G.Guild | null) => eventsNow(t, g, "a0", { daily: 1, weekly: 3 }, pars, (_, v) => String(v));
+  it("lists all six every day, with the right ones open", () => {
+    for (let d = 0; d < 7; d++) { const t = MON + d * 864e5, g = guild("a", 3); if (d >= 3) G.startWar(g, guild("b", 3), "2026-W53"); const l = on(t, g), open = l.filter((e) => e.open).map((e) => e.id); expect(l.length).toBe(6); expect(open.includes("raid")).toBe(d <= 2); expect(open.includes("war")).toBe(d >= 3); for (const e of l) { expect(e.ms).toBeGreaterThan(0); expect(e.prizes.length).toBeGreaterThan(0); } }
+    const wed = on(MON + 2 * 864e5, guild("a", 3)), at = (id: string) => wed.find((e) => e.id === id)!; expect(at("raid").ms).toBe(12 * 36e5); expect(at("war").ms).toBe(12 * 36e5); expect(at("daily").ms).toBe(12 * 36e5); expect(at("weekly").ms).toBe(4.5 * 864e5); expect(at("season").ms).toBe(39.5 * 864e5);
+  });
+  it("beating a target pays marks and never strength", async () => {
+    const p = new LocalProvider(mem()), s = newSave(1, "Me"), steps = prizeSteps("daily", parFor("daily", "daily|2026-12-28")), r = startRun(s, { mode: "daily", now: MON }); await p.begin(r, s, MON); applyResult(r, fakeZone(pickOffer(r, 0), `win ${steps[2].target}`)); const pw = power(s), o = await p.submit(r, s, MON); expect(o.prize).toEqual({ marks: 40, titles: ["daily"], why: ["Top target beaten"] }); expect(s.marks).toBe(40); expect(s.cosmetics.owned).toEqual(["title:daily"]); expect(power(s)).toBe(pw);
+  });
+});
+describe("on this device", () => {
+  it("keeps the best run for watching, with the setups exactly as played", async () => {
+    const kv = mem(), p = new LocalProvider(kv), s = newSave(1, "Me"); let cfg: unknown[] = [];
+    const go = async (n: number) => { const r = startRun(s, { mode: "weekly", now: MON }), c: unknown[] = []; expect(await p.begin(r, s, MON)).toBe(""); for (let i = 0; i < 4; i++) { const x = pickOffer(r, 0); c.push(JSON.parse(JSON.stringify(x))); applyResult(r, fakeZone(x, i ? "win" : `win ${n}`), `t${n}.${i}`); } await p.submit(r, s, MON); bank(s, r); return c; };
+    await go(100); cfg = await go(900); await go(50); const v = await new LocalProvider(kv).board("weekly", s, MON); expect(v.you!.replay).toBe(true); const b = (await p.replay("weekly", v.key, v.you!.id))!; expect(b.inputs[0]).toBe("t900.0"); expect(b.configs).toEqual(cfg); expect(await p.replay("daily", "daily|none", "x")).toBeNull(); expect((await p.board("weekly", s, MON + 7 * 864e5, 1)).you!.value).toBe(v.you!.value);
+  });
+  it("finds the setups when route cards were swapped", async () => {
+    const p = new LocalProvider(mem()), s = newSave(1, "Me"); s.lineOpen = 31; s.depot.mast = 7; const r = startRun(s, { mode: "deep", level: 31, now: MON }), c: unknown[] = []; await p.begin(r, s, MON); for (let i = 0; i < 4; i++) { if (i === 1) expect(rerollRoute(r, 1)).toBe(true); const x = pickOffer(r, i % r.offers.length); c.push(JSON.parse(JSON.stringify(x))); applyResult(r, fakeZone(x)); } await p.submit(r, s, MON); const v = await p.board("deep", s, MON); expect((await p.replay("deep", v.key, s.id))!.configs).toEqual(c);
+  });
+  it("never lets kept runs fill the phone", async () => { const kv = mem(), p = new LocalProvider(kv), s = newSave(1, "Me"); for (let d = 0; d < 6; d++) { const t = MON + d * 864e5, r = startRun(s, { mode: "daily", now: t }); await p.begin(r, s, t); applyResult(r, fakeZone(pickOffer(r, 0)), "A".repeat(d === 5 ? 500_000 : 180_000)); await p.submit(r, s, t); bank(s, r); } expect(kv.get("deadbell.boards.runs")!.length).toBeLessThan(600_001); expect((await p.board("daily", s, MON + 4 * 864e5)).you!.replay).toBe(true); expect((await p.board("daily", s, MON + 5 * 864e5)).you!.replay).toBe(false); });
+  it("practice players join, ask or stay away as the door says, and always say what they are", async () => {
+    const p = new LocalProvider(mem()), s = newSave(1, "Me"); s.lineOpen = 5; await p.act(s, { a: "create", name: "Last Bell" }, MON); let g = (await p.guild(s, MON))!; expect(g.members.length).toBe(3); expect((await p.guild(s, MON))!.members.length).toBe(3);
+    await p.act(s, { a: "settings", join: "request" }, MON); g = (await p.guild(s, MON + 864e5))!; expect(g.requests.length).toBe(2); expect(await p.act(s, { a: "accept", id: g.requests[0].id }, MON + 864e5)).toBe(""); expect(await p.act(s, { a: "decline", id: g.requests[0].id }, MON + 864e5)).toBe(""); expect(g.requests).toEqual([]); expect(g.members.length).toBe(4); await p.act(s, { a: "settings", join: "closed" }, MON + 864e5); g = (await p.guild(s, MON + 2 * 864e5))!; expect(g.members.length).toBe(4);
+    for (const m of g.members) if (m.id !== s.id) { expect(m.bot).toBe(true); expect(m.name).toMatch(/^Bot \d+$/); } expect(new Set(g.members.map((m) => m.name)).size).toBe(4); expect(await p.act(s, { a: "remove", id: g.members[1].id }, MON + 2 * 864e5)).toBe(""); expect(await p.act(s, { a: "code", code: "ABCD2345" }, MON)).toMatch(/guild|online/);
+    expect(g.members.some((m) => m.bot && m.marksWeek > 0)).toBe(true); expect(g.owed ?? {}).not.toHaveProperty(g.members[1].id);
   });
 });

@@ -49,7 +49,7 @@ export const LAST_TRAM_S = 270;
 // ------------------------------------------------------------------ player
 export const PLAYER = {
   r: 0.36, hp: 100,
-  creep: 2.4, run: 4.8, carry: 3.6,
+  creep: 2.4, run: 4.8, carry: 3.8,
   creepHear: 2, runHear: 7, dashHear: 9,
   dashDist: 4.2, dashTime: 0.2, dashCd: 2.4,
   takedownRange: 1.5,
@@ -106,28 +106,28 @@ export interface Foe {
   hear: number; sight: number; xp: number; score: number; cost: number; heavy: number; boss?: boolean;
 }
 export const FOES: Record<FoeId, Foe> = {
-  drifter: { id: "drifter", name: "Drifter", line: "Slow, and never alone", hp: 21, speed: 1.85, r: 0.38, dmg: 7, wind: 0.45, cd: 1.1, reach: 0.95, hear: 1, sight: 5, xp: 3, score: 10, cost: 1, heavy: 1 },
-  skitter: { id: "skitter", name: "Skitter", line: "Fast, thin and hungry", hp: 20, speed: 4.3, r: 0.32, dmg: 7, wind: 0.28, cd: 0.8, reach: 0.9, hear: 1.1, sight: 7, xp: 4, score: 16, cost: 1.6, heavy: 0.7 },
-  listener: { id: "listener", name: "Listener", line: "Hears three times further, sees nothing", hp: 60, speed: 3.6, r: 0.4, dmg: 18, wind: 0.5, cd: 1.2, reach: 1.15, hear: 3, sight: 0, xp: 8, score: 40, cost: 4, heavy: 1.4 },
-  blister: { id: "blister", name: "Blister", line: "Bursts when it drops", hp: 44, speed: 1.5, r: 0.5, dmg: 12, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 6, score: 30, cost: 3, heavy: 1.5 },
-  slab: { id: "slab", name: "Slab", line: "Armored in front. Get behind it", hp: 150, speed: 1.65, r: 0.62, dmg: 24, wind: 0.7, cd: 1.7, reach: 1.35, hear: 0.9, sight: 5, xp: 14, score: 70, cost: 6, heavy: 5 },
-  gob: { id: "gob", name: "Gob", line: "Spits from range", hp: 40, speed: 1.9, r: 0.42, dmg: 12, wind: 0.6, cd: 2.4, reach: 9, hear: 1, sight: 9, xp: 7, score: 35, cost: 3.5, heavy: 1.2 },
-  crier: { id: "crier", name: "Crier", line: "Its scream wakes the zone", hp: 36, speed: 2.1, r: 0.38, dmg: 5, wind: 0.9, cd: 6, reach: 7, hear: 1.2, sight: 8, xp: 9, score: 50, cost: 4, heavy: 1 },
-  low: { id: "low", name: "Low", line: "Waits in the grass", hp: 34, speed: 3.4, r: 0.4, dmg: 15, wind: 0.25, cd: 1.2, reach: 1, hear: 0.6, sight: 2.6, xp: 6, score: 30, cost: 2.5, heavy: 1 },
-  echo: { id: "echo", name: "Echo", line: "Repeats the last loud sound", hp: 48, speed: 2, r: 0.4, dmg: 8, wind: 0.5, cd: 1.2, reach: 1, hear: 1.6, sight: 5, xp: 9, score: 45, cost: 4, heavy: 1 },
-  mender: { id: "mender", name: "Mender", line: "Raises the fallen", hp: 70, speed: 1.8, r: 0.45, dmg: 8, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 12, score: 60, cost: 6, heavy: 1.5 },
-  sexton: { id: "sexton", name: "The Sexton", line: "Follows the loudest thing it hears", hp: 1500, speed: 3.1, r: 0.95, dmg: 34, wind: 0.75, cd: 1.8, reach: 2.1, hear: 4, sight: 6, xp: 80, score: 900, cost: 99, heavy: 30, boss: true },
-  haulback: { id: "haulback", name: "The Haulback", line: "Charges at every noise", hp: 1900, speed: 1.9, r: 1.1, dmg: 38, wind: 0.9, cd: 2, reach: 2, hear: 3, sight: 7, xp: 80, score: 900, cost: 99, heavy: 60, boss: true },
-  choir: { id: "choir", name: "The Choir", line: "Three voices, one song", hp: 1500, speed: 1.5, r: 1.1, dmg: 20, wind: 0.8, cd: 1.8, reach: 2, hear: 3, sight: 8, xp: 80, score: 900, cost: 99, heavy: 40, boss: true },
-  lamplighter: { id: "lamplighter", name: "The Lamplighter", line: "Puts out every light", hp: 1400, speed: 2.9, r: 0.8, dmg: 26, wind: 0.55, cd: 1.5, reach: 1.8, hear: 3, sight: 9, xp: 80, score: 900, cost: 99, heavy: 20, boss: true },
-  marked: { id: "marked", name: "The Marked", line: "Bigger, angrier, worth it", hp: 620, speed: 2.7, r: 0.7, dmg: 26, wind: 0.6, cd: 1.5, reach: 1.5, hear: 2, sight: 8, xp: 45, score: 400, cost: 99, heavy: 8 },
-  nest: { id: "nest", name: "Growth", line: "Breathing, somehow", hp: 260, speed: 0, r: 0.8, dmg: 0, wind: 1, cd: 9, reach: 0, hear: 0, sight: 0, xp: 15, score: 80, cost: 99, heavy: 999 },
+  drifter: { id: "drifter", name: "Drifter", line: "Slow, and never alone", hp: 26, speed: 2.35, r: 0.38, dmg: 8, wind: 0.42, cd: 1, reach: 0.95, hear: 1, sight: 5, xp: 3, score: 3, cost: 1, heavy: 1 },
+  skitter: { id: "skitter", name: "Skitter", line: "Fast, thin and hungry", hp: 24, speed: 5.1, r: 0.32, dmg: 7, wind: 0.3, cd: 0.9, reach: 0.9, hear: 1.1, sight: 7, xp: 4, score: 5, cost: 1.6, heavy: 0.7 },
+  listener: { id: "listener", name: "Listener", line: "Hears three times further, sees nothing", hp: 60, speed: 3.6, r: 0.4, dmg: 18, wind: 0.5, cd: 1.2, reach: 1.15, hear: 3, sight: 0, xp: 8, score: 24, cost: 4, heavy: 1.4 },
+  blister: { id: "blister", name: "Blister", line: "Bursts when it drops", hp: 44, speed: 1.5, r: 0.5, dmg: 12, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 6, score: 16, cost: 3, heavy: 1.5 },
+  slab: { id: "slab", name: "Slab", line: "Armored in front. Get behind it", hp: 150, speed: 1.65, r: 0.62, dmg: 24, wind: 0.7, cd: 1.7, reach: 1.35, hear: 0.9, sight: 5, xp: 14, score: 45, cost: 6, heavy: 5 },
+  gob: { id: "gob", name: "Gob", line: "Spits from range", hp: 40, speed: 1.9, r: 0.42, dmg: 10, wind: 0.6, cd: 2.4, reach: 9, hear: 1, sight: 9, xp: 7, score: 20, cost: 3.5, heavy: 1.2 },
+  crier: { id: "crier", name: "Crier", line: "Its scream wakes the zone", hp: 36, speed: 2.1, r: 0.38, dmg: 5, wind: 0.9, cd: 6, reach: 7, hear: 1.2, sight: 8, xp: 9, score: 30, cost: 4, heavy: 1 },
+  low: { id: "low", name: "Low", line: "Waits in the grass", hp: 34, speed: 3.4, r: 0.4, dmg: 15, wind: 0.25, cd: 1.2, reach: 1, hear: 0.6, sight: 2.6, xp: 6, score: 16, cost: 2.5, heavy: 1 },
+  echo: { id: "echo", name: "Echo", line: "Repeats the last loud sound", hp: 48, speed: 2, r: 0.4, dmg: 8, wind: 0.5, cd: 1.2, reach: 1, hear: 1.6, sight: 5, xp: 9, score: 26, cost: 4, heavy: 1 },
+  mender: { id: "mender", name: "Mender", line: "Raises the fallen", hp: 70, speed: 1.8, r: 0.45, dmg: 8, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 12, score: 36, cost: 6, heavy: 1.5 },
+  sexton: { id: "sexton", name: "The Sexton", line: "Follows the loudest thing it hears", hp: 2700, speed: 3.1, r: 0.95, dmg: 26, wind: 0.75, cd: 1.8, reach: 2.1, hear: 4, sight: 6, xp: 80, score: 900, cost: 99, heavy: 30, boss: true },
+  haulback: { id: "haulback", name: "The Haulback", line: "Charges at every noise", hp: 1500, speed: 1.9, r: 1.1, dmg: 17, wind: 0.9, cd: 2, reach: 2, hear: 3, sight: 7, xp: 80, score: 900, cost: 99, heavy: 60, boss: true },
+  choir: { id: "choir", name: "The Choir", line: "Three voices, one song", hp: 1150, speed: 1.5, r: 1.1, dmg: 20, wind: 0.8, cd: 1.8, reach: 2, hear: 3, sight: 8, xp: 80, score: 900, cost: 99, heavy: 40, boss: true },
+  lamplighter: { id: "lamplighter", name: "The Lamplighter", line: "Puts out every light", hp: 1450, speed: 2.9, r: 0.8, dmg: 16, wind: 0.55, cd: 1.5, reach: 1.8, hear: 3, sight: 9, xp: 80, score: 900, cost: 99, heavy: 20, boss: true },
+  marked: { id: "marked", name: "The Marked", line: "Bigger, angrier, worth it", hp: 2100, speed: 2.7, r: 0.7, dmg: 22, wind: 0.6, cd: 1.5, reach: 1.5, hear: 2, sight: 8, xp: 45, score: 400, cost: 99, heavy: 8 },
+  nest: { id: "nest", name: "Growth", line: "Breathing, somehow", hp: 380, speed: 0, r: 0.8, dmg: 0, wind: 1, cd: 9, reach: 0, hear: 0, sight: 0, xp: 15, score: 80, cost: 99, heavy: 999 },
 };
 export const FOE_IDS = Object.keys(FOES) as FoeId[];
 
 /** Enemy mixes: which special types a zone leans on. */
 export const MIXES: { id: string; name: string; w: Partial<Record<FoeId, number>> }[] = [
-  { id: "crowd", name: "Crowds", w: { drifter: 10, skitter: 1, blister: 0.6 } },
+  { id: "crowd", name: "Crowds", w: { drifter: 10, skitter: 1.8, blister: 0.6 } },
   { id: "pack", name: "Packs", w: { drifter: 5, skitter: 5, low: 0.7 } },
   { id: "ears", name: "Listeners", w: { drifter: 7, listener: 1.3, echo: 0.8, crier: 0.4 } },
   { id: "burst", name: "Blisters", w: { drifter: 7, blister: 2.2, gob: 0.6 } },
@@ -142,7 +142,7 @@ export const FOE_LINE: Partial<Record<FoeId, number>> = { skitter: 1, blister: 1
 // ------------------------------------------------------------------ Stir
 export const STIR_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
 /** Wave budget per second at each bell of Stir. */
-export const STIR_WAVE = [0.75, 1.5, 2.4, 3.4, 4.6, 5.8];
+export const STIR_WAVE = [2.4, 3, 3.8, 4.8, 6, 7.2];
 export const MAX_FOES = 220;
 
 // ------------------------------------------------------------------ Ringers
@@ -156,8 +156,8 @@ export const RINGERS: Record<RingerId, { id: RingerId; name: string; line: strin
 export const RINGER_IDS = Object.keys(RINGERS) as RingerId[];
 
 export const PEALS = [
-  { n: 50, name: "Full Peal", score: 1500 },
-  { n: 25, name: "Chorus", score: 500 },
-  { n: 10, name: "Ring", score: 120 },
+  { n: 50, name: "Full Peal", score: 450 },
+  { n: 25, name: "Chorus", score: 150 },
+  { n: 10, name: "Ring", score: 40 },
 ];
-export const LEVEL_XP = [60, 150, 270, 430, 640, 900, 1220, 1600, 2050, 2580, 3200, 3950, 4850, 5900, 7100];
+export const LEVEL_XP = [80, 230, 450, 740, 1110, 1560, 2100, 2740, 3490, 4360, 5360, 6500, 7800, 9300, 11000];

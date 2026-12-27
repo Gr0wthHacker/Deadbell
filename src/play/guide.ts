@@ -10,9 +10,17 @@ export function target(s: Sim): { x: number; y: number; d: number; a: number } |
   else if (s.job === "escort") { const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.dead && !q.safe && !q.found).sort((p, q) => D(p) - D(q))[0]; t = a ?? s.zone.exit; }
   else if (s.job !== "endless") t = s.sites.filter((q) => !q.done && !q.side).sort((p, q) => D(p) - D(q))[0] ?? null;
   if (!t && s.marker) t = s.marker; if (!t) return null;
-  // walk back from the target toward the player until about five meters away
+  // walk back from the target toward the player
   const w = s.w, f = s.playerField; let c = s.cell(t.x, t.y); if (f[c] === 65535) { let bd = 1e9, bc = c; for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) { const x = Math.floor(t.x) + ox, y = Math.floor(t.y) + oy; if (x < 0 || y < 0 || x >= w || y >= s.h) continue; const v = f[y * w + x]; if (v < 65535 && v < bd) { bd = v; bc = y * w + x; } } c = bc; }
+  // then aim at the furthest step of that path you can see, so the arrow never points through a wall
   const total = f[c]; let gx = t.x, gy = t.y;
-  if (total < 65535 && total > 60) for (let k = 0; k < 400 && f[c] > 48; k++) { let b = c; const x = c % w, y = (c - x) / w; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const q = (y + oy) * w + x + ox; if (x + ox >= 0 && x + ox < w && q >= 0 && q < f.length && f[q] < f[b]) b = q; } if (b === c) break; c = b; gx = (c % w) + 0.5; gy = Math.floor(c / w) + 0.5; }
+  if (total < 65535 && !(total < 90 && clear(s, t.x, t.y))) {
+    let found = false; for (let k = 0; k < 600; k++) { const x = c % w, y = (c - x) / w; if (f[c] <= 90 && clear(s, x + 0.5, y + 0.5)) { gx = x + 0.5; gy = y + 0.5; found = true; break; } let b = c; for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { const q = (y + oy) * w + x + ox; if (x + ox >= 0 && x + ox < w && q >= 0 && q < f.length && f[q] < f[b]) b = q; } if (b === c) break; c = b; }
+    if (!found) { gx = (c % w) + 0.5; gy = Math.floor(c / w) + 0.5; }
+  }
   return { x: t.x, y: t.y, d: total < 65535 ? total / 10 : Math.hypot(t.x - s.x, t.y - s.y), a: Math.atan2(gy - s.y, gx - s.x) };
+}
+/** nothing solid, low walls included, on the straight line from the player */
+function clear(s: Sim, x: number, y: number): boolean {
+  const dx = x - s.x, dy = y - s.y, n = Math.ceil(Math.hypot(dx, dy) / 0.3); for (let i = 1; i < n; i++) { const c = s.cell(s.x + (dx * i) / n, s.y + (dy * i) / n); if (s.solid[c]) return false; } return true;
 }

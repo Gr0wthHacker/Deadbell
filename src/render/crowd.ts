@@ -17,6 +17,8 @@ export interface AddOpts {
   /** upper body plays this clip while the legs keep the main one. twist turns the torso against the legs, radians */
   upper?: ClipName; timeU?: number; upperW?: number; twist?: number;
   scale?: number; tint?: number; flash?: number; burn?: number;
+  /** always the lighter mesh */
+  far?: boolean;
   /** 0 solid to 1 gone */
   fade?: number;
 }
@@ -91,6 +93,8 @@ class Batch {
 export interface CrowdOptions {
   /** cheaper lighting for slow phones */
   low?: boolean; half?: boolean;
+  /** the lighter meshes cast no shadow */
+  flatFar?: boolean;
   /** extra shader work added by the scene, such as fog of war */
   onCompile?: (s: THREE.WebGLProgramParametersWithUniforms) => void;
   /** meshes that can only appear a few times (Ringers, bosses) */
@@ -118,7 +122,7 @@ export class Crowd {
       const b = new Batch(geometry(m, pack.bin), mats[0], mats[1], mats[2], few.has(k) ? 12 : max);
       b.mesh.name = k; this.batches.set(k, b); this.order.push(b); this.group.add(b.mesh);
       const l = pack.json.meshes[k + "_lo"];
-      if (l) { b.lo = new Batch(geometry(l, pack.bin), mats[0], mats[1], mats[2], max); b.lo.mesh.name = k + "_lo"; this.order.push(b.lo); this.group.add(b.lo.mesh); }
+      if (l) { b.lo = new Batch(geometry(l, pack.bin), mats[0], mats[1], mats[2], max); b.lo.mesh.name = k + "_lo"; if (opts.flatFar) b.lo.mesh.castShadow = false; this.order.push(b.lo); this.group.add(b.lo.mesh); }
     }
     if (opts.low) this.lodDist = 0;
     scene.add(this.group);
@@ -143,8 +147,8 @@ export class Crowd {
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
         .replace("#include <emissivemap_fragment>", `
   totalEmissiveRadiance += vCol * vSurf.z * uGlow * (1.0 - vFx.z);
-  totalEmissiveRadiance += vec3(1.0, 0.93, 0.8) * vFx.x * 0.4;
-  if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 9.0, vRest.y * 6.0 - uTime * 5.0, vRest.z * 9.0)); totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.55, 0.9, fl)) * smoothstep(0.3, 0.85, fl) * 1.5; }
+  totalEmissiveRadiance += vec3(1.0, 0.9, 0.74) * vFx.x * 0.16;
+  if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 15.0, vRest.y * 7.0 - uTime * 6.0, vRest.z * 15.0)) * 0.75 + (1.0 - saturate(vRest.y * 0.55)) * 0.3; totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.6, 0.95, fl)) * smoothstep(0.42, 0.85, fl) * 1.4; }
   { float rf = 1.0 - saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)); }`);
       opts.onCompile?.(s);
     };
@@ -161,6 +165,7 @@ export class Crowd {
     return [main, shadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })), shadow(new THREE.MeshDistanceMaterial())];
   }
 
+  names() { return [...this.batches.keys()]; }
   has(name: string) { return this.batches.has(name); }
   height(name: string) { return this.joints[name]?.[4][1] ?? 1.6; }
   /** seconds one pass of a clip takes for this mesh */
@@ -169,7 +174,7 @@ export class Crowd {
   begin(time = 0) { this.uTime.value = time; for (const b of this.order) b.n = 0; }
   add(name: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, o?: AddOpts) {
     let b = this.batches.get(name); if (!b) return;
-    if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
+    if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
     const t = this.baked.tracks[name], i = b.n++, k = i * 4;
     b.pos[k] = x; b.pos[k + 1] = y; b.pos[k + 2] = z; b.pos[k + 3] = yaw;

@@ -36,6 +36,7 @@ export class NeonStore implements Store {
   async countScores(b: string, k: string, br: string) { const [r] = await this.q("select count(*)::int as n from scores s join players p on p.id = s.player where s.board=$1 and s.key=$2 and s.bracket=$3 and not p.hidden", [b, k, br]); return r.n as number; }
   async addGuild(g: Guild) { await this.q("insert into guilds (id, name, data) values ($1,$2,$3)", [g.id, g.name, JSON.stringify(g)]); }
   async guild(id: string) { const [r] = await this.q("select data, version from guilds where id=$1", [id]); return r ? { g: r.data as Guild, version: r.version as number } : null; }
+  async guildByCode(code: string) { const [r] = await this.q("select data, version from guilds where data->>'code' = $1", [code]); return r ? { g: r.data as Guild, version: r.version as number } : null; }
   async putGuild(g: Guild, version: number) { const r = await this.q("update guilds set name=$2, data=$3, version=version+1 where id=$1 and version=$4 returning id", [g.id, g.name, JSON.stringify(g), version]); if (!r.length) throw new Conflict(); }
   async deleteGuild(id: string) { await this.q("delete from guilds where id=$1", [id]); }
   async guilds() { return (await this.q("select data from guilds")).map((r) => r.data as Guild); }

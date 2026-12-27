@@ -445,8 +445,9 @@ export class GameAudio {
   /** Bring back whatever should be sounding, once the browser lets sound start. */
   private restart(): void {
     if (!this.ctx || this.ctx.state !== "running" || !this.bank) return;
-    if (this.mode !== "none" && !this.tracks.length) void this.startMusic();
-    if (this.place || this.weatherOn) void this.startBeds();
+    // the mode or place may have changed while sound was off, so always check, even when something is loaded
+    if (this.mode !== "none") void this.startMusic(); else if (this.tracks.length && SETS.zone.concat("title", "boss", "draft").includes(this.tracks[0].name)) this.dropTracks(0.5);
+    void this.startBeds();
     for (const [id, w] of [...this.wanted]) if (!this.loops.has(id)) { this.wanted.delete(id); this.loop(w.name, id, w.o); }
   }
 

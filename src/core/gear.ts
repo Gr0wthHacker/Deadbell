@@ -55,15 +55,17 @@ export function itemName(it: Item): string {
 }
 
 // ------------------------------------------------------------------ strength
+/** The first few levels do the most: a new player should see Power jump. Climbs from 1 to 1 + size and stays there. */
+export function early(n: number, size: number, left = 0.6): number { return 1 + size * (1 - ipow(left, n)); }
 /** Damage value of a tool. A level 1 Tin tool is 1. */
 export function attackValue(it: Item | null): number {
   if (!it) return 0.9;
-  return ipow(1.022, it.lv - 1) * ipow(1.055, it.tier) * (1 + 0.015 * it.refine);
+  return early(it.lv - 1, 0.32) * ipow(1.0172, it.lv - 1) * ipow(1.055, it.tier) * (1 + 0.015 * it.refine);
 }
 /** Health value of a coat or boots. */
 export function guardValue(it: Item | null): number {
   if (!it) return 0.97;
-  return ipow(1.0125, it.lv - 1) * ipow(1.025, it.tier) * (1 + 0.012 * it.refine);
+  return early(it.lv - 1, 0.26) * ipow(1.00855, it.lv - 1) * ipow(1.025, it.tier) * (1 + 0.012 * it.refine);
 }
 /** 0 to about 1 for the slots that give flat bonuses. */
 export function fineValue(it: Item | null): number {
@@ -79,7 +81,7 @@ export function setCounts(items: (Item | null)[]): Partial<Record<SetId, number>
 // ------------------------------------------------------------------ costs (all fixed, all certain)
 export const levelCap = (t: Tier) => TIERS[t].cap;
 export function levelCost(lv: number, discount = 0): number {
-  return Math.max(1, Math.round((12 + 0.3 * lv * lv * ipow(1.012, lv)) * (1 - discount)));
+  return Math.max(1, Math.round((12 + 0.38 * lv * lv * ipow(1.012, lv)) * (1 - discount)));
 }
 export function tierCost(t: Tier, discount = 0): { bronze: number; cores: number } {
   return { bronze: Math.round([30, 100, 240, 440, 800, 0][t] * (1 - discount)), cores: [1, 1, 2, 3, 4, 0][t] };

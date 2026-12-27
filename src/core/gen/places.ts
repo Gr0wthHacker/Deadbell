@@ -1,6 +1,6 @@
 /** One generator per place type. Each draws streets, buildings, cover and dressing on a Draft. */
 import { dcos, dsin, TAU } from "../dmath";
-import { clutter, Draft, enterable, furnish, LOW, mass, OPEN, rim, S, VOID, WALL } from "./zone";
+import { clutter, doorAt, Draft, enterable, furnish, LOW, mass, OPEN, rim, S, VOID, WALL, type Building } from "./zone";
 
 const Q = Math.PI / 2;
 /** Rough prop sizes in cells, for things bigger than one cell. */
@@ -78,7 +78,7 @@ export function oldtown(d: Draft) {
   const ends: [number, number][] = [];
   for (let k = 0; k < n; k++) {
     let a = off + (k / n) * TAU + g.range(-0.3, 0.3), x = cx, y = cy;
-    const w = g.range(1.9, 2.8), bend = g.range(-0.05, 0.05);
+    const w = g.chance(0.35) ? g.range(1.1, 1.5) : g.range(1.9, 2.8), bend = g.range(-0.05, 0.05);
     for (let s = 0; s < 140; s++) {
       d.brush(x, y, w, S.cobble, S.paving, 1.3);
       a += bend + g.range(-0.07, 0.07);
@@ -108,6 +108,7 @@ export function oldtown(d: Draft) {
   }
   fillLots(d, 2600, 6, 12, 0.5, [0, 1, 4], S.wood, [HOME, SHOP, WORK], () => (g.chance(0.5) ? 0 : g.int(1, 2)), [3.2, 5.6]);
   fillLots(d, 2400, 4, 6, 0, [0, 1, 4], S.wood, [WORK], () => (g.chance(0.4) ? 0 : 1), [2.8, 4.6]);
+  fillLots(d, 700, 3, 4, 0, [0, 1, 4], S.wood, [WORK], () => 1, [2.7, 2.8]);
   // courtyards
   for (let y = 1; y < d.h - 1; y++) for (let x = 1; x < d.w - 1; x++) { const i = d.i(x, y); if (!d.lane[i] && !d.room[i]) d.surf[i] = g.chance(0.75) ? S.cobble : S.grass; }
   rim(d, "rimhouse", 4);
@@ -155,8 +156,15 @@ export function rows(d: Draft) {
       x += w + g.int(1, 3);
     }
   }
+  // homes set back from the street, wherever a block still has room
+  for (let t = 0, made = 0; t < 1400 && made < 14; t++) {
+    const p2 = t < 700 ? 2 : 1, w = g.int(6, 9), h = g.int(6, 8), x = g.int(2, d.w - w - 3), y = g.int(2, d.h - h - 3);
+    if (!d.free(x - p2, y - p2, w + p2 * 2, h + p2 * 2)) continue;
+    if (g.chance(0.45)) { const b = enterable(d, x, y, w, h, S.wood, "home", g.pick([2, 2, 1, 0]), 2); furnish(d, b, HOME, 0.45); } else mass(d, x, y, w, h, 2.7, g.pick([2, 1]), "house");
+    made++;
+  }
   // sheds, garages and hedge lines behind the houses
-  for (let t = 0, made = 0; t < 1600 && made < 16; t++) { const w = g.int(3, 6), h = g.int(3, 5), x = g.int(2, d.w - w - 3), y = g.int(2, d.h - h - 3); if (d.free(x - 1, y - 1, w + 2, h + 2)) { mass(d, x, y, w, h, 2.5, g.pick([2, 3]), "shed"); made++; } }
+  for (let t = 0, made = 0; t < 1600 && made < 22; t++) { const w = g.int(3, 6), h = g.int(3, 5), x = g.int(2, d.w - w - 3), y = g.int(2, d.h - h - 3); if (d.free(x - 1, y - 1, w + 2, h + 2)) { mass(d, x, y, w, h, 2.5, g.pick([2, 3]), "shed"); made++; } }
   for (let t = 0, made = 0; t < 500 && made < 11; t++) { const n = g.int(4, 8), v = g.chance(0.5), x = g.int(2, d.w - 11), y = g.int(2, d.h - 11); if (!d.free(x - 1, y - 1, v ? 3 : n + 2, v ? n + 2 : 3)) continue; const hd = g.chance(0.6); for (let k = 0; k < n; k++) d.block(hd ? "hedge" : "fence", v ? x : x + k, v ? y + k : y, v ? Q : 0); made++; }
   for (let t = 0; t < 26; t++) { const x = g.int(3, d.w - 6), y = g.int(3, d.h - 5), k = g.pick(["swing", "tree", "tree", "kennel", "woodpile", "grill"]); if (k === "swing") bigProp(d, k, x, y, 3, 1, 0); else if (k === "tree") { if (d.free(x - 1, y - 1, 3, 3)) d.block("tree_oak", x, y, g.f() * 6, 0, WALL); } else if (d.free(x - 1, y - 1, 3, 3)) d.block(k, x, y, g.int(0, 3) * Q); }
   for (let y = 1; y < d.h - 1; y++) for (let x = 1; x < d.w - 1; x++) if (!d.lane[d.i(x, y)] && !d.room[d.i(x, y)] && g.chance(0.02)) grassPatch(d, x, y, g.int(1, 2));
@@ -213,6 +221,12 @@ export function port(d: Draft) {
       x += w + (g.chance(0.55) ? 0 : g.int(2, 4));
     } else x += g.int(2, 5);
   }
+  // loose stacks where the yard is still bare
+  for (let t = 0, made = 0, most = g.int(6, 14); t < 500 && made < most; t++) {
+    const v = g.chance(vert ? 0.75 : 0.25), w = v ? 3 : 6, h = v ? 6 : 3, x = g.int(3, d.w - w - 4), y = g.int(y0 + 6, y1 - h - 3);
+    if (!d.free(x - 2, y - 2, w + 4, h + 4)) continue;
+    d.rectSolid(x, y, w, h, WALL); d.prop("container", x + w / 2, y + h / 2, v ? Q : 0, 1, g.int(0, 7)); if (g.chance(0.3)) d.prop("container", x + w / 2, y + h / 2, (v ? Q : 0) + g.range(-0.03, 0.03), 1, 100 + g.int(0, 7)); made++;
+  }
   for (let t = 0; t < 14; t++) { const x = g.int(3, d.w - 5), y = g.int(y0 + 2, y1 - 3); bigProp(d, "forklift", x, y, 2, 1, g.int(0, 1) * Math.PI, LOW, 1, 0, false); if (t > 3) break; }
   for (let x = 4; x < d.w - 4; x += g.int(5, 8)) { const y = waterSide ? y0 : y1 - 1; if (!d.sol(x, y)) d.block("quay_bollard", x, y); }
   rim(d, "container", 6);
@@ -254,8 +268,8 @@ export function switchyard(d: Draft) {
     for (let a = Math.floor(x - r); a <= x + r; a++) { const i = d.inb(a, Math.floor(yy)) ? d.i(a, Math.floor(yy)) : -1; if (i >= 0) { d.surf[i] = S.asphalt; if (d.lane[i] !== 2) d.lane[i] = 1; } }
   }
   // sheds and huts between tracks
-  for (let t = 0, made = 0; t < 900 && made < 9; t++) {
-    const w = g.int(7, 13), h = g.int(5, 9), x = g.int(3, d.w - w - 4), yy = g.int(2, d.h - h - 3);
+  for (let t = 0, made = 0; t < 1500 && made < 14; t++) {
+    const big = t < 700, w = big ? g.int(7, 13) : g.int(4, 8), h = big ? g.int(5, 9) : g.int(3, 6), x = g.int(3, d.w - w - 4), yy = g.int(2, d.h - h - 3);
     if (!d.free(x - 1, yy - 1, w + 2, h + 2)) continue;
     if (h >= 6 && g.chance(0.7)) { const b = enterable(d, x, yy, w, h, S.concrete, "work", g.pick([3, 0, 5]), 3); furnish(d, b, WORK, 0.4); } else mass(d, x, yy, w, h, g.range(2.8, 4), g.pick([3, 0, 5]));
     made++;
@@ -329,6 +343,27 @@ export function pinewood(d: Draft) {
   for (let t = 0; t < 120; t++) { const x = g.int(2, d.w - 3), y = g.int(2, d.h - 3); if (!d.sol(x, y) && !d.room[d.i(x, y)]) d.prop("fern", x + g.f(), y + g.f(), g.f() * TAU, g.range(0.7, 1.2)); }
 }
 
+/** Back rooms open into the shop next door, and some shops share a second way through. */
+function joinShops(d: Draft, shops: Building[]) {
+  const g = d.rng, open = (b: Building) => d.props.some((p) => p.k === "doorway" && p.v === b.id);
+  const link = (a: Building, b: Building): boolean => {
+    const spots: [number, number, boolean, number, number][] = []; // first cell in a's wall, wall runs across, step into b's wall
+    const ok = (x: number, y: number, ox: number, oy: number) => d.sol(x - ox, y - oy) === OPEN && d.sol(x - ox * 2, y - oy * 2) === OPEN && d.sol(x + ox * 2, y + oy * 2) === OPEN && d.sol(x + ox * 3, y + oy * 3) === OPEN;
+    for (const [side, oy] of [[a.y + a.h === b.y, 1], [b.y + b.h === a.y, -1]] as const) if (side) { const y = oy > 0 ? a.y + a.h - 1 : a.y; for (let x = Math.max(a.x, b.x) + 1; x < Math.min(a.x + a.w, b.x + b.w) - 2; x++) if (ok(x, y, 0, oy) && ok(x + 1, y, 0, oy)) spots.push([x, y, true, 0, oy]); }
+    for (const [side, ox] of [[a.x + a.w === b.x, 1], [b.x + b.w === a.x, -1]] as const) if (side) { const x = ox > 0 ? a.x + a.w - 1 : a.x; for (let y = Math.max(a.y, b.y) + 1; y < Math.min(a.y + a.h, b.y + b.h) - 2; y++) if (ok(x, y, ox, 0) && ok(x, y + 1, ox, 0)) spots.push([x, y, false, ox, 0]); }
+    if (!spots.length) return false;
+    const [x, y, across, ox, oy] = g.pick(spots);
+    doorAt(d, a.id, x, y, across); doorAt(d, b.id, x + ox, y + oy, across);
+    return true;
+  };
+  const done = new Set(shops.filter(open).map((b) => b.id));
+  for (let more = true; more; ) {
+    more = false;
+    for (const a of shops) if (!done.has(a.id)) for (const b of g.shuffle([...shops])) if (done.has(b.id) && link(a, b)) { done.add(a.id); more = true; break; }
+  }
+  for (const a of shops) if (g.chance(0.3)) for (const b of g.shuffle([...shops])) if (b !== a && done.has(b.id) && link(a, b)) break;
+}
+
 // ================================================================== The Galleria
 export function galleria(d: Draft) {
   const g = d.rng;
@@ -361,10 +396,16 @@ export function galleria(d: Draft) {
     if (w >= 5 && h >= 5) split(x, y, w, h);
     else if (w < 5 || h < 5) { for (let b = 0; b < h; b++) for (let k = 0; k < w; k++) { d.lane[d.i(x + k, y + b)] = 1; } }
   }
-  for (const [x, y, w, h] of cells) {
-    const st = g.pick([4, 4, 5]);
+  // every shop starts as solid mass, so a door can only open onto a hall or a finished shop
+  for (const [x, y, w, h] of cells) d.rectSolid(x, y, w, h, WALL);
+  const shops = cells.map(([x, y, w, h]) => {
     const kind = g.pick(["shop", "shop", "wear", "food", "store"]);
-    const b = enterable(d, x, y, w, h, kind === "food" ? S.tile : S.wood, kind, st, g.int(2, 3));
+    d.rectSolid(x, y, w, h, OPEN);
+    return enterable(d, x, y, w, h, kind === "food" ? S.tile : S.wood, kind, g.pick([4, 4, 5]), g.int(2, 3));
+  });
+  joinShops(d, shops);
+  for (const b of shops) {
+    const { x, y, w, h, kind } = b;
     furnish(d, b, kind === "wear" ? ["clothes_rack", "mannequin", "clothes_rack", "counter"] : kind === "food" ? ["counter", "stove", "table", "fridge"] : kind === "store" ? ["crate", "locker", "shelf", "barrel"] : SHOP, 0.5);
     // racks down the middle of big shops
     if (w >= 9 && h >= 8) for (let a = x + 3; a < x + w - 3; a++) if (g.chance(0.6) && !d.sol(a, y + (h >> 1)) && !d.sol(a, y + (h >> 1) - 1) && !d.sol(a, y + (h >> 1) + 1)) d.block(kind === "wear" ? "clothes_rack" : "shelf", a, y + (h >> 1), 0);
