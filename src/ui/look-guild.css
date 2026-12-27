@@ -115,3 +115,9 @@
 @media (prefers-reduced-motion: reduce) { .g-burst { display: none; } }
 @media (max-width: 345px) { .scr.g .top > .grow { display: block; } .scr.g .top h1 { font-size: 26px; } .g-art { flex-basis: 84px; height: 84px; } .g-art img { width: 84px; height: 84px; } .g-shot { width: 80px; height: 80px; } .g-side { gap: 5px; } .g-side svg { width: 46px; height: 54px; } .g-side b { font-size: 42px; } .scr.g .g-tabs button, .g-gems > span { font-size: 15px; } .g-gems i { width: 30px; } .g-lit img { width: 72px; } .g-facts { gap: 8px 12px; } .scr .g-picks button { font-size: 16px; } }
 .g-under > .g-pips, .g-stop .g-pips { display: flex; justify-content: center; }
+/* wide windows: contests side by side, members in two columns, a board's top three beside the rest */
+@media (min-aspect-ratio: 1/1) and (min-width: 860px) {
+  .scr.g .g-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .scr.g .g-cols > :first-child { grid-column: 1; grid-row: 1 / span 2; } .scr.g .g-cols > :not(:first-child) { grid-column: 2; } .scr.g .g-members { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 26px; }
+  .scr.g:not(.see):not(.home):has(> .g-board) { max-width: 1080px; width: calc(100% - 140px); margin-left: max(124px, calc(50vw - 478px)); margin-right: auto; } .scr.g .g-board { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .scr.g .g-board > * { grid-column: 1; } .scr.g .g-board > .rows { grid-column: 2; grid-row: 1 / span 6; }
+  .scr.g .g-board > :only-child, .scr.g .g-board > .note { grid-column: 1 / 3; } .scr.g .g-board:not(:has(> .rows)) > * { grid-column: 1 / 3; }
+}

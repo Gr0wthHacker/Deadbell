@@ -30,12 +30,12 @@ export function fill(el: HTMLElement, from: number, to: number, ms = 500): () =>
 /** f after ms, or now when nothing may move. */
 export function soon(ms: number, f: () => void): void { if (moves()) setTimeout(f, ms); else f(); }
 
-/** One step of a sequence. show starts it and returns a function that ends its own movement early. wait is how long the next one holds back. */
-export interface Step { el: HTMLElement; wait: number; show?: () => (() => void) | void }
+/** One step of a sequence. show starts it and returns a function that ends its own movement early. wait is how long the next one holds back. quick: it only has to stand as it ends, without sound. */
+export interface Step { el: HTMLElement; wait: number; show?: (quick: boolean) => (() => void) | void }
 /** Shows steps one after another. Each el waits unseen as .wait and arrives with .come. hurry() shows all that is left at once. */
 export function sequence(steps: Step[], done?: () => void): { hurry: () => boolean } {
   const ends: (() => void)[] = []; let at = 0, t: ReturnType<typeof setTimeout> | undefined, over = false;
-  const one = (s: Step, quick: boolean) => { s.el.classList.remove("wait"); if (!quick) s.el.classList.add("come"); const e = s.show?.(); if (e) { if (quick) e(); else ends.push(e); } };
+  const one = (s: Step, quick: boolean) => { s.el.classList.remove("wait"); if (!quick) s.el.classList.add("come"); const e = s.show?.(quick); if (e) { if (quick) e(); else ends.push(e); } };
   const finish = () => { if (!over) { over = true; done?.(); } };
   if (!moves()) { for (const s of steps) one(s, true); finish(); return { hurry: () => false }; }
   for (const s of steps) s.el.classList.add("wait");

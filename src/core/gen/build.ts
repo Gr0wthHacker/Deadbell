@@ -2,6 +2,7 @@
 import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
 import { dcos, dsin, TAU } from "../dmath";
 import { Rng } from "../rng";
+import { twistOf } from "../levels";
 import { deal, gap, kindsFor, OWN, PIECES, pieces, shares, target, wallDrums, type Made } from "./hazards";
 import { galleria, oldtown, parkCars, pinewood, port, rows, switchyard } from "./places";
 import { PLANS as A } from "./plans_a";
@@ -334,6 +335,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const caches: Zone["caches"] = [];
   const kinds = g.shuffle(["scrap", "scrap", "meds", "scrap", "meds", "scrap", "find", "scrap"] as Zone["caches"][number]["k"][]).slice(0, g.int(6, 8));
   if (!kinds.includes("find")) kinds[0] = "find";
+  const twist = twistOf(spec.layout), opening = spec.line < 2 && spec.stop === 0; if (twist === "rich") for (const k of [...kinds]) kinds.push(k === "find" && kinds.filter((q) => q === "find").length > 1 ? "scrap" : k);
   for (const k of kinds) { const p = spot(60, 7, 1, g.chance(0.75) ? true : null) ?? spot(60, 6, 1, null); if (p) { caches.push({ x: p.x + 0.5, y: p.y + 0.5, k }); taken.push({ ...p, r: 4 }); } }
 
   // where the Hushed come from
@@ -349,7 +351,11 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const foes: Zone["foes"] = [];
   const mix = MIXES[spec.mix] ?? MIXES[0];
   const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= spec.line);
-  let budget = 84 + Math.min(80, spec.line * 5) + (spec.job === "endless" ? -30 : 0);
+  let budget = opening ? 45 : 84 + Math.min(80, spec.line * 5) + (spec.job === "endless" ? -30 : 0); const plain = budget, nap = twist === "full" ? 0.643 : twist === "open" ? 0.333 : 0.5; if (twist === "full") budget *= 1.4; else if (twist === "open") budget *= 0.75;
+  if (twist === "rich") for (let k = 0, more = plain * 0.35; k < 400 && more > 0 && caches.length; k++) { // someone sits on all that
+    const c = g.pick(caches), x = c.x + g.range(-6, 6), y = c.y + g.range(-6, 6), a = Math.floor(x), b = Math.floor(y); if (!inMain(a, b) || d.solid[d.i(a, b)] || (c.x - x) ** 2 + (c.y - y) ** 2 < 4 || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156) continue;
+    let f = g.weighted(ids, (z) => mix.w[z]!); if (f === "low") f = "drifter"; foes.push({ k: f, x, y, sleep: g.chance(0.6) }); more -= FOES[f].cost;
+  }
   for (let k = 0; k < 900 && budget > 0; k++) {
     const p = spot(0, 0, 1, null, 40); if (!p) continue;
     if ((p.x - start.x) ** 2 + (p.y - start.y) ** 2 < 14 * 14) continue;
@@ -359,7 +365,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     for (let q = 0; q < pack; q++) {
       const x = p.x + 0.5 + (q ? g.range(-1.6, 1.6) : 0), y = p.y + 0.5 + (q ? g.range(-1.6, 1.6) : 0);
       if (!inMain(Math.floor(x), Math.floor(y)) || d.solid[d.i(Math.floor(x), Math.floor(y))] || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156) continue;
-      foes.push({ k: f, x, y, sleep: f === "low" || g.chance(0.5) }); budget -= FOES[f].cost;
+      foes.push({ k: f, x, y, sleep: f === "low" || g.chance(nap) }); budget -= FOES[f].cost;
     }
   }
   if (spec.job === "nest") for (const s of sites) for (let q = 0; q < 5; q++) { const x = s.x + g.range(-3, 3), y = s.y + g.range(-3, 3); if (inMain(Math.floor(x), Math.floor(y)) && !d.solid[d.i(Math.floor(x), Math.floor(y))] && (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 >= 156) foes.push({ k: "drifter", x, y, sleep: true }); }
@@ -368,6 +374,11 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     for (let k = 0; k < 140 && got < most; k++) { const x = s.x + g.range(-4.4, 4.4), y = s.y + g.range(-4.4, 4.4), a = Math.floor(x), b = Math.floor(y), D = (x - s.x) ** 2 + (y - s.y) ** 2; if (D < 3.4 || !inMain(a, b) || d.solid[d.i(a, b)] || from[d.i(a, b)] > 70 || (k < 90 && d.room[d.i(a, b)] !== Math.max(0, s.id)) || d.keep[d.i(a, b)] || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156 || foes.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < 0.8)) continue; foes.push({ k: spec.line > 11 && got === 1 ? "skitter" : "drifter", x, y, sleep: true }); got++; }
   }
   foes.push(...asleep);
+  if (opening) { // five of them asleep around a drum on the way to the first goal: the first lesson
+    const goal = sites.slice().sort((p, q) => (p.x - start.x) ** 2 + (p.y - start.y) ** 2 - (q.x - start.x) ** 2 - (q.y - start.y) ** 2)[0] ?? exit, G = walk(d.solid, w, h, ...near(d, goal)); let best: HazardDef | null = null, bv = 1e9;
+    for (const z of d.hazards) if (z.k === "drum" && (z.x - start.x - 0.5) ** 2 + (z.y - start.y - 0.5) ** 2 > 210) { const q = near(d, z), i = d.i(q[0], q[1]); if (field[i] === 65535 || G[i] === 65535) continue; const v = field[i] + G[i]; if (v < bv) { bv = v; best = z; } }
+    if (best) for (let k = 0, got = 0; k < 160 && got < 5; k++) { const x = best.x + g.range(-2.6, 2.6), y = best.y + g.range(-2.6, 2.6), a = Math.floor(x), b = Math.floor(y); if (!inMain(a, b) || d.solid[d.i(a, b)] || (x - best.x) ** 2 + (y - best.y) ** 2 < 0.9 || foes.some((f) => (f.x - x) ** 2 + (f.y - y) ** 2 < 0.6)) continue; foes.push({ k: "drifter", x, y, sleep: true }); got++; }
+  }
 
   // checks
   const f2 = walk(d.solid, w, h, start.x, start.y);

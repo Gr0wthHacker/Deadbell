@@ -1,5 +1,5 @@
 /** Which sound each thing in the zone makes. */
-import type { Ev, Sim } from "../core/sim";
+import { St, type Ev, type Sim } from "../core/sim";
 import type { GameAudio } from "../audio/audio";
 import { S } from "../core/gen/zone";
 import { streetLoops, streetSound } from "./eventsui";
@@ -12,7 +12,7 @@ const STEP = [0, 2, 4, 7, 9];
 const note = (i: number) => 392 * 2 ** ((STEP[i % 5] + 12 * Math.floor(i / 5)) / 12);
 export class Sounds {
   private chain = 0; private chainAt = -9; private lately = -9; private run = 0; private odell = 0; private rumT = 0;
-  private groan = 2; private stomp = 0; private left = 0; private last = "";
+  private huntT = 0; private groan = 2; private stomp = 0; private left = 0; private last = "";
   constructor(private a: GameAudio) {}
   start(s: Sim) { const r = s.cfg.spec; this.a.stopLoops(); this.a.ambience(r.biome, r.rules.includes("downpour") ? "rain" : r.rules.includes("whiteout") ? "blizzard" : r.rules.includes("spores") ? "spores" : ""); this.a.music(r.job === "boss" ? "boss" : "zone"); this.a.setStir(0); this.a.wake(); }
   private floor(s: Sim, x: number, y: number) { const k = s.zone.surf[s.cell(x, y)]; return k === S.grass || k === S.dirt ? "grass" : k === S.wood ? "wood" : k === S.gravel ? "gravel" : k === S.tile ? "tile" : "stone"; }
@@ -58,10 +58,17 @@ export class Sounds {
       case "bench": p("metal", undefined, 0.5, 0.9); break; case "weld": a.gust({ f0: 7000, f1: 2400, dur: 0.5, vol: 0.45 }); a.gust({ f0: 5000, f1: 6000, dur: 0.25, vol: 0.25, delay: 0.35 }); p("metal", undefined, 0.9, 1.3); for (let i = 0; i < (e.n ? 4 : 2); i++) a.tone({ f0: note(5 + i * 2), dur: 0.35, vol: 0.18, type: "triangle", delay: 0.42 + i * 0.09 }); break; case "apart": p("metal", undefined, 0.8, 0.6); break;
       case "pop": a.tone({ f0: 150, f1: 42, dur: 0.16, vol: e.k === "pop" ? 0.22 : 0.42, x: e.x, y: e.y, far: 26 }); a.gust({ f0: 2600, f1: 500, dur: 0.12, vol: e.k === "pop" ? 0.12 : 0.26 }); break; case "frost": a.gust({ f0: 8000, f1: 5200, dur: 0.22, vol: (e.r ?? 1) > 2 ? 0.3 : 0.12 }); break; case "clock": p("metal", e, 0.4, 1.8); break; case "gust": a.gust({ f0: 900, f1: 260, dur: 0.35, vol: 0.4 }); break; case "leaddown": p("dashready", undefined, 0.8, 0.8); a.tone({ f0: note(0), dur: 0.5, vol: 0.25 }); break; case "tollready": p("dashready", undefined, 0.9, 0.8); a.tone({ f0: note(2), dur: 0.9, vol: 0.2 }); a.tone({ f0: note(6), dur: 0.9, vol: 0.16, delay: 0.12 }); break; case "deal": p("cacheopen", undefined, 0.6); break;
       case "trick": { const up = Math.min(4, Math.floor((e.n ?? 50) / 60)); for (let i = 0; i < 4; i++) a.tone({ f0: note(3 + up + i * 2), dur: 0.3 + i * 0.06, vol: 0.16, type: "triangle", delay: 0.06 + i * 0.065 }); a.play("dashready", { vol: 0.5, rate: 1.2, delay: 0.3 }); break; }
+      case "shatter": p("bellbreak", e, 1, 0.9); p("glass", e, 0.9); a.play("glass", { x: e.x, y: e.y, vol: 0.5, rate: 1.35, delay: 0.09 }); p("handbell", e, 0.8, 1.25); a.duck(0.45, 0.3); a.tone({ f0: 1175, f1: 1150, dur: 1.4, vol: 0.2, x: e.x, y: e.y, far: 50 }); a.tone({ f0: 1760, f1: 1730, dur: 0.9, vol: 0.11, x: e.x, y: e.y, far: 50 }); a.tone({ f0: 150, f1: 40, dur: 0.35, vol: 0.6, x: e.x, y: e.y, far: 50 }); break;
+      case "encore": a.duck(0.4, 0.5); for (let i = 0; i < 5; i++) a.tone({ f0: note(2 + i * 2), dur: 0.5 + i * 0.1, vol: 0.17, type: "triangle", delay: 0.1 + i * 0.09 }); a.play("chime", { vol: 0.8, delay: 0.15 }); a.play("dashready", { vol: 0.6, rate: 0.75, delay: 0.6 }); break;
+      case "doors": this.doorN = e.n ?? 0; if (this.doorT <= 0) this.doorT = 0.01; break;
+      case "lastthing": a.play("find", { vol: 0.6 }); for (let i = 0; i < 3; i++) a.tone({ f0: note(8 + i * 2), dur: 0.7, vol: 0.09, delay: 0.15 + i * 0.12 }); break; case "lastopen": p("cacheopen", e); p("find", undefined, 0.9); break; case "lastgone": a.tone({ f0: note(5), f1: note(1), dur: 0.7, vol: 0.12, type: "triangle" }); break;
+      case "tripped": p("powerdown", e); p("zap", e, 0.5); break;
+      case "quietpack": { const at = { x: e.x, y: e.y }; a.play("groan", { ...at, vol: 0.6, rate: 0.72 }); for (let i = 0; i < 5; i++) a.gust({ f0: 520, f1: 260, dur: 0.24, vol: 0.2 - i * 0.02, attack: 0.07, delay: 0.25 + i * 0.3, ...at, far: 40 }); break; }
+      case "reloaded": p("dry", undefined, 0.5, 0.72); a.tone({ f0: 320, f1: 190, dur: 0.05, vol: 0.2, type: "triangle", delay: 0.05 }); break; case "dryfire": p("dry", undefined, 0.6); break;
       default: streetSound(e, p);
     }
   }
-  private drums = 0; private drumT = 0; private drumFrom = 0; private drumAt = { x: 0, y: 0 };
+  /** the bell of the waiting tram: seconds to the next stroke, and how much has been earned by staying */ private doorT = 0; private doorN = 0; private drums = 0; private drumT = 0; private drumFrom = 0; private drumAt = { x: 0, y: 0 };
   /** the sound of each Ringer's great move */
   private toll(e: Ev, s: Sim) {
     const a = this.a, at = { x: e.x, y: e.y }; a.duck(0.7, 0.6); a.wake();
@@ -78,6 +85,10 @@ export class Sounds {
     this.stomp -= dt; if (this.stomp < 0 && !s.over) for (const f of s.foes) if ((f.d.boss || f.k === "marked") && f.st > 0 && f.stun <= 0) { const v = f.vx * f.vx + f.vy * f.vy; if (v > 0.4) { a.play("sexton_step", { x: f.x, y: f.y, vol: 0.75, rate: f.d.boss ? 1 : 1.25 }); this.stomp = Math.max(0.24, Math.min(0.7, 1.5 / Math.sqrt(v))); break; } }
     this.left -= dt; this.groan -= dt; if (this.groan < 0) { let near = null as null | { x: number; y: number }, n = 0; for (const f of s.foes) { const d = (f.x - s.x) ** 2 + (f.y - s.y) ** 2; if (d < 200) { n++; if (!near || Math.random() < 1 / n) near = f; } } if (near) a.play("groan", { x: near.x, y: near.y, vol: 0.55, rate: 0.85 + Math.random() * 0.3 }); this.groan = Math.max(0.5, 3.2 - n * 0.08) * (0.6 + Math.random() * 0.8); }
     if (s.t < this.drums && !s.over) { this.drumT -= dt; if (this.drumT <= 0) { const k = 1 - (this.drums - s.t) / Math.max(0.5, this.drums - this.drumFrom), q = this.drumAt; a.tone({ f0: 84, f1: 40, dur: 0.3, vol: 0.3 + 0.5 * k, ...q }); a.tone({ f0: 84, f1: 44, dur: 0.22, vol: 0.18 + 0.35 * k, delay: 0.17, ...q }); this.drumT = 0.95 - 0.42 * k; } }
+    // the driver rings for you, quicker and quicker the longer you stay
+    if (s.tramHere && s.doorBonus > 0 && !s.over) { this.doorT -= dt; if (this.doorT <= 0) { const k = Math.min(1, Math.max(this.doorN / 100, s.doorBonus) * 1.6); a.play("trambell", { x: s.zone.exit.x, y: s.zone.exit.y, vol: 0.45 + 0.35 * k, rate: 1 + 0.12 * k }); this.doorT = 1.5 - 1.15 * k; } } else this.doorT = 0;
+    // the drums: how many are on you, and silence once you have shaken them
+    this.huntT -= dt; if (this.huntT <= 0) { this.huntT = 0.3; let n = 0, on = false; if (!s.over && !s.held) for (const f of s.foes) if ((f.st === St.hunt || f.st === St.wind) && f.stun <= 0) { const d2 = (f.x - s.x) ** 2 + (f.y - s.y) ** 2; if (d2 < 196) n += (f.d.boss ? 6 : f.k === "slab" || f.k === "marked" ? 2 : 1) * (d2 < 64 ? 1 : 0.6); if (d2 < 30) on = true; } a.setHunt(Math.max(s.t < this.drums ? 0.5 : 0, Math.min(1, n / 14)), !on && n < 3 && s.mag <= 1 && s.quietT > 2.5 && s.t >= this.drums); }
     // the tread of a crowd that is after you: you feel its size before you count it
     this.rumT -= dt; if (this.rumT <= 0) { this.rumT = 0.25; let n = 0, sx = 0; if (!s.over && !s.draft) for (const f of s.foes) if (f.st > 1 && f.stun <= 0 && f.vx * f.vx + f.vy * f.vy > 0.6) { const d2 = (f.x - s.x) ** 2 + (f.y - s.y) ** 2; if (d2 < 420) { const w = 1 - d2 / 420; n += w; sx += w * (f.x - s.x); } } const v = Math.min(1, Math.max(0, (n - 7) / 48)); a.rumble(v * 0.8, n ? sx / n / 12 : 0); }
     if (this.left > 0) return; this.left = 0.12; const want = new Map<string, () => void>(), L = (n: string, id: string, x: number, y: number, vol: number) => want.set(id, () => a.loop(n, id, { x, y, vol })), near = (x: number, y: number, r: number) => (x - s.x) ** 2 + (y - s.y) ** 2 < r * r;
@@ -92,5 +103,5 @@ export class Sounds {
   deny() { this.a.play("uideny", { vol: 0.45 }); }
   /** quiet while the game stands still. The loops start again with the next frame */
   hush() { this.a.rumble(0); this.rumT = 0; this.a.stopLoops("", 0.2); this.last = ""; this.left = 0; }
-  end() { this.a.rumble(0); this.a.wake(); this.a.stopLoops("", 0.4); this.last = ""; this.a.setHidden(false); this.a.setHurt(false); }
+  end() { this.a.freeHunt(); this.a.rumble(0); this.a.wake(); this.a.stopLoops("", 0.4); this.last = ""; this.a.setHidden(false); this.a.setHurt(false); }
 }

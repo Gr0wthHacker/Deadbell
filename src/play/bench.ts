@@ -13,7 +13,7 @@ type Send = (pick: number, aim?: number, dist?: number) => void;
 export class Bench {
   el: HTMLElement; private sel: number[] = []; private grid = h("div.bgrid"); private out = h("div.bout"); private acts = h("div.dr"); private said = ""; private flash = "";
   constructor(private s: Sim, private send: Send) {
-    this.el = h("div.draft.bench", { role: "dialog", "aria-label": "Weld bench" }, h("div.bbox", null, h("div.bhead", null, h("h2", null, "Weld bench"), h("p", null, "Pick two things to join them")), this.grid, this.out, this.acts)); this.draw();
+    this.el = h("div.draft.bench", { role: "dialog", "aria-label": "Weld bench" }, h("div.bbox", null, h("div.bhead", null, h("h2", null, "Weld bench"), h("p", null, "Pick two things to join them")), h("div.bmain", null, this.grid, h("div.bmake", null, this.out, this.acts)))); this.draw();
   }
   /** the simulation has answered: show what is on the bench now */
   update(ev: { t: string; k?: string; n?: number }[]) { for (const e of ev) if (e.t === "weld") { this.said = e.k ?? ""; this.flash = e.n ? "big" : "small"; } else if (e.t === "apart") this.said = `Taken apart for ${e.n} scrap`; this.sel = []; this.draw(); }
@@ -41,7 +41,7 @@ export class Bench {
     if (this.sel.length === 1 && (a === 4 || a === 5)) { main = h("button.main", { onclick: () => this.send(2, a, k.builds.length < 2 ? 1 : s.wi) }, h("span", null, k.builds.length < 2 ? "Take it in hand" : `Swap for ${WEAPONS[k.builds[s.wi].a].name}`)); const g = gunAt(k, a)!; side = h("button.again", { onclick: () => this.send(3, a) }, h("span", null, `Take apart, ${g.b ? 14 : 7} scrap`)); }
     else if (!this.sel.length && k.parts.length >= MELT && (spare < BAG_GUNS || k.builds.length < 2)) side = h("button.again", { onclick: () => this.send(4) }, h("span", null, "Melt 3 junk into a surprise gun"));
     this.out.className = `bout${this.said && !this.sel.length ? ` said ${this.flash}` : ""}`; this.out.replaceChildren(...kids.filter((q): q is Node => !!q));
-    this.acts.replaceChildren(...[main, side, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Back to the street"), h("kbd", null, "T"))].filter((q): q is HTMLElement => !!q));
+    this.acts.replaceChildren(...[main, side, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Back to the street"), h("kbd", null, "T"), h("kbd.pb", null, "B"))].filter((q): q is HTMLElement => !!q));
   }
   private about(i: number): Node[] {
     const s = this.s, k = s.kit; if (isPart(i)) { const p = PARTS[k.parts[i - AT.part]]; return [h("b", null, p.name), h("span", null, `On a gun: ${p.gun.toLowerCase()}`), h("span", null, `On a bell or gadget: ${p.burst.toLowerCase()}`)]; }
@@ -55,7 +55,7 @@ export class Bench {
 const GOOD: Record<Good["kind"], string> = { find: "chest", heal: "meds", junk: "scrap", gun: "nailer", refill: "hand", toll: "power" };
 export class Table {
   el: HTMLElement; private box = h("div.cards"); private purse = h("p.cash");
-  constructor(private s: Sim, private send: Send) { this.el = h("div.draft.table", { role: "dialog", "aria-label": "The trader" }, h("h2", null, "The trader"), this.purse, this.box, h("div.dr", null, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Leave")))); this.draw(); }
+  constructor(private s: Sim, private send: Send) { this.el = h("div.draft.table", { role: "dialog", "aria-label": "The trader" }, h("h2", null, "The trader"), this.purse, this.box, h("div.dr", null, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Leave"), h("kbd", null, "Esc"), h("kbd.pb", null, "B")))); this.draw(); }
   update() { this.draw(); }
   private draw() {
     const s = this.s; this.purse.replaceChildren("You have ", h("strong", null, String(s.scrap)), " scrap from this ride");

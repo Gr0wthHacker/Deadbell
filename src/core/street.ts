@@ -152,7 +152,7 @@ export class Street {
       case "runaway": {
         const v = e.rail ? 22 : 17, half = e.rail ? 6.6 : 2.6; e.px = e.mx; e.mx += e.sp * v * DT; if (e.t < DT * 1.5) { e.mx = e.px = e.path[0].x - e.sp * half * 2; }
         s.near(e.mx, e.my, half + 1, (f) => { if (Math.abs(f.y - e.my) > 1.35 + f.d.r * 0.5 || Math.abs(f.x - e.mx) > half) return; if (f.d.boss || f.k === "marked") { if (f.env <= 0) { f.env = 1; s.hurtFoe(f, f.max * 0.15, "hazard", null); f.stun = 1.2; } } else { s.hurtFoe(f, 1e7, "hazard", e.sp > 0 ? 0.3 : 2.8, true); if (f.dead) e.p++; } });
-        if (Math.abs(s.y - e.my) < 1.6 && Math.abs(s.x - e.mx) < half && s.iT <= 0) { s.damage(34, null, "runaway"); s.iT = 1; }
+        if (Math.abs(s.y - e.my) < 1.6 && Math.abs(s.x - e.mx) < half && s.iT <= 0) { s.damage(34, null, "runaway", { x: e.mx, y: e.my }); s.iT = 1; }
         const past = (e.mx - e.path[1].x) * e.sp; if (e.rail ? past < half * 2 : past < -half) break;
         if (!e.rail) { const x = e.path[1].x - e.sp * 1.6; let was = s.kills; s.blast(x, e.y, 4.2, 150 * s.cfg.stats.hazard * s.mods.hazardDmg, "car"); e.p += s.kills - was; was = 0; s.fire(x, e.y, 2, 5, 20, true); }
         if (e.p >= D.need) { s.drop("scrap", e.path[1].x - e.sp * 5, e.y + 1, 8); this.end(s, e, true); } else this.end(s, e, false); break;

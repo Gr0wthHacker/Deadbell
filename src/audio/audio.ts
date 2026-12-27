@@ -409,7 +409,12 @@ export class GameAudio {
     for (const f of [...this.ready.keys()]) if (/^(mus|amb)_/.test(f) && !keep.has(f)) { this.ready.delete(f); this.bufs.delete(f); }
   }
 
-  private trackLevels(): number[] { if (this.mode !== "zone") return [1]; const g = layerGains(this.stir, this.hidden), k = this.thin; return [g[0] * (0.6 + 0.4 * k), g[1] * k, g[2] * k, g[3] * k]; }
+  private hunt = -1; private hush = false;
+  /** The drums follow the chase: how many are after the player close by, from 0 to 1. quiet: the player makes no sound and nobody is on them, so the drums stop and the rest draws back. */
+  setHunt(v: number, quiet: boolean): void { v = Math.round(Math.max(0, Math.min(1, v)) * 12) / 12; if (v === this.hunt && quiet === this.hush) return; const up = v > this.hunt && !quiet; this.hunt = v; this.hush = quiet; this.relevel(up ? 0.35 : 1.3); }
+  /** back to following Stir alone */
+  freeHunt(): void { this.hunt = -1; this.hush = false; }
+  private trackLevels(): number[] { if (this.mode !== "zone") return [1]; const g = layerGains(this.stir, this.hidden), k = this.thin; if (this.hunt >= 0) { g[2] = this.hush ? 0 : 0.95 * Math.sqrt(this.hunt) * (this.hidden ? 0.45 : 1); if (this.hush) { g[1] *= 0.55; g[3] *= 0.45; } } return [g[0] * (0.6 + 0.4 * k), g[1] * k, g[2] * k, g[3] * k]; }
   /** the crowd is beaten: the upper layers fall away and creep back over some seconds */
   breathe(sec: number): void { this.thin = 0.12; this.relevel(0.5); clearTimeout(this.thinT); this.thinT = setTimeout(() => { this.thin = 1; this.relevel(2.2); }, sec * 1000); }
   /** at once back to full, when the next crowd comes */

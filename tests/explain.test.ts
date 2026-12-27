@@ -10,14 +10,14 @@ import { FAMILIES, FINDS } from "../src/core/finds";
 import { SET_IDS, SLOT_IDS, TIERS } from "../src/core/gear";
 import { ROOM_IDS } from "../src/core/guild";
 import { LAND_IDS } from "../src/core/landmarks";
-import { LAYOUTS, MOOD_IDS } from "../src/core/levels";
+import { LAYOUTS, MOOD_IDS, TWISTS, twistOf } from "../src/core/levels";
 import { DEPOT, HELPERS, newSave, NO_HALL } from "../src/core/meta";
 import { RANKS } from "../src/core/ranks";
 import { Rng } from "../src/core/rng";
 import { emptyMemory, pickZone } from "../src/core/route";
 import { SUPPLIES } from "../src/core/shop";
 import { STREET_IDS } from "../src/core/street";
-import { explain, GROUPS, HAZ_IDS, JOB_LINE, PLACE_LINE, WHY_KEYS } from "../src/ui/explain";
+import { clockOf, explain, turnsAt, GROUPS, HAZ_IDS, JOB_LINE, PLACE_LINE, WHY_KEYS } from "../src/ui/explain";
 import { search } from "../src/ui/screens/guide";
 import { mount, type App, type ScreenId } from "../src/ui/screens/index";
 import { closeTip, openTip, place } from "../src/ui/tips";
@@ -25,7 +25,7 @@ import { closeTip, openTip, place } from "../src/ui/tips";
 const strong = () => { const s = newSave(4, "Jack"); s.lineOpen = 31; s.rescued = 90; s.totalXp = 4e5; s.ringerXp.mara = 3e5; for (const i of s.items) { i.tier = 5; i.lv = 60; } for (const b of DEPOT) s.depot[b.id] = 10; for (const l of LAND_IDS) s.land[l] = 8; return s; };
 describe("the words", () => {
   it("cover every id in the game data", () => {
-    const want: [string, readonly (string | number)[]][] = [["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["find", FINDS.map((f) => f.id)], ["chime", Object.keys(FAMILIES)], ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", ["drum", "car", "cable", "oil", "crane", "gas", "wall", "fall", "hydrant", "tram"]], ["street", STREET_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", LAYOUTS.map((l) => l.id)], ["mood", MOOD_IDS.filter((m) => m !== "plain")], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)], ["mat", ["scrap", "bronze", "meds", "cores", "marks", "xp", "survivors"]]];
+    const want: [string, readonly (string | number)[]][] = [["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["find", FINDS.map((f) => f.id)], ["chime", Object.keys(FAMILIES)], ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", ["drum", "car", "cable", "oil", "crane", "gas", "wall", "fall", "hydrant", "tram"]], ["street", STREET_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", LAYOUTS.map((l) => l.id)], ["mood", MOOD_IDS.filter((m) => m !== "plain")], ["twist", Object.keys(TWISTS)], ["word", ["shatter", "encore", "lastbox", "doors", "tripped", "staying", "floorgun"]], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)], ["mat", ["scrap", "bronze", "meds", "cores", "marks", "xp", "survivors"]]];
     for (const [k, ids] of want) for (const id of ids) { expect(WHY_KEYS, `${k}:${id}`).toContain(`${k}:${id}`); expect(explain(`${k}:${id}`), `${k}:${id}`).not.toBeNull(); }
     for (const x of ENTRIES) if (!["jobs", "pair", "recipe"].includes(x.kind)) expect(WHY_KEYS, x.key).toContain(x.key.replace(/^boss:/, "foe:")); expect(HAZ_IDS.length).toBe(10); expect(new Set(WHY_KEYS).size).toBe(WHY_KEYS.length); expect(explain("tool:nothing")).toBeNull(); expect(explain("odd")).toBeNull(); expect(explain("mood:plain")).toBeNull();
   });
@@ -36,6 +36,10 @@ describe("the words", () => {
       expect(w.rows.length, k).toBeGreaterThan(0); expect(w.rows.length, k).toBeLessThan(8); for (const [a, b] of w.rows) { expect([k, a, a.length > 30, b.length > 110, !a || !b]).toEqual([k, a, false, false, false]); } for (const t of all) expect([k, /[—–!]|undefined|NaN|Infinity|\[object|\b(simply|just)\b/.exec(t)?.[0]]).toEqual([k, undefined]);
       expect([k, /[.?]$/.test(w.text)]).toEqual([k, true]);
     }
+  });
+  it("say how each street plays, and times on the player's own clock", () => {
+    for (const l of LAYOUTS) { const k = twistOf(l.id), rows = explain(`plan:${l.id}`)!.rows.map((r) => r[0]); if (k) { expect(rows).toContain(TWISTS[k].name); expect(explain(`twist:${k}`)!.rows.find((r) => r[0] === "Streets")![1]).toContain(l.name); } }
+    for (const k of WHY_KEYS) { const w = explain(k)!; expect([k, /\bUTC\b|Account rank/.test([w.name, w.text, ...w.rows.flat()].join(" "))]).toEqual([k, false]); } expect(clockOf(Date.UTC(2026, 11, 28))).toMatch(/^\d+(:\d\d)? [AP]M$/); expect(turnsAt(3)).toMatch(/^\w+day \d+(:\d\d)? [AP]M$/); expect(explain("word:rank")!.name).toBe("Experience rank");
   });
   it("name the line where a place and a job really start", () => {
     for (let l = 1; l <= 6; l++) { const b = new Set<string>(), j = new Set<string>(); for (let i = 0; i < 400; i++) { const z = pickZone(new Rng(i * 7 + l, "t"), emptyMemory(), l, []); b.add(z.biome); j.add(z.job); } expect([...b].sort(), `places on line ${l}`).toEqual(BIOMES.map((x) => x.id).filter((x) => PLACE_LINE[x] <= l).sort()); expect([...j].sort(), `jobs on line ${l}`).toEqual(ROUTE_JOBS.filter((x) => JOB_LINE[x]! <= l).sort()); }

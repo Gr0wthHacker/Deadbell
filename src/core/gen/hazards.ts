@@ -40,7 +40,7 @@ export function lesson(s: ZoneSpec): { k: Made; fresh: boolean } | null {
 }
 
 // ------------------------------------------------------------------ how many
-const CURVE: [number, number][] = [[1, 10.4], [2, 11.4], [5, 15], [10, 20], [20, 24.8], [30, 25.2]];
+const CURVE: [number, number][] = [[1, 10.4], [2, 11.2], [5, 13.2], [10, 16], [20, 19], [30, 19.4]];
 const LATER = [-0.8, -0.2, 0.3, 0.8]; // a little more toward the end of a line
 /** The plain curve, before the job and the street have their say. */
 export function curve(line: number, stop: number): number {

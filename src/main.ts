@@ -15,6 +15,8 @@ import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountRoute, type App, type ScreenId } from "./ui/screens/index";
 import type { Resume } from "./ui/screens/play";
+import { Seen } from "./ui/screens/next";
+import { startPad } from "./ui/pad";
 import { h, ic, n, planOf, screen as sheetScreen } from "./ui/screens/dom";
 
 type PlayAuto = NonNullable<PlayDeps["auto"]>;
@@ -49,7 +51,7 @@ async function boot() {
   let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ }
   // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
   const VIEW: Partial<Record<ScreenId, StageView>> = { home: "home", gear: "gear", item: "gear", ringers: "ringers", depot: "depot", guild: "guild" }, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = el.getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } };
+  const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = (el.querySelector("[data-left]") ?? el).getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } };
   new MutationObserver(see).observe(ui, { childList: true }); addEventListener("resize", see);
   { // a drag or tap on an empty part of such a screen belongs to the set. Up and down still scrolls
     let id = -1, x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0, far = false; const SOLID = "button,a,input,select,textarea,label,[role=button],.panel,.rows,.top,.nav,.purse,.base,[class*='fr-'],[data-solid]", empty = (e: Event) => { const el = e.target as Element | null; return clear && !!el?.closest && ui.contains(el) && !el.closest(SOLID); };
@@ -84,15 +86,17 @@ async function boot() {
     addEventListener("click", () => setTimeout(arm)); addEventListener("popstate", (e) => { const k = Number((e.state as { deadbell?: number } | null)?.deadbell) || 0; if (k >= made) { made = k; return; } made = k; if (back()) arm(); else try { history.go(-k - 1); } catch { /* nowhere to go */ } });
     addEventListener("keydown", (e) => { if (e.key !== "Escape" || at !== "menu" || e.repeat) return; const el = e.target as HTMLElement | null; if (el?.closest?.("input,textarea,select")) { el.blur(); return; } if (back()) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
+  const news = new Seen(kv.get("deadbell.seen"), (t) => kv.set("deadbell.seen", t));
   const app: App & { resume?: Resume | null } = {
     save, provider, guild: null, hall: NO_HALL, now: () => Date.now(),
-    go(id, arg) { screen = id; shownArg = arg; leave = null; step1(id, arg); stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); newDay(); },
+    go(id, arg) { screen = id; shownArg = arg; leave = null; step1(id, arg); stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); news.open(app, id); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); newDay(); },
     persist() {
       if (app.save.id !== owner) { /* a save from another device: its runs, boards and guild are not the ones kept here */ owner = app.save.id; run = null; app.resume = null; drop(); for (const k of ["deadbell.boards", "deadbell.boards.runs", "deadbell.boards.first"]) kv.set(k, ""); store(); location.reload(); return; }
       store(); if (!kv.ok && !told) { told = true; app.toast("This device can't store more, so progress won't be kept"); } stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
     async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; stage.set(app.save, app.guild); },
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
     applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
+    badge: (id) => { if (id !== screen) return news.badge(app, id); news.open(app, id); return false; }, once: (k) => news.once(k), sound: (name, o) => audio.play(name, o), relearn: () => { met.length = 0; kv.set("deadbell.met", "[]"); app.save.tutorial = 0; store(); },
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
     watch(b, key, row) { void watch(b, key, row); },
   };
@@ -154,7 +158,8 @@ async function boot() {
   }
   app.applySettings!(); void provider.attach(app, (id) => { owner = id; }); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
   if (!kv.ok) { told = true; app.toast("Storage is off, so progress won't be kept"); } else if (old && !found) app.toast("Your save could not be read. A new one was started, and the old one is kept aside");
-  let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (at === "menu" && clear && !document.hidden) stage.render(dt, innerWidth, innerHeight); }; requestAnimationFrame(loop);
+  const pad = startPad({ root: ui, live: () => at === "menu" && load.hidden && !elsewhere, back: () => void back() });
+  let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; pad.poll(t); if (at === "menu" && clear && !document.hidden) stage.render(dt, innerWidth, innerHeight); }; requestAnimationFrame(loop);
   if (import.meta.env.DEV || location.hash === "#debug") Object.assign(window, { app, view, stage, THREE, dbg: () => [at, clear, screen] });
 }
 addEventListener("error", (e) => { if (!load.hidden) fail(`Something broke while starting: ${e.message}`); });

@@ -8,9 +8,9 @@ import { applyChange, GAME_VERSION, LocalProvider } from "../src/core/boards";
 import { levelCost, salvageValue, tierOfLine } from "../src/core/gear";
 import { Act, computeStats, item, loadSave, newSave, NO_HALL, power, type Save } from "../src/core/meta";
 import { applyResult, bank, dayKey, pickOffer, startRun, type Mode, type Run } from "../src/core/route";
-import { newShop, readShop, refOf, rideScrap, shopOn, stockOf, SUPPLIES } from "../src/core/shop";
+import { goodName, newShop, readShop, refOf, rideScrap, shopOn, stockOf, SUPPLIES } from "../src/core/shop";
 import { mountDepot } from "../src/ui/screens/depot";
-import { mountShop } from "../src/ui/screens/shop";
+import { bestOffer, mountShop } from "../src/ui/screens/shop";
 import type { App } from "../src/ui/screens/app";
 import { fakeZone, replay } from "./meta_fake";
 
@@ -103,8 +103,8 @@ describe("the screen", () => {
   it("buys, says so, compares, restocks after asking, and uses plain words", async () => {
     const { root, app, save, said, went, click } = setup(); mountShop(root, app); await new Promise((f) => setTimeout(f, 5)); expect(save.shop.day).toBe(D); expect(root.querySelectorAll(".till").length).toBe(6);
     await click(/^Compare/); expect(root.querySelector(".cmp")!.textContent).toContain("This one"); const had = save.scrap, g = stockOf(save, save.shop); await click(/^Buy/); expect(save.scrap).toBe(had - g[0].price.scrap); expect(said.at(-1)).toContain("in your bag"); await click(/^See .* in your gear/); expect(went.at(-1)).toEqual(["item", save.items.at(-1)!.id]);
-    for (let i = 0; i < 5; i++) await click(/^Buy/); expect(root.querySelectorAll(".till").length).toBe(0); expect(root.textContent).toContain("Packed"); await click(/^See other stock/); expect(save.shop.turn).toBe(0); await click(/^Swap it/); expect(save.shop.turn).toBe(1); expect(root.textContent).toContain("New stock comes tomorrow"); expect(root.textContent).not.toMatch(/[—–!]/);
+    for (let i = 0; i < 5; i++) await click(/^Buy/); expect(root.querySelectorAll(".till").length).toBe(0); expect(root.textContent).toContain("Packed"); await click(/^See other stock/); expect(save.shop.turn).toBe(0); await click(/^Swap it/); expect(save.shop.turn).toBe(1); expect(root.textContent).toMatch(/New stock comes at \d+(:\d\d)? [AP]M/); expect(root.textContent).not.toMatch(/[—–!]/);
     save.scrap = 0; mountShop(root, app); expect([...root.querySelectorAll<HTMLButtonElement>(".till")].every((b) => b.disabled)).toBe(true); expect(root.textContent).toContain("scrap short");
   });
-  it("opens from one card in the depot, after the first ride", async () => { const { root, app, save, went, click } = setup(); mountDepot(root, app); expect(root.textContent).toContain("New stock today"); await click(/^.*Scrap shop/); expect(went).toEqual([["shop"]]); save.stats.runs = 0; mountDepot(root, app); expect(root.querySelector(".shopway")).toBeNull(); });
+  it("opens from one card in the depot, after the first ride", async () => { const { root, app, save, went, click } = setup(); mountDepot(root, app); expect(root.textContent).toContain("New stock"); const o = bestOffer(app)!; expect(root.querySelector(".offer")!.textContent).toContain(goodName(o.good)); if (o.up > 0) expect(root.querySelector(".offer")!.textContent).toContain("Power"); await click(/^.*Scrap shop/); expect(went).toEqual([["shop"]]); save.stats.runs = 0; mountDepot(root, app); expect(root.querySelector(".shopway")).toBeNull(); });
 });

@@ -1,5 +1,5 @@
 /** Which one thing goes off: what the player points at, the one chosen before, or the game's own best guess. */
-import type { BiomeId } from "../core/data";
+import { DRUM_R, type BiomeId } from "../core/data";
 import type { Haz, Sim, Target } from "../core/sim";
 
 /** a thing in reach, with its place from the player, m. ex, ey: half its length, for things that are long */
@@ -53,6 +53,8 @@ export function next(list: Spot[], i: number): Spot | null {
 /** Remembers the choice from one frame to the next. */
 export class Picker {
   last: Last | null = null; /** picked on purpose, and the seconds it stays so once the stick is let go */ private meant: { i: number; left: number } | null = null;
+  /** the player touched this one: it stays chosen for a moment, so its sign can say what is wrong with it */
+  mean(i: number, sec = 1.5) { this.meant = { i, left: sec }; this.last = { i, idle: 0 }; }
   step(list: Spot[]) { const n = next(list, this.last?.i ?? -1); if (n) { this.meant = { i: n.i, left: Infinity }; this.last = { i: n.i, idle: 0 }; } return n; }
   run(list: Spot[], hint: Target | null, point: Point | null, dt: number): Spot | null {
     const m = this.meant; if (m && !point) { m.left -= dt; if (m.left <= 0 || !list.some((q) => q.i === m.i)) this.meant = null; else point = { k: "one", i: m.i }; }
@@ -66,5 +68,5 @@ export interface Area { x: number; y: number; r: number; l: number; w: number; a
 export function area(h: Haz, label: string, blast: number): Area {
   const strip = (from: number, to: number, w: number, a: number): Area => ({ x: h.x + (Math.cos(a) * (from + to)) / 2, y: h.y + (Math.sin(a) * (from + to)) / 2, r: 0, l: (to - from) / 2, w, a }), ring = (r: number): Area => ({ x: h.x, y: h.y, r, l: 0, w: 0, a: 0 });
   if (label === "gas") return strip(0.3, 7.5, 0.9, h.r); if (label === "fall") return strip(0, h.cells.length + 0.6, 1.2, h.r); if (label === "crane") return strip(-3.2, 3.2, 1.7, 0);
-  return ring(label === "drum" ? 4.5 * blast : label === "car" ? 5.5 * blast : label === "hydrant" ? 4.7 : label === "alarm" ? 2.6 : 3);
+  return ring(label === "drum" ? DRUM_R * blast : label === "car" ? 5.5 * blast : label === "hydrant" ? 4.7 : label === "alarm" ? 2.6 : 3);
 }

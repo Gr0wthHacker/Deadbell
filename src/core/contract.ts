@@ -35,7 +35,7 @@ export interface ZoneResult {
   scrap: number; bronze: number; meds: number; rescued: number; drops: number;
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
   /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
-  kit?: Kit; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number;
+  kit?: Kit; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
 }
 /** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */
 export const AIM = 256, FAR = 63;

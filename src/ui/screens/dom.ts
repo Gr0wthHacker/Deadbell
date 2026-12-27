@@ -44,7 +44,7 @@ export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: s
   const el = h("div.scr", { class: `${o.cls ?? ""}${app.stage && /\bsee\b/.test(o.cls ?? "") ? " over3d" : ""}` },
     o.title && h("header.top", null, o.back && h("button.iconbtn", { onclick: () => app.go(o.back!), "aria-label": "Back" }, ic("back", 22)), o.lead, h("div.grow", null, h("h1", null, o.title), o.sub && h("p.sub", null, o.sub), o.line && h("p.sub", null, o.line)), o.why && mark(o.why), o.extra),
     o.purse && purse(app), kids,
-    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : o.point === id ? "point" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, h("span.tabpic", null, art("tab_" + i, 46, i)), h("span.tabname", null, name), (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
+    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut) && !(id === "boards" && s.lineOpen < 2)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : o.point === id ? "point" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, h("span.tabpic", null, art("tab_" + i, 46, i)), h("span.tabname", null, name), (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
   root.replaceChildren(el);
   return el;
 }
@@ -88,6 +88,14 @@ export function count(app: App, el: HTMLElement, from: number, to: number, ms = 
 }
 /** Plays a short CSS movement on an element again. */
 export function kick(app: App, el: Element | null, cls: string): void { if (!el || !lively(app)) return; el.classList.remove(cls); void (el as HTMLElement).offsetWidth; el.classList.add(cls); }
+/** Plays one of the game's sounds, where main.ts lets menus do so. */
+export function ring(app: App, name: string): void { app.sound?.(name); }
+/** A short bright beat for something earned: at jumps, sparks fly off it, a sound plays, and words may pass over the screen. Nothing at all when motion is off, so what happened is also said elsewhere. */
+export function beat(app: App, at: Element | null, sound = "upgrade", words = ""): void {
+  if (!lively(app)) return; ring(app, sound); if (!at) return; kick(app, at, "ghit");
+  const b = h("span.gburst.gbeat", { "aria-hidden": "true" }, Array.from({ length: 10 }, (_, i) => h("i", { style: `--a:${i * 36 + 9}deg` }))); at.append(b); setTimeout(() => b.remove(), 700);
+  const scr = at.closest(".scr"); if (!words || !scr) return; const w = h("p.beat", { role: "status" }, words); scr.append(w); setTimeout(() => w.remove(), 1900);
+}
 /** Follows a finger on an element: every move, and how far it went in all. */
 export function drag(el: HTMLElement, move: (dx: number) => void, end?: (total: number) => void): HTMLElement {
   let x = 0, start = 0, on = false;

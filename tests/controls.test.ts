@@ -8,6 +8,7 @@ import { Floats } from "../src/play/floats";
 import { View } from "../src/render/view";
 import * as THREE from "three";
 import { Fx, Glows } from "../src/render/fx";
+import { arcs, Reticle } from "../src/play/reticle";
 
 let pad: HTMLElement, c: Controls;
 const ev = (el: EventTarget, t: string, id: number, x: number, y: number, first = id === 1) => { const e = new MouseEvent(t, { bubbles: true, clientX: x, clientY: y }); Object.assign(e, { pointerId: id, pointerType: "touch", isPrimary: first }); el.dispatchEvent(e); };
@@ -118,4 +119,48 @@ describe("quality steps", () => {
 });
 describe("things flat on the floor", () => {
   it("are drawn from above: boss warnings, sound rings, stains and light pools", () => { const g = new THREE.Group(); new Fx(g); new Glows(g); let n = 0; g.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) { n++; expect(m.side).toBe(THREE.DoubleSide); } }); expect(n).toBe(5); });
+});
+
+/** a button of the given class with a place on the glass */
+const at = (cls: string, x: number, y: number, r: number, bind: (e: HTMLElement) => void) => { const e = document.createElement("button"); e.className = cls; e.getBoundingClientRect = () => ({ left: x - r, top: y - r, width: r * 2, height: r * 2 }) as DOMRect; document.body.append(e); bind(e); return e; };
+describe("cards, bench and table over the street", () => {
+  const plate = (n: number) => { const e = document.createElement("div"), got: number[] = []; for (let i = 0; i < n; i++) { const b = document.createElement("button"); b.onclick = () => got.push(i); e.append(b); } document.body.append(e); return { e, got }; }, later = (ms: number, f: () => void) => { const t = performance.now; performance.now = () => t.call(performance) + ms; try { f(); } finally { performance.now = t; } };
+  it("drops presses when one closes, but not what is held", () => {
+    ev(pad, "pointerdown", 1, 80, 600); ev(window, "pointermove", 1, 140, 600); key("keydown", "ShiftLeft"); c.touch = false; c.mouse = { dx: 5, dy: 0, used: true }; pad.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    c.send("bell", 5, 9); c.tap(B.dash); c.pick = 2; c.call = 3; c.setOff(4); c.clearPresses(); let i = c.take(); expect([i.mag, i.b, i.pick]).toEqual([2, B.fire, 0]); i = c.take(); expect([i.mag, i.b]).toEqual([2, B.fire]); key("keydown", "KeyD"); expect(c.take().mag).toBe(1);
+  });
+  it("closes the bench with Escape, and pauses only when there is nothing to close", () => { let open = true, paused = 0; const p = plate(2); c.sheet = () => (open ? p.e : null); c.onClose = () => { const was = open; open = false; return was; }; c.onPause = () => paused++; key("keydown", "Escape"); expect([open, paused]).toEqual([false, 0]); key("keydown", "Escape"); expect(paused).toBe(1); });
+  it("ignores keys on cards that only just came up", () => { const got: number[] = [], p = plate(3); c.onKeyPick = (n) => got.push(n); c.sheet = () => p.e; key("keydown", "Digit2"); expect(got).toEqual([]); later(450, () => key("keydown", "Digit2")); expect(got).toEqual([2]); });
+  it("walks on after the cards for a key that was pressed while they were up", () => { let open = true; const p = plate(1); c.sheet = () => (open ? p.e : null); key("keydown", "KeyD"); open = false; expect(c.take().mag).toBe(2); key("keyup", "KeyD"); expect(c.take().mag).toBe(0); });
+  it("moves a gamepad over the buttons, presses the chosen one and closes with B", () => {
+    const btn = Array.from({ length: 17 }, () => ({ pressed: false })), p = plate(3), picked: number[] = []; let shut = 0; Object.defineProperty(navigator, "getGamepads", { value: () => [{ connected: true, mapping: "standard", buttons: btn, axes: [0, 0, 0, 0] }], configurable: true }); const push = (i: number) => { btn[i].pressed = true; c.poll(); btn[i].pressed = false; c.poll(); };
+    c.onKeyPick = (n) => picked.push(n); c.onClose = () => { shut++; return true; }; c.sheet = () => p.e; push(14); expect(p.got).toEqual([]); later(500, () => { push(13); push(0); }); expect(p.got).toEqual([1]); push(1); expect(shut).toBe(1); expect(picked).toEqual([]); expect(c.take()).toEqual({ dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 });
+    c.sheet = () => null; push(12); let i = c.take(); expect([i.pick, i.aim]).toEqual([7, 254]); push(14); i = c.take(); expect([i.pick, i.aim]).toEqual([7, 255]); Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true });
+  });
+});
+describe("thumbs", () => {
+  it("gives a press just beside a round button to that button, and never walks on that half", () => {
+    let dash = 0; at("rb", 300, 700, 40, (e) => c.bindTap(e, () => dash++)); at("rb", 340, 560, 30, (e) => c.bindFire(e)); ev(pad, "pointerdown", 1, 300, 630); expect(dash).toBe(1); ev(pad, "pointerdown", 1, 285, 540); expect(c.take().b & B.fire).toBeTruthy(); ev(window, "pointerup", 1, 285, 540); for (let i = 0; i < 9; i++) c.take(); expect(c.firing).toBe(false);
+    ev(pad, "pointerdown", 1, 220, 300); ev(window, "pointermove", 1, 290, 300); expect(c.take().mag).toBe(0); expect(dash).toBe(1); ev(pad, "pointerdown", 1, 100, 300); ev(window, "pointermove", 1, 170, 300); expect(c.take().mag).toBe(2);
+  });
+  it("turns that round for the left hand, and lets one thumb walk anywhere", () => {
+    let dash = 0; c.lefty = true; at("rb", 90, 700, 40, (e) => c.bindTap(e, () => dash++)); ev(pad, "pointerdown", 1, 150, 700); expect(dash).toBe(1); ev(pad, "pointerdown", 1, 100, 300); ev(window, "pointermove", 1, 170, 300); expect(c.take().mag).toBe(0); ev(pad, "pointerdown", 1, 300, 300); ev(window, "pointermove", 1, 370, 300); expect(c.take().mag).toBe(2);
+    c.lefty = false; c.thumb = true; ev(pad, "pointerdown", 1, 300, 300); ev(window, "pointermove", 1, 370, 300); expect(c.take().mag).toBe(2);
+  });
+  it("starts to run further out than it goes back to creeping, and says when it changes", () => {
+    const said: boolean[] = []; c.onGait = (r) => said.push(r); const to = (k: number) => { ev(window, "pointermove", 1, 100 + 56 * k, 600); return c.take().mag; }; ev(pad, "pointerdown", 1, 100, 600); expect([0.05, 0.4, 0.58, 0.66, 0.56, 0.52, 0.46, 0.58].map(to)).toEqual([0, 1, 1, 2, 2, 2, 1, 1]); expect(said).toEqual([true, false]);
+  });
+  it("lets the stick follow once the thumb is past its edge", () => { let x = 0; c.onStick = (s) => { x = s.x; }; ev(pad, "pointerdown", 1, 60, 600); ev(window, "pointermove", 1, 60 + 56 * 1.1, 600); expect(x).toBeCloseTo(60, 1); ev(window, "pointermove", 1, 160, 600); expect(x).toBeCloseTo(160 - 56 * 1.1, 1); });
+  it("sets a thing off from the walking half only right on its sign, and asks twice when it is too close", () => {
+    const asked: number[] = []; c.hit = (x, y, tight) => (Math.hypot(x - 100, y - 400) < (tight ? 26 : 44) ? 5 : -1); const tap = (x: number) => { ev(pad, "pointerdown", 1, x, 400); ev(window, "pointerup", 1, x, 400); const i = c.take(); return i.pick === 7 ? i.aim - 2 : null; }; expect(tap(135)).toBe(null); expect(tap(120)).toBe(5); for (let i = 0; i < 9; i++) c.take();
+    c.risky = () => true; c.onRisk = (i) => asked.push(i); expect(tap(100)).toBe(null); expect(asked).toEqual([5]); expect(tap(100)).toBe(5); for (let i = 0; i < 9; i++) c.take(); expect(tap(100)).toBe(null); const t = performance.now; performance.now = () => t.call(performance) + 1200; expect(tap(100)).toBe(null); performance.now = t;
+  });
+});
+describe("the mouse", () => {
+  it("shoots at what it is on, and throws at the street under it", () => { c.touch = false; c.range = () => 9; c.mouse = { dx: 0, dy: -4, used: true }; c.ground = { dx: 5.5, dy: 0 }; pad.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); expect(c.take().aim).toBe(192); window.dispatchEvent(new MouseEvent("mouseup", { button: 0 })); c.ready("bell", "keys", "KeyE"); key("keyup", "KeyE"); const i = c.take(); expect([i.aim, i.dist]).toEqual([0, 32]); expect(c.point).toEqual({ k: "at", dx: 5.5, dy: 0, r: 2.2 }); });
+  it("finds the point at chest height nearer the camera than the one on the street", () => { const v = Object.create(View.prototype) as any; v.v3 = new THREE.Vector3(); v.width = 1280; v.height = 720; v.cam = new THREE.PerspectiveCamera(40, 1280 / 720, 0.5, 140); v.cam.position.set(20, 15, 30); v.cam.lookAt(20, 0, 20); v.cam.updateMatrixWorld(); const s = v.project(22, 17, 0.9), p = v.pick(s.x, s.y, 0.9), g = v.pick(s.x, s.y); expect(p.x).toBeCloseTo(22, 3); expect(p.y).toBeCloseTo(17, 3); expect(g.y).toBeLessThan(16.7); });
+  it("widens the crosshair with the spread and says hit and kill", () => {
+    const r = new Reticle(document.body), q = { on: true, x: 10, y: 20, gap: 0, over: false, far: false, load: -1, aim: false, carry: false }, ring = () => r.el.querySelector(".o.r")!.getAttribute("d"); for (let i = 0; i < 40; i++) r.frame(q, 0.05); expect(ring()).toBe(arcs(9)); for (let i = 0; i < 40; i++) r.frame({ ...q, gap: 20, over: true }, 0.05); expect(ring()).toBe(arcs(28)); expect(r.el.className).toContain("over");
+    r.hit(false); r.frame(q, 0.01); expect(r.el.className).toContain("told"); r.frame(q, 0.1); expect(r.el.className).not.toContain("told"); r.hit(true); r.frame(q, 0.01); expect(r.el.className).toMatch(/told.*kill/); r.frame(q, 0.3); expect(r.el.className).not.toContain("kill"); r.frame({ ...q, on: false }, 0.01); expect(document.body.classList.contains("sighted")).toBe(false); r.dispose();
+  });
 });

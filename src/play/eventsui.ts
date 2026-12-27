@@ -7,12 +7,12 @@ import { h, ic } from "../ui/screens/dom";
 /** a line icon for each, on the pointer at the edge */
 const ICON: Record<StreetE["k"], string> = { runaway: "tram", window: "escort", organ: "musicbox", surge: "volt", crate: "lock", lights: "stir", rival: "person", toll: "bell" };
 const WORK: Partial<Record<StreetE["k"], string>> = { window: "Helping them down", organ: "Cranking the organ", crate: "Forcing the lock" };
-type Say = (t: string, s?: string, k?: string) => void;
+type Say = (t: string, s?: string, k?: string, p?: 0 | 1 | 2) => void;
 
 export function streetSay(e: Ev, say: Say): boolean {
   const D = e.k ? STREET[e.k as StreetE["k"]] : null;
   if (e.t === "hurt" && e.k === "runaway") { say("Run over", "Stay off the marked lane", "boss"); return true; } if (!D) return false;
-  if (e.t === "street") say(D.name, D.line, "event"); else if (e.t === "streetwon") say(D.win, `Extra work +${e.n}`, "peal"); else if (e.t === "streetlost") say(D.lose, "", "");
+  if (e.t === "street") say(D.name, D.line, "event"); else if (e.t === "streetwon") say(D.win, `Extra work +${e.n}`, "peal"); else if (e.t === "streetlost") say(D.lose, "", "", 0);
   else if (e.t === "streetfuse") say("Run", "It is about to burst", "boss"); else if (e.t === "streetgo" && e.k === "surge") say("Hazards armed", "They go off when a crowd stands close", "stir"); else if (e.t === "streettick" && e.k === "rival" && e.n === 2) say("They have the loot", "Catch them, shoot, or throw a bell at their feet", "stir"); else return false;
   return true;
 }

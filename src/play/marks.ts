@@ -30,7 +30,7 @@ export function place(signs: Sign[], walls: Box[], W: number, H: number): ({ ox:
 }
 interface M { e: HTMLElement; pic: HTMLElement; n: HTMLElement; name: HTMLElement; stem: HTMLElement; i: number; key: string; tr: string; st: string; ox: number; oy: number; tx: number; ty: number; cls: string }
 export class Marks {
-  el = h("div.marks", { "aria-hidden": "true" }); private pool: M[] = []; private at: { i: number; x: number; y: number; r: number; line: number[] }[] = []; private big = -1; private was = "";
+  el = h("div.marks", { "aria-hidden": "true" }); private pool: M[] = []; private at: { i: number; x: number; y: number; r: number; line: number[] }[] = []; private big = -1; private was = ""; /** the text size from the settings */ scale = 1;
   constructor(private still: boolean) {}
   /** the sign of the chosen thing, for the hint that points at it */
   get main(): HTMLElement | null { return this.pool.find((m) => m.i === this.big && m.i >= 0)?.e ?? null; }
@@ -48,7 +48,7 @@ export class Marks {
     // the chosen one first, then those that catch the most and stand closest
     seen.sort((a, b) => (b.q.i === one?.i ? 99 : 0) - (a.q.i === one?.i ? 99 : 0) || (worth(b.q) ? 9 : 0) + b.q.n - b.q.d * 0.6 - (worth(a.q) ? 9 : 0) - a.q.n + a.q.d * 0.6); seen.length = Math.min(MOST, seen.length);
     const me = view.project(s.x, s.y, 0), head = view.project(s.x, s.y, 1.9), ms = seen.map(({ q }) => this.pool.find((m) => m.i === q.i) ?? null); for (const m of this.pool) if (m.i >= 0 && !ms.includes(m)) this.drop(m);
-    const signs = seen.map(({ q, x, y, body }, i): Sign => { let m = ms[i]; if (!m) { m = ms[i] = this.pool.find((v) => v.i < 0) ?? null; if (!m) this.pool.push((m = ms[i] = this.make())); m.i = q.i; m.ox = m.oy = m.tx = m.ty = 0; m.key = ""; } const big = q.i === one?.i && !calm; return { x, y, w: big ? Math.max(BIG, nameOf(q.label, biome).length * 7.4 + 16) : SMALL, h: big ? BIG + 18 + (q.near ? 17 : 0) : SMALL, big, ox: m.tx, oy: m.ty, body }; });
+    const signs = seen.map(({ q, x, y, body }, i): Sign => { let m = ms[i]; if (!m) { m = ms[i] = this.pool.find((v) => v.i < 0) ?? null; if (!m) this.pool.push((m = ms[i] = this.make())); m.i = q.i; m.ox = m.oy = m.tx = m.ty = 0; m.key = ""; } const big = q.i === one?.i && !calm; return { x, y, w: big ? Math.max(BIG, nameOf(q.label, biome).length * 7.4 * this.scale + 16) : SMALL, h: big ? BIG + 18 + (q.near ? 17 : 0) : SMALL, big, ox: m.tx, oy: m.ty, body }; });
     const spot = place(signs, [{ x0: me.x - 19, x1: me.x + 19, y0: head.y - 4, y1: me.y + 6 }, ...walls], W, H), k = this.still ? 1 : 1 - Math.exp(-dt * 14); let fresh: M | null = null;
     seen.forEach(({ q, x, y, out }, i) => {
       const m = ms[i]!, g = signs[i], at = spot[i], cls = `mk show${g.big ? " big" : ""}${worth(q) ? "" : " dim"}${q.near ? " near" : ""}${c.cancel && g.big ? " off" : ""}${out && g.big ? " out" : ""}`; if (!at) { if (m.cls !== "mk") m.e.className = m.cls = "mk"; return; }

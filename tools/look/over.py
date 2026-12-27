@@ -9,10 +9,7 @@ root = os.path.join(os.path.dirname(__file__), "../..")
 css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop")) + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-V = {m[1]: m[2].strip() for r in re.finditer(r":root\s*\{([^}]*)\}|\.hud \{([^}]*)\}", css) for m in re.finditer(r"--([\w-]+):\s*([^;}]+)(?:;|$)", (r[1] or r[2]).strip())}
 OWN = ("fam", "tier", "p", "ink", "muted", "print2")  # set again further down the page: left to the cascade
-V["t"] = "1"; V["b"] = "1"; V["k"] = "1"
-V["t"] = os.environ.get("TEXT", "1"); V["b"] = os.environ.get("BTN", "1"); KEYS = bool(os.environ.get("MOUSE"))
 def yes(q):
     """does this window match a media query"""
     for part in q.split(" and "):
@@ -22,6 +19,9 @@ def yes(q):
         if (have < v) if m[1] == "min" else (have > v): return False
     return True
 css = re.sub(r"@media\s*([^{]+)\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", lambda m: m[2] if yes(m[1]) else "", css)
+V = {m[1]: m[2].strip() for r in re.finditer(r":root\s*\{([^}]*)\}|\.hud \{([^}]*)\}", css) for m in re.finditer(r"--([\w-]+):\s*([^;}]+)(?:;|$)", (r[1] or r[2]).strip())}
+V["t"] = "1"; V["b"] = "1"; V["k"] = "1"
+V["t"] = os.environ.get("TEXT", "1"); V["b"] = os.environ.get("BTN", "1"); KEYS = bool(os.environ.get("MOUSE"))
 css = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
 css = re.sub(r"animation[^;:{}]*:[^;}]+", "", css)
 css = css.replace('url("/assets', f'url("file://{os.path.abspath(root)}/public/assets')

@@ -14,10 +14,10 @@ const used = (z: Zone) => z.hazards.filter((h) => h.k !== "wall"), of = (z: Zone
 describe("the curve", () => {
   it("rises with the line and a little within it", () => {
     for (let l = 1; l <= 30; l++) for (let s = 0; s < 4; s++) { if (s) expect(curve(l, s), `${l}.${s}`).toBeGreaterThan(curve(l, s - 1)); if (l > 1) expect(curve(l, s), `${l}.${s}`).toBeGreaterThan(curve(l - 1, s)); }
-    expect(curve(1, 0)).toBe(8); expect(curve(2, 1)).toBeLessThan(12); expect(curve(5, 1)).toBeCloseTo(15, 0); expect(curve(10, 1)).toBeCloseTo(20, 0); expect(curve(20, 1)).toBeGreaterThan(24); expect(curve(30, 3)).toBeLessThanOrEqual(26.1);
+    expect(curve(1, 0)).toBe(8); expect(curve(2, 1)).toBeLessThan(12); expect(curve(5, 1)).toBeCloseTo(13, 0); expect(curve(10, 1)).toBeCloseTo(16, 0); expect(curve(20, 1)).toBeCloseTo(19, 0); expect(curve(30, 3)).toBeLessThanOrEqual(20.3);
   });
   it("shows on the maps", () => {
-    let was = 0; for (const [line, lo, hi] of [[1, 9, 11.5], [3, 11, 14], [6, 14, 18], [10, 17.5, 21.5], [20, 22, 26.5]]) { const n = mean(zones(18, { line }).map((z) => used(z).length)); expect(n, `line ${line}`).toBeGreaterThan(Math.max(lo, was)); expect(n, `line ${line}`).toBeLessThan(hi); was = n; }
+    let was = 0; for (const [line, lo, hi] of [[1, 9, 11.5], [3, 10.5, 13.5], [6, 12, 16], [10, 14, 18], [20, 16.5, 21]]) { const n = mean(zones(18, { line }).map((z) => used(z).length)); expect(n, `line ${line}`).toBeGreaterThan(Math.max(lo, was)); expect(n, `line ${line}`).toBeLessThan(hi); was = n; }
     for (const z of zones(12, { line: 1, stop: 0 })) { const n = used(z).length; expect(n).toBeGreaterThanOrEqual(6); expect(n).toBeLessThanOrEqual(10); }
   });
   it("gives a gather plenty, a boss a handful around it, and an endless night something between", () => {

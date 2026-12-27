@@ -1,0 +1,12 @@
+/* the crosshair of a mouse, and the ring round a button that a gamepad or the arrow keys are on */
+.sighted .pad, .keys .sighted .pad { cursor: none; }
+.reticle { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; visibility: hidden; z-index: 6; }
+.reticle.show { visibility: visible; }
+.reticle svg { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; overflow: visible; }
+.reticle path { fill: none; stroke-linecap: round; }
+.reticle .u { stroke: rgba(8, 14, 14, .72); stroke-width: 5.5; } .reticle .o { stroke: #fff6df; stroke-width: 2.6; }
+.reticle .u.d { stroke-width: 7; } .reticle .o.d { stroke-width: 3.8; }
+.reticle.over .o { stroke: #ff5a3c; } .reticle.far .r { opacity: .5; stroke-dasharray: 2 5; } .reticle.aim .o { stroke: #ffcf62; } .reticle.idle .r { opacity: .4; }
+.reticle .x { visibility: hidden; } .reticle.told .x { visibility: visible; } .reticle .o.x { stroke: #fff; stroke-width: 3.2; } .reticle.kill .o.x { stroke: #ff4326; stroke-width: 4.4; } .reticle.kill .u.x { stroke-width: 7.5; }
+.reticle .lb { stroke: rgba(8, 14, 14, .5); stroke-width: 5; } .reticle .ld { stroke: #fff; stroke-width: 2.8; }
+.stepping .hud .draft :is(button, input):focus, .stepping .over :is(button, input, summary):focus { outline: 3px solid #ffd45a; outline-offset: 2px; }

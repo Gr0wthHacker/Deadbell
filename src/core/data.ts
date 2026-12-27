@@ -50,6 +50,8 @@ export const RULES: Record<RuleId, { name: string; brief: string; score: number 
 };
 export const RULE_IDS = Object.keys(RULES) as RuleId[];
 export const LAST_TRAM_S = 270;
+/** how far a drum reaches, m */
+export const DRUM_R = 5.2;
 
 // ------------------------------------------------------------------ player
 export const PLAYER = {
@@ -165,4 +167,4 @@ export const PEALS = [
   { n: 25, name: "Chorus", score: 150 },
   { n: 10, name: "Ring", score: 40 },
 ];
-export const LEVEL_XP = [80, 230, 450, 740, 1110, 1560, 2100, 2740, 3490, 4360, 5360, 6500, 7800, 9300, 11000];
+export const LEVEL_XP = [112, 322, 630, 1036, 1554, 2184, 2940, 3836, 4886, 6104, 7504, 9100, 10920, 13020, 15400];

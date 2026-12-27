@@ -3,7 +3,7 @@ import { BELLS, BIOMES, FOES, GADGETS, JOBS, ROUTE_JOBS, WEAPONS, type BellId, t
 import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PLACE_JOBS, PAGES, stampPay, stampsDue, stampsHeld, STAMP_NAME, standing, STREET_HINT, type Entry, type PageId, type Standing } from "../../core/book";
 import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
-import { LAYOUTS } from "../../core/levels";
+import { LAYOUTS, TWISTS, twistOf } from "../../core/levels";
 import { power } from "../../core/meta";
 import { HYBRID, PARTS, plain, RECIPE } from "../../core/parts";
 import { STREET, type StreetId } from "../../core/street";
@@ -13,7 +13,7 @@ import { gunArt } from "../../play/bench";
 import { chimePic, explain, PLACE_LINE, streetPic, sum } from "../explain";
 import { mark, why } from "../tips";
 import type { App } from "./app";
-import { art, bar, change, h, ic, kick, n, screen, ticks } from "./dom";
+import { art, bar, beat, change, h, ic, kick, n, screen, ticks } from "./dom";
 
 // ------------------------------------------------------------------ what each entry is called and looks like
 /** What to do with it, from the shared explanations. */
@@ -38,35 +38,41 @@ function wordsOf(e: Entry): Words {
     case "find": { const f = FIND_BY_ID[e.id]; return { name: f.name, line: f.line, use: "", hint: `A ${FAMILIES[f.fam].name} find. Level up in a zone and pick it`, unit: "times picked" }; }
     case "chime": { const f = FAMILIES[e.id as Family]; return { name: f.chime, line: f.chimeLine, use: "", hint: `Carry three ${f.name} finds at once`, unit: "times rung" }; }
     case "street": { const d = STREET[e.id as StreetId]; return { name: d.name, line: d.line, use: "", hint: STREET_HINT[e.id as StreetId], unit: "times won" }; }
-    case "pair": { const q = HYBRID[e.id], a = WEAPONS[q.body].name, b = WEAPONS[q.with].name; return { name: q.name, line: q.line, use: q.body === q.with ? `Two ${a}s` : `${a} and ${b}`, hint: q.body === q.with ? "Find the same weapon twice, then join them" : `Take a ${b} to the bench and try it on something`, unit: "stops made in" }; }
-    case "recipe": { const q = RECIPE[e.id], late = PARTS[q.a].at >= PARTS[q.b].at ? q.a : q.b, soon = late === q.a ? q.b : q.a; return { name: q.name, line: q.line, use: `${PARTS[q.a].name} and ${PARTS[q.b].name.toLowerCase()} on one gun`, hint: `One half is a ${PARTS[soon].name.toLowerCase()}. The other turns up from line ${PARTS[late].at}`, unit: "stops made in" }; }
+    case "pair": { const q = HYBRID[e.id], a = WEAPONS[q.body].name, b = WEAPONS[q.with].name; return { name: q.name, line: q.line, use: q.body === q.with ? `Two ${a}s` : `${a} and ${b}`, hint: q.body === q.with ? "Find the same weapon twice, then join them" : `Take a ${b} to the bench and try it on something`, unit: "times made" }; }
+    case "recipe": { const q = RECIPE[e.id], late = PARTS[q.a].at >= PARTS[q.b].at ? q.a : q.b, soon = late === q.a ? q.b : q.a; return { name: q.name, line: q.line, use: `${PARTS[q.a].name} and ${PARTS[q.b].name.toLowerCase()} on one gun`, hint: `One half is a ${PARTS[soon].name.toLowerCase()}. The other turns up from ${PARTS[late].at > 1 ? `line ${PARTS[late].at}` : "the start"}`, unit: "times made" }; }
     case "trick": { const q = TRICKS[e.id as TrickId]; return { name: q.name, line: q.line, use: `Pays ${q.score} points, less each time in the same zone`, hint: q.line, unit: "times done" }; }
     case "bell": { const b = BELLS[e.id as BellId]; return { name: b.name, line: b.line, use: tip(`bell:${e.id}`), hint: "Improve the Bell Foundry, then ride with it", unit: "stops cleared with it" }; }
     case "gadget": { const g = GADGETS[e.id as GadgetId]; return { name: g.name, line: g.line, use: tip(`gadget:${e.id}`), hint: "New gadgets come with new lines", unit: "stops cleared with it" }; }
     default: { const w = WEAPONS[e.id as WeaponId]; return { name: w.name, line: w.line, use: tip(`tool:${e.id}`), hint: "Improve the Workshop, then ride with it", unit: "mastery rank" }; }
   }
 }
+/** "stops cleared" for one of them reads "stop cleared" */
+const one = (k: number, unit: string) => (k === 1 ? unit.replace(/^(stop|time|kind)s\b/, "$1") : unit);
 /** A stamp as it looks in the book: a struck metal disc, a waiting one glows, an empty one is a ring. */
 const disc = (m: 0 | 1 | 2, st: "in" | "due" | "none", big = false) => h("i.stampd", { class: `m${m} ${st}${big ? " big" : ""}` }, big && st !== "none" ? ic(st === "due" ? "up" : "check", 20) : null);
 const discs = (e: Entry, t: Standing) => h("span.discs", null, e.steps.map((_, i) => disc(metal(e, i), i < t.paid ? "in" : i < t.reached ? "due" : "none")));
 const pct = (x: number) => `${x ? (x * 100).toFixed(x < 0.001 ? 2 : 1) : 0}%`;
 
+/** The bench page is long, so it shows one kind at a time. */
+type BenchTab = "pair" | "recipe" | "trick";
+const BENCH: [BenchTab, string, string, string][] = [["pair", "Guns", "word:bench", "Two guns in one"], ["recipe", "Recipes", "word:junk", "Two pieces of junk on one gun"], ["trick", "Tricks", "word:tricks", "Clever kills that have a name"]];
+let bench: BenchTab = "pair", from: "profile" | "depot" = "profile";
 let open: PageId = "foes"; const chosen = new Map<PageId, string>(); let fresh = new Set<string>();
 /** The entry worth looking at first: a waiting stamp, else the one closest to its next. */
-function pickFirst(app: App, page: PageId): string {
-  const list = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs").map((e) => ({ e, t: standing(app.save, e) })), due = list.find((x) => x.t.reached > x.t.paid); if (due) return due.e.key;
+function pickFirst(app: App, page: PageId, kind = ""): string {
+  const list = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs" && (!kind || e.kind === kind)).map((e) => ({ e, t: standing(app.save, e) })), due = list.find((x) => x.t.reached > x.t.paid); if (due) return due.e.key;
   return (list.filter((x) => x.t.known && x.t.next !== null).sort((a, b) => b.t.share - a.t.share)[0] ?? list.find((x) => x.t.known) ?? list[0]).e.key;
 }
 export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
-  if (arg && PAGES.some((p) => p.id === arg)) open = arg;
-  const s = app.save, page = PAGES.find((p) => p.id === open)!, all = stampsHeld(s), due = stampsDue(s), redo = () => mountBook(root, app), sel = ENTRY[chosen.get(open) ?? ""] ?? ENTRY[pickFirst(app, open)], news = fresh; fresh = new Set();
+  if (arg && PAGES.some((p) => p.id === arg)) { open = arg; if (arg === "bench") { from = root.querySelector(".depotscr") ? "depot" : "profile"; const k = ENTRY[pickFirst(app, arg)]; if (stampsDue(app.save, arg) > 0) { bench = k.kind as BenchTab; chosen.set(arg, k.key); } } } else if (!root.querySelector(".scr.book")) from = "profile";
+  const s = app.save, page = PAGES.find((p) => p.id === open)!, all = stampsHeld(s), due = stampsDue(s), redo = () => mountBook(root, app), sel = ENTRY[chosen.get(open) ?? ""] ?? ENTRY[pickFirst(app, open, open === "bench" ? bench : "")], news = fresh; fresh = new Set();
   const collect = async () => {
     const was = power(s, app.hall), keys = ENTRIES.filter((e) => { const t = standing(s, e); return t.reached > t.paid; }).map((e) => e.key), had = new Set(s.cosmetics.owned); fresh = new Set(keys);
-    const ok = await change(root, app, "", () => { const up = power(s, app.hall) - was, title = PAGES.find((p) => s.cosmetics.owned.includes(`title:${p.title}`) && !had.has(`title:${p.title}`)); redo(); app.toast(title ? `Page full. New title: ${title.titleName}` : `${due} ${due === 1 ? "stamp" : "stamps"} in the book${up > 0 ? `, +${n(up)} Power` : ""}`); }, "stamp"); if (!ok) fresh = new Set();
+    const ok = await change(root, app, "", () => { const up = power(s, app.hall) - was, title = PAGES.find((p) => s.cosmetics.owned.includes(`title:${p.title}`) && !had.has(`title:${p.title}`)); redo(); app.toast(title ? `Page full. New title: ${title.titleName}` : `${due} ${due === 1 ? "stamp" : "stamps"} in the book${up > 0 ? `, +${n(up)} Power` : ""}`); beat(app, root.querySelector(".book .gives"), title ? "newbest" : "upgrade", title ? `Page full: ${title.name}` : ""); }, "stamp"); if (!ok) fresh = new Set();
   };
   const cell = (e: Entry) => {
     const t = standing(s, e), w = wordsOf(e), on = sel.key === e.key, wait = t.reached > t.paid || (e.kind === "place" && (() => { const j = standing(s, ENTRY[`jobs:${e.id}`]); return j.reached > j.paid; })());
-    return h("button.bcell", { class: `${on ? "on" : ""}${t.known ? "" : " unmet"}${news.has(e.key) ? " fresh" : ""}`, "aria-pressed": on, "aria-label": t.known ? `${w.name}, ${n(t.have)} ${w.unit}, ${t.paid} of ${e.steps.length} stamps${wait ? ", a new one is ready" : ""}` : `Not met yet. ${w.hint}`, onclick: () => { chosen.set(open, e.key); redo(); } },
+    return h("button.bcell", { class: `${on ? "on" : ""}${t.known ? "" : " unmet"}${news.has(e.key) ? " fresh" : ""}`, "aria-pressed": on, "aria-label": t.known ? `${w.name}, ${n(t.have)} ${w.unit}, ${t.paid} of ${e.steps.length} stamps${wait ? ", a new one is ready" : ""}` : `Not met yet. ${w.hint}`, onclick: () => { chosen.set(open, e.key); redo(); root.querySelector(".detail")?.scrollIntoView?.({ block: "nearest" }); } },
       h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, look(e, 62)), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
   };
   const group = (kinds: Entry["kind"][], cls = "") => h("div.bgrid", { class: cls }, ENTRIES.filter((e) => e.page === open && kinds.includes(e.kind)).map(cell));
@@ -75,35 +81,43 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
     if (open === "places") return [group(["place"], "wide"), h("h2", null, "Streets"), BIOMES.map((b) => streets(app, b.id))];
     if (open === "street") return group(["street"]);
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
-    if (open === "bench") return [h("h2.withq", null, "Two guns in one", mark("word:bench")), group(["pair"]), h("h2.withq", null, "Junk recipes", mark("word:junk")), group(["recipe"]), h("h2.withq", null, "Tricks", mark("word:tricks")), group(["trick"])];
+    if (open === "bench") { const mine = (k: BenchTab) => ENTRIES.filter((e) => e.kind === k), b = BENCH.find((x) => x[0] === bench)!; return [h("div.seg.benchseg", { role: "group", "aria-label": "Show" }, BENCH.map(([k, name]) => { const l = mine(k), got = l.filter((e) => standing(s, e).known).length; return h("button", { "aria-pressed": String(k === bench), class: k === bench ? "sel" : "", onclick: () => { bench = k; chosen.delete("bench"); redo(); } }, name, h("small", null, `${got} of ${l.length}`)); })), h("h2.withq", null, b[3], mark(b[2])), group([bench])]; }
     return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2.withq", null, FAMILIES[f].name, mark(`chime:${f}`)), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
   };
-  const held = stampsHeld(s, open);
-  screen(root, app, { title: "Field book", why: "word:book", back: "profile", tab: "home", cls: `book pg-${open}${news.size || root.querySelector(".scr.book") ? " again" : ""}` },
+  const held = stampsHeld(s, open), tip1 = nextStamp(app, open);
+  screen(root, app, { title: "Field book", why: "word:book", back: from, tab: from === "depot" ? "depot" : "home", cls: `book roomy pg-${open}${news.size || root.querySelector(".scr.book") ? " again" : ""}` },
     h("div.panel.fr-screws.tally", null, h("div.r", null, h("div.grow", null, h("p.count", null, h("b", null, n(all.have)), ` of ${all.of} stamps`), bar(all.have / all.of, "b", `${all.have} of ${all.of} stamps`)), h("div.gives", null, h("b", null, `+${pct(bookBonus(s))}`), h("span", null, "Power"))),
       due > 0 && h("button.main", { onclick: () => void collect() }, `Collect ${due} ${due === 1 ? "stamp" : "stamps"}`)),
-    h("div.tabs", { role: "tablist" }, PAGES.map((p) => h("button", { role: "tab", "aria-selected": p.id === open, class: p.id === open ? "sel" : "", onclick: () => { open = p.id; redo(); } }, p.name, stampsDue(s, p.id) > 0 && h("span.dot", { "aria-label": "New stamps" })))),
-    detail(app, sel, news), pageBody(),
+    h("div.pagetiles", { role: "tablist", "aria-label": "Pages" }, PAGES.map((p) => { const q = stampsHeld(s, p.id); return h("button", { role: "tab", "aria-selected": p.id === open, class: p.id === open ? "sel" : "", onclick: () => { open = p.id; redo(); } }, h("b", null, p.name), h("small", null, `${q.have} of ${q.of}`), bar(q.have / q.of, "b", `${q.have} of ${q.of} stamps`), stampsDue(s, p.id) > 0 && h("span.dot", { "aria-label": "New stamps" })); })),
+    tip1 && h("button.hintrow", { onclick: () => { chosen.set(open, tip1.e.key); if (open === "bench") bench = tip1.e.kind as BenchTab; redo(); } }, h("span.shape", null, look(tip1.e, 44)), h("span.grow", null, h("b", null, "Next: "), tip1.text), ic("next", 18)),
+    h("div.cols", null, detail(app, sel, news, tip1?.e === sel), h("div.col.pagebody", null, pageBody())),
     h("p.note", null, held.have >= held.of ? `Page full. The title ${page.titleName} is yours` : `Fill this page, ${held.have} of ${held.of}, for the title ${page.titleName}`));
   if (news.size) root.querySelectorAll(".fresh .discs, .detail .big.in").forEach((x) => kick(app, x, "pop"));
+}
+/** The stamp of a page that is closest, or the first thing on it that was never met, with what to do for it. */
+export function nextStamp(app: App, page: PageId): { e: Entry; text: string } | null {
+  const left = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs").map((e) => ({ e, t: standing(app.save, e) })).filter((x) => x.t.next !== null), kind = page === "bench" ? bench : "", all = left.filter((x) => !kind || x.e.kind === kind), pool = all.length ? all : left;
+  const x = pool.filter((q) => q.t.known && q.t.share > 0).sort((a, b) => b.t.share - a.t.share)[0] ?? pool.find((q) => !q.t.known) ?? pool[0]; if (!x) return null; const w = wordsOf(x.e);
+  return { e: x.e, text: x.t.known ? (x.e.kind === "tool" ? `${w.name}, mastery rank ${n(x.t.next!)}` : `${w.name}, ${n(x.t.next! - x.t.have)} more ${one(x.t.next! - x.t.have, w.unit)}`) : w.hint };
 }
 /** The five street plans of a place. No stamps, only which ones were walked. */
 function streets(app: App, b: BiomeId): HTMLElement {
   const saw = (id: string) => app.save.director.seen[`l:${id}`] ?? 0, all = LAYOUTS.filter((l) => l.biome === b), got = all.filter((l) => saw(l.id)).length;
   return h("section.streets", { "aria-label": `${BIOMES.find((x) => x.id === b)!.name}, ${got} of ${all.length} streets seen` }, h("div.r", null, h("h3.grow", null, BIOMES.find((x) => x.id === b)!.name), h("span.small.muted", null, `${got} of ${all.length}`)),
-    h("div.strow", null, all.map((l) => { const c = saw(l.id), el = why(`plan:${l.id}`, `st1${c ? "" : " unseen"}`, h("span.stpic", null, art(`plan_${l.id}`, 76, "map")), h("b", null, l.name), !c && h("i", null, `From line ${l.at}`)); el.setAttribute("aria-label", c ? `${l.name}, ridden ${n(c)} ${c === 1 ? "time" : "times"}` : `${l.name}, not seen yet. From line ${l.at}`); return el; })));
+    h("div.strow", null, all.map((l) => { const c = saw(l.id), k = twistOf(l.id), tw = k && TWISTS[k], el = why(`plan:${l.id}`, `st1${c ? "" : " unseen"}`, h("span.stpic", null, art(`plan_${l.id}`, 76, "map")), h("b", null, l.name), c ? tw && h("i.tw", null, tw.name) : h("i", null, `From line ${l.at}`)); el.setAttribute("aria-label", c ? `${l.name}, ridden ${n(c)} ${c === 1 ? "time" : "times"}${tw ? `. ${tw.name}: ${tw.line}` : ""}` : `${l.name}, not seen yet. From line ${l.at}`); return el; })));
 }
 function steps(app: App, e: Entry, news: Set<string>): HTMLElement {
   const t = standing(app.save, e), w = wordsOf(e), name = e.kind === "tool" ? "Rank " : "";
   return h("div.steps", null, e.steps.map((at, i) => { const m = metal(e, i), p = stampPay(e, i), st = i < t.paid ? "in" : i < t.reached ? "due" : "none"; return h("div.step", { class: `${st}${news.has(e.key) ? " fresh" : ""}`, role: "group", "aria-label": `${STAMP_NAME[m]} stamp at ${n(at)} ${w.unit}. Pays ${p.scrap} scrap, ${p.bronze} bronze, ${p.marks} marks${p.cores ? `, ${p.cores} boss cores` : ""}. ${st === "in" ? "Collected" : st === "due" ? "Ready" : "Not yet"}` },
     disc(m, st, true), h("b", null, name, n(at)), st === "in" ? h("span.small.muted", null, "Stamped") : h("span.pay", null, p.cores ? [art("core", 22), h("em", null, p.cores)] : [art("marks", 22), h("em", null, p.marks)], art("bronze", 22), h("em", null, p.bronze))); }));
 }
-function detail(app: App, e: Entry, news: Set<string>): HTMLElement {
+function detail(app: App, e: Entry, news: Set<string>, told = false): HTMLElement {
   const s = app.save, t = standing(s, e), w = wordsOf(e), boss = e.kind === "boss";
-  if (!t.known) return h("div.panel.fr-dark.detail.unmet", null, h("div.r", null, h("span.plate.t0", null, h("span.shape", null, look(e, 108)), h("b.q", { "aria-hidden": "true" }, "?")), h("div.grow", null, h("h2", null, "Not met yet"), h("p", null, w.hint), h("p.small.muted", null, `First stamp at ${n(e.steps[0])} ${w.unit}`))));
+  if (!t.known) return h("div.panel.fr-dark.detail.unmet", null, h("div.r", null, h("span.plate.t0", null, h("span.shape", null, look(e, 108)), h("b.q", { "aria-hidden": "true" }, "?")), h("div.grow", null, h("h2", null, "Not met yet"), !told && h("p", null, w.hint), h("p", { class: told ? "" : "small muted" }, e.steps[0] === 1 && e.page === "bench" ? (e.kind === "trick" ? "Do it once for the first stamp" : "Make it once for its stamp") : `First stamp at ${n(e.steps[0])} ${w.unit}`))));
   const place = e.kind === "place" ? s.book.place[e.id as BiomeId] : undefined;
-  return h("div.panel.detail", { class: boss ? "fr-red" : "" },
-    h("div.r", null, h("span.plate", { class: `t${Math.min(5, t.paid * 2 - (t.paid ? 1 : 0))}` }, look(e, 108)), h("div.grow", null, h("h2", null, w.name), h("p.small.lore", null, w.line), h("p.num1", null, h("b", null, n(t.have)), ` ${w.unit}`))),
+  const big = e.kind === "pair" || e.kind === "recipe" || e.kind === "trick";
+  return h("div.panel.detail", { class: boss ? "fr-red" : big ? "bigpic1" : "" },
+    h("div.r", null, h("span.plate", { class: `t${Math.min(5, t.paid * 2 - (t.paid ? 1 : 0))}` }, look(e, big ? 150 : 108)), h("div.grow", null, h("h2", null, w.name), h("p.small.lore", null, w.line), h("p.num1", null, h("b", null, n(t.have)), ` ${one(t.have, w.unit)}`))),
     w.use && h("p.weak", null, ic("star", 20), h("span", null, w.use)),
     place && place.best > 0 && h("p.weak", null, ic("trophy", 20), h("span", null, `Best stop here: ${n(place.best)}`)),
     steps(app, e, news),

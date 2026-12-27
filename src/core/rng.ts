@@ -15,6 +15,8 @@ export class Rng {
     this.a = seed | 0; this.b = (seed ^ h) | 0; this.c = Math.imul(seed | 1, 0x85ebca6b) | 0; this.d = 1;
     for (let i = 0; i < 16; i++) this.u32();
   }
+  /** where the sequence stands, for fingerprints */
+  get mark(): number { return this.a; }
   u32(): number {
     const t = (((this.a + this.b) | 0) + this.d) | 0;
     this.d = (this.d + 1) | 0;

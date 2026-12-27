@@ -1,9 +1,10 @@
 import { SETS, setCounts, SLOT_IDS, slotName, TIERS, itemName, type Item } from "../../core/gear";
 import { Act, item, power, type Save } from "../../core/meta";
-import { dayKey } from "../../core/route";
+import { dayKey, msToNextDay } from "../../core/route";
 import { goodName, refOf, RESTOCKS, shopOn, stockOf, SUPPLY, type Good, type Price } from "../../core/shop";
+import { clockOf } from "../explain";
 import type { App, ScreenId } from "./app";
-import { art, change, h, ic, kick, n, screen, sure } from "./dom";
+import { art, beat, change, h, ic, kick, n, screen, sure } from "./dom";
 
 /** What Pell says, one a day. */
 const SAYS = ["Everything on the shelf has a price on it. No surprises.", "Heard you coming. I put something by for you.", "Scrap in, something useful out. That is the whole trade.", "Take your time. The tram is not going anywhere.", "I pulled the seats out. Best thing I ever did.", "If it is not for you, come back tomorrow."];
@@ -26,7 +27,7 @@ export function mountShop(root: HTMLElement, app: App): void {
     const g = goods[i], ref = refOf(st, i), had = new Set(s.items.map((x) => x.id));
     const ok = await change(root, app, g.kind === "supply" ? `${goodName(g)}: packed for your next line ride` : g.kind === "gear" ? `${goodName(g)} is in your bag` : `${goodName(g)} added`, () => {}, "shopBuy", ref);
     if (ok && g.kind === "gear") bought = { ref, id: s.items.find((x) => !had.has(x.id))?.id ?? 0 };
-    if (!root.querySelector(".scr.shop")) return; redo(); if (ok) { kick(app, root.querySelector(`[data-g="${i}"] .plate`), "ghit"); kick(app, root.querySelector(".purse"), "paid"); }
+    if (!root.querySelector(".scr.shop")) return; redo(); if (ok) { beat(app, root.querySelector(`[data-g="${i}"] .plate`), "buy"); kick(app, root.querySelector(".purse"), "paid"); }
   };
   /** The price is the button. Sold things say what became of them. */
   const till = (g: Good, i: number) => {
@@ -55,17 +56,24 @@ export function mountShop(root: HTMLElement, app: App): void {
   };
   const supply = (i: number) => { const g = goods[i]; if (g.kind !== "supply") return null; const p = SUPPLY[g.id]; return ware(g, i, h("div.pack", null, h("span.plate.t0", null, art(p.pic, 74)), h("div.gwords", null, h("h3", null, p.name), h("p.small", null, p.line)))); };
   const trade = (i: number) => { const g = goods[i]; if (g.kind !== "trade") return null; return ware(g, i, h("div.pack", null, h("span.plate.t0", null, art(g.gives, 74)), h("div.gwords", null, h("p.sum", null, `+${n(g.amount)}`), h("h3", null, g.gives === "meds" ? "Medicine" : "Bronze"), h("p.small.muted", null, `Now ${n(s[g.gives])}`)))); };
-  const says = SAYS[[...day].reduce((a, c) => a + c.charCodeAt(0), Number(day.slice(8))) % SAYS.length];
-  screen(root, app, { title: "Scrap shop", sub: "Six new things each day", back: "depot", tab: "depot", purse: true, cls: `shop${again ? " again" : ""}` },
+  const turn = clockOf(app.now() + msToNextDay(app.now())), says = SAYS[[...day].reduce((a, c) => a + c.charCodeAt(0), Number(day.slice(8))) % SAYS.length];
+  screen(root, app, { title: "Scrap shop", sub: `New things each day at ${turn}`, back: "depot", tab: "depot", purse: true, cls: `shop roomy${again ? " again" : ""}` }, h("div.cols", null, h("div.col", null,
     h("div.counter", null, h("div.awning", { "aria-hidden": "true" }), h("span.car", null, art("tram_night", 172, "tram")), h("div.fr-ticket.says", null, h("h3", null, "Pell"), h("p", null, says))),
-    h("h2", null, "Gear"), h("div.goods.long", null, gear(0), look === 0 && versus(), gear(1), look === 1 && versus()),
+    h("h2", null, "Gear"), h("div.goods.long", null, gear(0), look === 0 && versus(), gear(1), look === 1 && versus())), h("div.col", null,
     h("h2", null, "For your next line ride"), h("div.goods", null, supply(2), supply(3)),
     st.kit.length ? h("div.panel.fr-dark.packed", null, ic("tram", 30), h("div.grow", null, h("h3", null, `Packed: ${st.kit.map((k) => SUPPLY[k].name.toLowerCase()).join(", ")}`), h("p.small.muted", null, "Works on every stop of one line ride"))) : h("p.note", null, "Lasts one line ride. Contests stay equal for everyone"),
     h("h2", null, "Trades"), h("div.goods", null, trade(4), trade(5)),
-    st.turn < RESTOCKS ? (asking ? h("div.panel.fr-dark", null, sure("Swap everything on the shelves? What you see now goes away.", "Swap it", () => { asking = false; look = -1; void change(root, app, "New stock is out", redo, "shopRestock", `${st.day}.${st.turn}`); }, () => { asking = false; redo(); })) : h("div.act.swap", null, h("button.side", { onclick: () => { asking = true; redo(); } }, ic("swap", 22), "See other stock"), h("p.small.muted.gunder", null, "Free, once a day"))) : h("p.note", null, "That is all for today. New stock comes tomorrow"));
+    st.turn < RESTOCKS ? (asking ? h("div.panel.fr-dark", null, sure("Swap everything on the shelves? What you see now goes away.", "Swap it", () => { asking = false; look = -1; void change(root, app, "New stock is out", redo, "shopRestock", `${st.day}.${st.turn}`); }, () => { asking = false; redo(); })) : h("div.act.swap", null, h("button.side", { onclick: () => { asking = true; redo(); } }, ic("swap", 22), "See other stock"), h("p.small.muted.gunder", null, "Free, once a day"))) : h("p.note", null, `That is all for today. New stock comes at ${turn}`))));
 }
-/** The way in from the depot. Appears after the first ride, when there is scrap to spend. */
+/** The best thing on the shelves for this player now: the gear that adds most Power, else the cheapest thing left. */
+export function bestOffer(app: App): { good: Good; up: number } | null {
+  const s = app.save, st = shopOn(s, dayKey(app.now())), left = stockOf(s, st).filter((g, i) => !st.sold.includes(i) && !(g.kind === "supply" && st.kit.includes(g.id)));
+  const gear = left.flatMap((g) => (g.kind === "gear" ? [{ good: g as Good, up: (({ plain, moved }) => Math.max(plain, moved))(fit(app, g.item)) }] : [])).filter((x) => x.up > 0).sort((a, b) => b.up - a.up), can = (g: Good) => s.scrap >= g.price.scrap && s.bronze >= g.price.bronze;
+  return gear.find((x) => can(x.good)) ?? gear[0] ?? left.map((good) => ({ good, up: 0 })).sort((a, b) => Number(can(b.good)) - Number(can(a.good)) || a.good.price.scrap - b.good.price.scrap)[0] ?? null;
+}
+/** The way in from the depot, with its best offer. Appears after the first ride, when there is scrap to spend. */
 export function shopCard(app: App): HTMLElement | null {
-  const s = app.save; if (!s.stats.runs) return null; const day = dayKey(app.now()), st = shopOn(s, day), left = 6 - st.sold.length, fresh = s.shop.day !== day;
-  return h("button.fr-ticket.shopway", { onclick: () => app.go("shop" as string as ScreenId) }, art("tram_night", 62, "tram"), h("div.grow", null, h("h3", null, "Scrap shop"), h("p.small.muted", null, fresh ? "New stock today" : left ? `${left} ${left === 1 ? "thing" : "things"} left today` : "Sold out until tomorrow")), ic("next", 22), fresh && h("span.dot", { "aria-label": "New stock" }));
+  const s = app.save; if (!s.stats.runs) return null; const day = dayKey(app.now()), fresh = s.shop.day !== day, o = bestOffer(app), g = o?.good, short = g && (s.scrap < g.price.scrap || s.bronze < g.price.bronze);
+  return h("button.fr-ticket.shopway", { onclick: () => app.go("shop" as string as ScreenId) }, art("tram_night", 62, "tram"), h("div.grow", null, h("h3", null, "Scrap shop", h("small", null, fresh ? "New stock" : `New at ${clockOf(app.now() + msToNextDay(app.now()))}`)),
+    g ? h("p.offer", null, h("b", null, goodName(g)), o.up > 0 ? h("span.good", null, ` ${signed(o.up)} Power`) : g.kind === "supply" ? " for your next line ride" : null) : h("p.small.muted", null, "Sold out for today")), g && h("span.oprice", { class: short ? "short" : "" }, (["scrap", "bronze"] as const).filter((k) => g.price[k]).map((k) => h("span", null, art(k, 24), h("b", null, n(g.price[k]))))), ic("next", 22), fresh && h("span.dot", { "aria-label": "New stock" }));
 }

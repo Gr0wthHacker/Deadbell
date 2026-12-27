@@ -271,7 +271,7 @@ export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] 
     { id: "level", name: `${RINGERS[s.ringer].name}, level ${lv}`, detail: lv < MAX_LEVEL ? "Rises by playing this Ringer" : "At the top level", power: without((c) => { c.ringerXp[c.ringer] = 0; }) },
     { id: "mastery", name: "Weapon mastery", detail: mast.length ? `Rank ${mast.join(" and ")} with your tools` : "No tools equipped", power: without((c) => { c.mastery = {}; }) },
     { id: "depot", name: "Depot", detail: `Workshop ${s.depot.workshop}, Infirmary ${s.depot.infirmary}`, power: without((c) => { c.depot.workshop = 0; c.depot.infirmary = 0; }) },
-    { id: "rank", name: `Account rank ${rankFromXp(s.totalXp).rank}`, detail: "Rises with every Ringer", power: without((c) => { c.totalXp = 0; }) },
+    { id: "rank", name: `Experience rank ${rankFromXp(s.totalXp).rank}`, detail: "Rises with every Ringer", power: without((c) => { c.totalXp = 0; }) },
     { id: "book", name: "Field book", detail: `${stampsHeld(s).have} of ${stampsHeld(s).of} stamps`, power: without((c) => { if (c.book) c.book.paid = {}; }) },
     { id: "hall", name: "Guild hall", detail: hall.dmg || hall.hp ? "From the Armory and Infirmary" : "Join a guild from line 3", power: without(() => {}, NO_HALL) },
   ];

@@ -14,6 +14,8 @@ export const BOTS: BotStyle[] = [
   { name: "loud", quiet: 0, greed: 0.8, skill: 0.7 },
   { name: "new", quiet: 0.1, greed: 0.4, skill: 0.3 },
 ];
+/** creeps the whole way, holds fire, and shoots only with its back to the wall. For checking that a silent run can be finished */
+export const GHOST: BotStyle = { name: "ghost", quiet: 1, greed: 0, skill: 0.95 };
 /** The bench, the trader's table and the big move, for both kinds of stand-in: weld what fits when it is quiet, buy what is affordable, let go when the crowd is thick. */
 function benchwork(s: Sim, care: number, f: () => number): Input | null {
   const o = (pick: number, aim = 0, dist = 0): Input => ({ dir: 0, mag: 0, b: 0, aim, dist, pick }), k = s.kit;
@@ -58,6 +60,7 @@ export class Bot {
     const caches = s.caches.filter((c) => !c.open && !c.sealed && !this.skip.has("c" + c.x)).sort((a, b) => d(a) - d(b));
     const meds = caches.find((c) => c.k === "meds");
     if (low && meds && d(meds) < 900) return { ...meds, k: "c" + meds.x, stay: 0.3 };
+    if (s.last && s.tramAt < 0 && s.hp > s.maxHp * 0.55 && Math.sqrt(d(s.last)) * 1.5 < (s.last.until - s.t) * 4.2) return { x: s.last.x, y: s.last.y, k: "l" + s.last.x, stay: 0.4 };
     if (s.exitOpen) { const c = caches[0]; if (c && this.st.greed > 0.7 && s.tramAt < 0 && d(c) < 150) return { ...c, k: "c" + c.x, stay: 0.3 }; return { ...e, k: "exit", stay: 1.5 }; }
     const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     if (caches[0] && d(caches[0]) < 60 + 240 * this.st.greed) return { ...caches[0], k: "c" + caches[0].x, stay: 0.3 };
@@ -80,10 +83,10 @@ export class Bot {
     if (mk !== this.key || s.tick % 240 < 5) { if (mk !== this.key) this.goalT = s.t; this.key = mk; const [cx, cy] = open(s, g.x, g.y); this.field = walk(s.solid, s.w, s.h, cx, cy); }
     if (s.t - this.goalT > 45 && !g.k.startsWith("j") && !g.k.startsWith("a") && g.k !== "exit") this.skip.add(g.k);
     // threats
-    let rx = 0, ry = 0, n = 0, close = 0, wind: FoeE | null = null, unaware = 0, nd = 99;
+    let rx = 0, ry = 0, n = 0, close = 0, wind: FoeE | null = null, unaware = 0, nd = 99, wary = 0;
     s.near(s.x, s.y, 9, (f, d2) => {
       if (f.k === "nest") return; const d = Math.sqrt(d2) || 0.1;
-      if (f.st === St.hunt || f.st === St.wind) { n++; if (d < nd) nd = d; const w = 1 / (d * d); rx -= ((f.x - s.x) / d) * w; ry -= ((f.y - s.y) / d) * w; if (d < 2.2) close++; if (f.st === St.wind && d < f.d.reach + 1 && f.k !== "gob") wind = f; } else if (f.k !== "low") unaware++;
+      if (f.st === St.hunt || f.st === St.wind) { n++; if (d < nd) nd = d; const w = 1 / (d * d); rx -= ((f.x - s.x) / d) * w; ry -= ((f.y - s.y) / d) * w; if (d < 2.2) close++; if (f.st === St.wind && d < f.d.reach + 1 && f.k !== "gob") wind = f; } else { if (f.k !== "low") unaware++; if (this.st.quiet >= 1 && d < 5.5 && f.st !== St.sleep && Math.abs(angDiff(f.face, datan2(s.y - f.y, s.x - f.x))) < 1.4) { rx -= ((f.x - s.x) / d) * 0.12; ry -= ((f.y - s.y) / d) * 0.12; wary = 1; } }
     });
     for (const q of s.danger) { const d = Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2); if (d < q.r + 0.6) { rx += ((s.x - q.x) / (d || 0.1)) * 3; ry += ((s.y - q.y) / (d || 0.1)) * 3; if (q.at - s.t < 0.3) wind = s.foes[0] ?? null; } }
     for (const q of s.fires) { const d = Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2); if (d < q.r + 0.5) { rx += ((s.x - q.x) / (d || 0.1)) * 2; ry += ((s.y - q.y) / (d || 0.1)) * 2; } }
@@ -94,8 +97,9 @@ export class Bot {
     // tools
     if (sk && s.bellCharges > 0 && (n >= 5 || (n >= 3 && s.hp < s.maxHp * 0.6) || (close >= 2) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1)) || ((s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10.5 && gd > 6 && crowd >= 4) || (g.k === "exit" && s.tramAt > 0 && n >= 3) || s.foes.some((f) => f.k === "choir" && f.vuln <= 0 && f.st !== St.sleep && Math.abs(f.x - s.x) < 13) || s.foes.some((f) => f.d.boss && f.st !== St.sleep && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < 80))) b |= B.bell;
     if (g.bell && sk && s.bellCharges > 0) { b |= B.bell; to = g.bell; }
+    if (sk && s.canShatter) for (const q of s.bells) if (!q.small && q.t > 1.6) { let m = 0; s.near(q.x, q.y, 3.4, () => m++); if (m >= 6) b |= B.bell; else b &= ~B.bell; }
     if (sk && s.gadget && s.gadgets > 0 && ((s.gadget === "medkit" && s.hp < s.maxHp * 0.5) || (s.gadget !== "medkit" && n >= 5 && nd > 1.6))) b |= B.gadget;
-    if (sk && s.hint && s.hint.n >= (s.job === "gather" ? 3 : 4)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2); if (hd > (h.k === "car" ? 6.2 : h.k === "gas" || h.k === "fall" || h.k === "hydrant" ? 1.5 : 5) || s.hint.label === "alarm") b |= B.trigger; }
+    if (sk && s.hint && s.hint.n >= (s.job === "gather" ? 3 : 4)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2); if (hd > (h.k === "car" ? 6.2 : h.k === "gas" || h.k === "fall" || h.k === "hydrant" ? 1.5 : 5.7) || s.hint.label === "alarm") b |= B.trigger; }
     if (wind && sk && s.dashCd <= 0 && !s.carry) b |= B.dash;
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && n > 0 && s.ammo[s.wi ^ 1] > 0 && this.f() < 0.5) b |= B.swap;
     // moving
@@ -105,7 +109,7 @@ export class Bot {
       const L = Math.sqrt(gx * gx + gy * gy) || 1; gx /= L; gy /= L;
     }
     // rush the job when calm; keep distance when pressed
-    const working = gd < 2.2 && (g.k[0] === "j" || g.k[0] === "s" || g.k === "exit"); let fear = Math.min(1.6, n * 0.14 + close * 0.55) * (s.hp < s.maxHp * 0.4 ? 1.5 : 1) * (0.5 + this.st.skill * 0.7); if (working) fear *= close ? 0.9 : 0.25; if (s.job === "boss" || s.job === "hunt") fear *= 1.1; if (g.roam && gd < g.roam - 0.4 && close < 4) fear *= 0.6;
+    const working = gd < 2.2 && (g.k[0] === "j" || g.k[0] === "s" || g.k === "exit"); let fear = Math.min(1.6, n * 0.14 + close * 0.55) * (s.hp < s.maxHp * 0.4 ? 1.5 : 1) * (0.5 + this.st.skill * 0.7); if (working) fear *= close ? 0.9 : 0.25; if (s.job === "boss" || s.job === "hunt") fear *= 1.1; if (g.roam && gd < g.roam - 0.4 && close < 4) fear *= 0.6; if (wary && !n && !working) fear = 0.55;
     const rl = Math.sqrt(rx * rx + ry * ry); let dx = gx, dy = gy;
     if (rl > 0.001) { dx += (rx / rl) * fear * 1.5; dy += (ry / rl) * fear * 1.5; const side = this.f() < 0.02 ? -1 : 1; if (n > 2 && !working) { dx += (-ry / rl) * 0.5 * side; dy += (rx / rl) * 0.5 * side; } }
     // don't walk into walls or cable puddles
@@ -113,9 +117,9 @@ export class Bot {
     if (L > 0.12) {
       a = datan2(dy, dx); let best = -9, ba = a;
       for (let k = 0; k < 16; k++) { const q = (k / 16) * TAU; let v = 1.6 - Math.abs(angDiff(a, q)); for (const r of [0.6, 1.1, 1.7]) { const X = s.x + dcos(q) * r, Y = s.y + dsin(q) * r; if (s.sol(Math.floor(X), Math.floor(Y))) v -= 1.5 / r; for (const h of s.haz) if (h.k === "cable" && h.st === 0 && (h.x - X) ** 2 + (h.y - Y) ** 2 < 6.2) v -= 1; } if (v > best) { best = v; ba = q; } }
-      a = ba; mag = n === 0 && this.st.quiet > 0 && unaware > 0 && this.f() < 0.35 + this.st.quiet ? 1 : 2; if (n === 0 && this.st.quiet > 0.6 && s.stir > 1.5) mag = 1; if (g.soft) mag = 1;
+      a = ba; mag = n === 0 && this.st.quiet > 0 && unaware > 0 && this.f() < 0.35 + this.st.quiet ? 1 : 2; if (n === 0 && this.st.quiet > 0.6 && s.stir > 1.5) mag = 1; if (g.soft) mag = 1; if (this.st.quiet >= 1) mag = close || n > 2 ? 2 : 1;
     }
-    if ((this.st.quiet > 0.6 && n <= 1 && nd > 3) || g.soft || (s.jb.pit && g.busy && nd > 4)) b |= B.hold; if (g.soft && gd <= g.stay) mag = 0;
+    if ((this.st.quiet >= 1 && n < 6 && (nd > 1.6 || !close)) || (this.st.quiet > 0.6 && n <= 1 && nd > 3) || g.soft || (s.jb.pit && g.busy && nd > 4)) b |= B.hold; if (g.soft && gd <= g.stay) mag = 0;
     // unstick
     if (s.tick - this.stuck > 40) { if (mag && (s.x - this.sx) ** 2 + (s.y - this.sy) ** 2 < 0.25) this.wig = 6; this.stuck = s.tick; this.sx = s.x; this.sy = s.y; }
     if (this.wig > 0) { this.wig--; a = this.f() * TAU; mag = 2; }
@@ -193,6 +197,7 @@ export class HumanBot {
     let cache: { x: number; y: number; k: string } | null = null, med: { x: number; y: number } | null = null, cd = 1e9, md = 1e9;
     for (const c of s.caches) { if (c.open || c.sealed || !ok("c" + c.x)) continue; const q = d(c); if (q < cd) { cd = q; cache = c; } if (c.k === "meds" && q < md) { md = q; med = c; } }
     if (low && med && md < 400) return { x: med.x, y: med.y, k: "c" + med.x, stay: 0.4 };
+    if (s.last && s.tramAt < 0 && s.hp > s.maxHp * (0.75 - 0.3 * greed) && Math.sqrt(d(s.last)) * 1.5 < (s.last.until - s.t) * 4.2) return { x: s.last.x, y: s.last.y, k: "l" + s.last.x, stay: 0.4 };
     if (s.tramAt >= 0) return { ...e, k: "exit", stay: s.tramAt - s.t < 5 ? 1.2 : 2.6 };
     const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     // scrap on the ground is hard to walk past
@@ -229,7 +234,7 @@ export class HumanBot {
     // fingers: things decided a moment ago
     if (this.dashAt >= 0 && s.tick >= this.dashAt) { this.dashAt = -1; if (s.dashCd <= 0 && !s.carry) o.b |= B.dash; }
     if (this.bellAt >= 0 && s.tick >= this.bellAt) {
-      this.bellAt = -1; if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } else if (this.bellTo) throwAt(s, o, this.bellTo); } this.bellTo = null;
+      this.bellAt = -1; if (s.canShatter) o.b |= B.bell; else if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } else if (this.bellTo) throwAt(s, o, this.bellTo); } this.bellTo = null;
     }
     if (this.dropAt >= 0 && s.tick >= this.dropAt) { this.dropAt = -1; if (s.carry) { o.b |= B.dash; this.nextGoal = 0; } }
     if (this.toolAt >= 0 && s.tick >= this.toolAt) { this.toolAt = -1; o.b |= B.gadget; }
@@ -315,9 +320,10 @@ export class HumanBot {
     // tools
     const lure = (s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10 && gd > 5 && calm + hunted >= 5;
     if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= st.bellAt || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
+    if (s.canShatter && this.bellAt < 0) { let n = 0; for (const q of s.bells) if (!q.small) for (const f of seen) if ((f.x - q.x) ** 2 + (f.y - q.y) ** 2 < 11) n++; if (n >= 5 && this.f() < st.tools * 0.25) this.bellAt = s.tick + Math.floor(this.rng(2, 9)); } // a full bell is worth breaking
     const jam = (s.jb.hold?.begun && s.jb.hold.crowd >= 4) || (s.jb.cart && s.jb.cart.crowd >= 3); if (s.bellCharges > 0 && this.bellAt < 0 && (g.bell || jam) && this.f() < 0.2 + st.tools * 0.5) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = g.bell ?? null; }
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));
-    if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 4.9) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
+    if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 5.6) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;
     this.out.dir = Math.round((this.a / TAU) * 64) & 63; this.out.mag = mag; this.out.pick = 0;
   }

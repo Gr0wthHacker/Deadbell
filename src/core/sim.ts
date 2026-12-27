@@ -3,7 +3,7 @@
 import type { Input, ZoneConfig, ZoneResult } from "./contract";
 import { AIM, B, FAR } from "./contract";
 import {
-  BELLS, DT, FOES, FOE_LINE, GADGETS, JOBS, LAST_TRAM_S, LEVEL_XP, MAX_FOES, MIXES, PEALS, PLAYER, RULES, STIR_MULT, STIR_WAVE, WEAPONS,
+  BELLS, DRUM_R, DT, FOES, FOE_LINE, GADGETS, JOBS, LAST_TRAM_S, LEVEL_XP, MAX_FOES, MIXES, PEALS, PLAYER, RULES, STIR_MULT, STIR_WAVE, WEAPONS,
   type BellId, type Foe, type FoeId, type GadgetId, type RuleId, type WeaponId,
 } from "./data";
 import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, type Build, type Gun, type Kit, type PartId } from "./parts";
@@ -12,6 +12,7 @@ import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
 import { FAMILIES, familyCount, FINDS, FIND_BY_ID, modsFrom, type Family, type Mods } from "./finds";
 import { buildZone, walk } from "./gen/build";
 import { LOW, OPEN, WALL, type Zone } from "./gen/zone";
+import { twistOf, type TwistId } from "./levels";
 import { calm, startJob, stepJob, type JobState } from "./jobs";
 import { Rng } from "./rng";
 import { Street } from "./street";
@@ -20,7 +21,7 @@ export const enum St { sleep, idle, lure, hunt, wind, stun, march }
 export interface FoeE {
   id: number; k: FoeId; d: Foe; x: number; y: number; px: number; py: number; vx: number; vy: number; face: number; hp: number; max: number;
   st: St; t: number; cd: number; attr: number; prio: number; lost: number; sp: number; burn: number; burnDps: number; slow: number; stun: number; hitT: number;
-  tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number;
+  tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; gun?: Build; /** when a hazard last caught it */ hazT?: number; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number;
 }
 export interface Ally { id: number; k: "survivor_a" | "survivor_b" | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
 export interface Attr { id: number; kind: "bell" | "gun" | "alarm" | "machine" | "echo" | "drop" | "tram" | "herd" | "scream"; x: number; y: number; r: number; prio: number; until: number; field: Uint16Array; bell: BellId | null; own: number; slow: number }
@@ -33,7 +34,7 @@ export interface Thrown { id: number; k: "bell" | GadgetId; bell: BellId; x: num
 export interface BellE { id: number; b: BellId; x: number; y: number; t: number; until: number; attr: number; small: boolean; hurtT: number; hp: number }
 export interface Trap { id: number; k: "caltrops" | "smoke" | "barricade" | "mine"; x: number; y: number; r: number; until: number; t: number; cells: number[] }
 export interface Pick { id: number; k: "scrap" | "bronze" | "meds" | "find" | "part" | "gun"; x: number; y: number; n: number; t: number; /** which junk, or which gun */ part?: PartId; gun?: Build }
-export interface SiteE { k: string; x: number; y: number; done: boolean; p: number; on: number; foe: number; side: boolean; need: number }
+export interface SiteE { k: string; x: number; y: number; done: boolean; p: number; on: number; foe: number; side: boolean; need: number; /** seconds with a crowd against it, and whether it has paid */ bad?: number; paid?: boolean }
 export interface DraftOpt { kind: "find" | "weapon" | "bell" | "gadget"; id: string }
 /** What a trader has out. Paid in the scrap of this ride. */
 export interface Good { kind: "find" | "heal" | "junk" | "gun" | "refill" | "toll"; cost: number; name: string; line: string; gun?: Build; sold: boolean }
@@ -44,18 +45,20 @@ const inside = (a: number, b: number, r: number) => a * a + b * b < r * r;
 
 /** what a spirit and a returning blade are fired from */
 const SEEK: Gun = { ...gunOf(plain("nailer")), home: 0.16, knock: 0.4 }, HOME: Gun = { ...gunOf(plain("sawcaster")), ret: true };
+/** the last wait: how big the pushes are. And how much of the steady trickle runs between hordes */
+const FINALE = 1.6, TRICKLE = 0.7;
 export class Sim {
   zone: Zone; w: number; h: number; solid: Uint8Array; rng: Rng;
   tick = 0; t = 0; ev: Ev[] = []; over: "" | "cleared" | "down" | "left" = "";
   // player
   x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false; /** shooting by hand this tick, toward fireA */ firing = false; private fireA = 0; private fireD = 0;
   dashT = 0; dashCd = 0; dashA = 0; hurtT = 9; iT = 0; stillT = 0; carry = false; lockT = 0; tdCd = 0; quietT = 0; lastShot = 9; windUsed = 0; standUsed = false;
-  /** guns with what is welded to them, and the bag */ kit: Kit; private guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = [];
-  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; /** a gun on the ground within reach, while both hands are full */ floor: Pick | null = null; /** after the job: a last box somewhere off the way home, while it stays lit */ last: { x: number; y: number; until: number } | null = null; /** share added to the job score for staying while the tram waits */ doorBonus = 0; /** the bell in the street can be burst now */ get canShatter(): boolean { return false; } private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
-  /** hordes: 0 trickle, 1 on their way, 2 here, 3 beaten and quiet */ horde = { st: 0 as 0 | 1 | 2 | 3, t: 0, x: 0, y: 0, n: 0, size: 0, ids: [] as number[] }; hordes = 0; private hordeB = 0;
+  /** guns with what is welded to them, and the bag */ kit: Kit; private guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** the way last walked */ walkA = 0; /** who auto-fire is on */ private aimId = 0; /** seconds since the last running step */ softT = 9; /** where the player was last heard further than five meters off */ lastLoud: { x: number; y: number }; /** breakers that have tripped back, survivors lost, and what the street is like */ trips = 0; lost = 0; twist: TwistId | null = null; /** leaders who walk the street from the start */ private den: { id: number; attr: number; at: number }[] = []; private pushes: { at: number; from: number[]; n: number } | null = null; private nearTram = false; private doorT = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = [];
+  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; /** a gun on the ground within reach, while both hands are full */ floor: Pick | null = null; /** after the job: a last box somewhere off the way home, while it stays lit */ last: { x: number; y: number; until: number } | null = null; /** share added to the job score for staying while the tram waits */ doorBonus = 0; /** the bell in the street can be burst now */ get canShatter(): boolean { return this.bellCharges <= 0 && !!this.ripe(); } private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
+  /** hordes: 0 trickle, 1 on their way, 2 here, 3 beaten and quiet */ horde = { st: 0 as 0 | 1 | 2 | 3, t: 0, x: 0, y: 0, n: 0, size: 0, ids: [] as number[], /** the one with the gun */ lead: 0, gun: null as Build | null, /** when they come from both ends */ two: null as { x: number; y: number } | null }; hordes = 0; private hordeB = 0; /** quiet needed before the next one */ private hordeDue = 30;
   wi = 0; ammo: number[]; fireCd = 0; reload = 0; hitN = 0;
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
-  finds: string[]; mods: Mods; chimes = new Set<Family>(); level: number; xp: number; rerolls: number; draft: DraftOpt[] | null = null; drafts = 0; private owed = 0;
+  finds: string[]; mods: Mods; chimes = new Set<Family>(); level: number; xp: number; rerolls: number; draft: DraftOpt[] | null = null; drafts = 0; /** choices waiting for a quiet moment, and how long they have */ owed = 0; private owedT = 0;
   // world
   foes: FoeE[] = []; allies: Ally[] = []; attrs: Attr[] = []; shots: Shot[] = []; fires: Fire[] = []; haz: Haz[] = []; thrown: Thrown[] = []; bells: BellE[] = []; traps: Trap[] = []; picks: Pick[] = []; sites: SiteE[] = []; caches: { x: number; y: number; k: string; open: boolean; p: number; /** behind a cracked wall that still stands */ sealed?: boolean }[] = [];
   corpses: { x: number; y: number; k: FoeId; t: number }[] = []; spores: { x: number; y: number; vx: number; vy: number }[] = []; lampsOn: boolean[] = []; cutUntil = 0; danger: { x: number; y: number; r: number; at: number; dmg: number; by: number }[] = [];
@@ -75,7 +78,8 @@ export class Sim {
     this.w = z.w; this.h = z.h; this.solid = z.solid.slice(); this.rng = new Rng(cfg.spec.seed ^ 0x5bd1e995, "play");
     for (const r of cfg.spec.rules) this.hasRule[r] = true;
     this.odds = this.outmatch(); this.mercy = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1 ? 0 : 0.42 * clamp((cfg.spec.line - 10) / 16, 0, 1);
-    this.x = this.px = z.start.x; this.y = this.py = z.start.y;
+    this.x = this.px = z.start.x; this.y = this.py = z.start.y; this.lastLoud = { x: this.x, y: this.y }; this.twist = twistOf(cfg.spec.layout);
+    this.hordeDue = this.twist === "open" ? 26 : this.rng.range(24, 36);
     this.kit = cfg.kit ? copyKit(cfg.kit) : newKit(cfg.weapons.slice(0, 2)); this.sync(); this.bell = cfg.bell; this.gadget = cfg.gadget; this.finds = [...cfg.finds]; this.level = cfg.level; this.xp = cfg.xp; this.rerolls = cfg.rerolls;
     this.mods = modsFrom(this.finds); this.setChimes(true);
     this.maxHp = Math.round((PLAYER.hp + this.mods.hp) * cfg.stats.hp); this.hp = Math.max(1, Math.round(this.maxHp * cfg.hp));
@@ -87,7 +91,7 @@ export class Sim {
     z.hazards.forEach((h, i) => this.haz.push({ i, k: h.k, x: h.x, y: h.y, r: h.r, hp: h.k === "car" ? 70 : h.k === "fall" ? 50 : 18, st: 0, t: 0, charge: 40, v: h.tx ?? 0, uses: h.k === "gas" ? 2 : 1, vx: 0, vy: 0, cells: h.cells ?? [] }));
     for (const c of z.caches) this.caches.push({ ...c, k: c.k === "meds" && this.on("scarce") ? "scrap" : c.k, open: false, p: 0 });
     for (const s of z.sites) {
-      const e: SiteE = { k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: false, need: s.k === "breaker" ? 5 : s.k === "vault" ? 60 : s.k === "bigbell" ? 10 : 1 };
+      const e: SiteE = { k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: false, need: s.k === "breaker" ? 5 : s.k === "vault" ? 45 : s.k === "bigbell" ? 10 : 1 };
       this.sites.push(e);
       if (s.k === "survivor") this.allies.push({ id: this.nid++, k: this.allies.length ? "survivor_b" : "survivor_a", x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: Math.round(70 * cfg.stats.hp), max: Math.round(70 * cfg.stats.hp), found: false, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 });
       if (s.k === "nest") e.foe = this.addFoe("nest", s.x, s.y, St.idle)!.id;
@@ -96,14 +100,14 @@ export class Sim {
     }
     for (const s of z.sides) this.sites.push({ k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: true, need: s.k === "stash" ? 3.2 : 2.4 });
     this.nextTram = z.rails.map((r) => r.first); this.horned = z.rails.map(() => false);
-    if (this.job === "gather") this.gatherGoal = 106 + Math.min(20, cfg.spec.line);
+    if (this.job === "gather") this.gatherGoal = cfg.spec.line < 3 ? [40, 50][Math.max(0, cfg.spec.line - 1)] : 60 + Math.floor(Math.min(30, cfg.spec.line) / 2);
     if (this.on("spores")) for (let i = 0; i < 6; i++) { const a = this.rng.f() * TAU; this.spores.push({ x: this.rng.range(8, this.w - 8), y: this.rng.range(8, this.h - 8), vx: dcos(a) * 0.7, vy: dsin(a) * 0.7 }); }
     if (this.job !== "boss") {
-      const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop", "trader"]); const n = this.job === "endless" ? 6 : this.rng.int(2, 3);
-      for (let i = 0; i < n; i++) this.events.push({ at: 34 + i * 52 + this.rng.range(0, 24), k: pool[i] });
+      const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop", "trader"]); const n = this.job === "endless" ? 8 : 4;
+      for (let i = 0; i < n; i++) this.events.push({ at: 22 + i * 32 + this.rng.range(-2, 2), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); this.jb = startJob(this);
+    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); this.jb = startJob(this); if (this.twist === "den") this.settleDen();
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it softer. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1;
@@ -111,6 +115,8 @@ export class Sim {
   private mercy = 0;
   private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? r * Math.sqrt(Math.sqrt(r)) : r, 0.75, 1.6); }
   get job() { return this.cfg.spec.job; }
+  /** the very first stop of the first line, where everything is gentler */
+  private get first() { return this.cfg.spec.line < 2 && this.cfg.spec.stop === 0; }
   get mult() { return STIR_MULT[Math.min(5, Math.floor(this.stir))]; }
   on(r: RuleId): boolean { return !!this.hasRule[r]; }
   get weapon(): Gun { return this.guns[this.wi]; }
@@ -135,6 +141,7 @@ export class Sim {
     for (const f of this.foes) { f.px = f.x; f.py = f.y; }
     for (const a of this.allies) { a.px = a.x; a.py = a.y; }
     for (const s of this.shots) { s.px = s.x; s.py = s.y; }
+    if (this.owed) { this.owedT += DT; if (this.owedT > 8 || !this.pressed(6)) { this.owed--; this.owedT = 0; this.offer(); } }
     this.stepPlayer(inp);
     this.refreshField(false);
     this.hashFoes();
@@ -226,7 +233,7 @@ export class Sim {
   press() { return this.cfg.spec.job === "endless" ? 1 + (this.t / 240) * (1 + this.t / 900) : 1; }
   addFoe(k: FoeId, x: number, y: number, st: St): FoeE | null {
     if (this.foes.length >= MAX_FOES && !FOES[k].boss && k !== "marked" && k !== "nest") return null;
-    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (this.cfg.spec.line < 2 ? 1 : 1.18) * this.press() * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
+    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (this.cfg.spec.line < 2 ? 1 : 1.18 + (d.boss ? 0 : clamp((this.cfg.spec.line - 3) * 0.02, 0, 0.12))) * this.press() * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
     const f: FoeE = { id: this.nid++, k, d, x, y, px: x, py: y, vx: 0, vy: 0, face: g.f() * TAU, hp: max, max, st, t: g.f() * 3, cd: 0, attr: 0, prio: 0, lost: 0, sp: d.speed * g.range(0.88, 1.14), burn: 0, burnDps: 0, slow: 0, stun: 0, hitT: 9, tgt: 0, kx: 0, ky: 0, dead: false, hazard: false, env: 0, ai: 0, aiT: g.range(2, 5), mark: 0, ring: 0, by: null, byT: 0, paint: 0, cold: 0, plated: k === "haulback", vuln: 0, sepx: 0, sepy: 0, wa: g.f() * TAU };
     this.foes.push(f); return f;
   }
@@ -242,7 +249,7 @@ export class Sim {
     if (f.d.boss && haz) m *= 0.5; // hazards help with bosses, but never finish the job alone
     if (f.paint > 0) m *= 1.3; dmg *= m;
     f.hp -= dmg; f.hitT = 0;
-    if (haz) f.env = 0.5;
+    if (haz) { f.env = 0.5; f.hazT = this.t; }
     if (knock && ang !== null && !f.d.boss) { const k = knock / f.d.heavy; f.kx += dcos(ang) * k * 6; f.ky += dsin(ang) * k * 6; }
     if (f.st === St.sleep || f.st === St.idle || f.st === St.march) { if (how !== "bell" && f.k !== "nest" && !haz) { f.st = St.hunt; f.lost = 0; f.tgt = 0; } else if (f.st === St.sleep) f.st = St.idle; }
     if (m > 0.5) this.emit({ t: "hit", x: f.x, y: f.y, id: f.id, k: how, n: dmg });
@@ -252,11 +259,12 @@ export class Sim {
     f.dead = true; this.kills++; this.killsBy[f.k] = (this.killsBy[f.k] ?? 0) + 1;
     const env = haz || how === "blast" || how === "fire" || f.env > 0;
     if (env) this.hazardKills++;
-    if (this.job === "gather" && (env || this.spent)) this.gatherN++;
-    this.sc.kills += f.d.score * this.mult; this.peal++; this.pealT = 1.1;
+    const real = haz || (how === "fire" && this.t - (f.hazT ?? -9) < 2.5); // the street did it: a blast, its fire, live water, a fall or a tram
+    if (this.job === "gather" && (real || this.spent)) this.gatherN++;
+    this.sc.kills += f.d.score * this.mult * 0.7; this.peal++; this.pealT = 1.1;
     this.addXp(f.d.xp * (this.stir >= 3 ? 1 + this.mods.loudXp : 1));
     this.emit({ t: "kill", x: f.x, y: f.y, k: f.k, id: f.id, a: f.face, r: env ? 1 : 0, n: f.burn > 0 ? 1 : 0, ...(ang !== null ? { b: ang, p: Math.min(3, 0.5 + knock * 1.05) } : {}) });
-    this.charge(f.d.cost > 20 ? 0.25 : f.d.cost / 125); if (how === "fire") { this.burnRun.push(this.t); while (this.burnRun[0] < this.t - 2.5) this.burnRun.shift(); if (this.burnRun.length >= 9) { this.burnRun = []; this.trick("fry", f.x, f.y); } }
+    this.charge((f.d.cost > 20 ? 0.25 : f.d.cost / 125) * (real ? 2 : 1)); if (how === "fire") { this.burnRun.push(this.t); while (this.burnRun[0] < this.t - 2.5) this.burnRun.shift(); if (this.burnRun.length >= 9) { this.burnRun = []; this.trick("fry", f.x, f.y); } }
     if (f.by && this.t - f.byT < 0.7) this.parting(f, f.by);
     if (f.k !== "nest" && !f.d.boss) { this.corpses.push({ x: f.x, y: f.y, k: f.k, t: this.t }); if (this.corpses.length > 60) this.corpses.shift(); }
     if (f.k === "blister") this.blast(f.x, f.y, 2.6, 46 * this.cfg.foeHp, "acid");
@@ -266,7 +274,7 @@ export class Sim {
     else if (this.rng.f() < 0.075 * (1 + this.cfg.stats.luck)) this.drop("scrap", f.x, f.y, 2);
     // junk and guns: by luck, and never too long without
     this.sinceJunk++; this.sinceGun++; const rich = f.d.xp >= 6 ? 4 : 1, luck = 1 + this.cfg.stats.luck;
-    if (f.lead) { this.dropGun(f.x, f.y); this.dropPart(f.x, f.y); this.sc.kills += 60 * this.mult; this.emit({ t: "leaddown", x: f.x, y: f.y }); }
+    if (f.lead) { this.dropGun(f.x, f.y, f.gun); this.dropPart(f.x, f.y); this.near(f.x, f.y, 8, (o) => { if (o !== f) o.stun = Math.max(o.stun, o.d.boss || o.k === "marked" ? 0.5 : 2); }); this.sc.kills += 60 * this.mult; this.emit({ t: "leaddown", x: f.x, y: f.y }); }
     else if (f.k === "marked" || f.d.boss) { this.dropGun(f.x, f.y); this.dropPart(f.x, f.y); this.dropPart(f.x, f.y); }
     else if (this.sinceJunk > 34 || this.rng.f() < 0.018 * rich * luck) this.dropPart(f.x, f.y); else if (this.sinceGun > 150 || (this.sinceGun > 25 && this.rng.f() < 0.004 * rich * luck)) this.dropGun(f.x, f.y);
   }
@@ -283,7 +291,7 @@ export class Sim {
   /** the junk that can turn up here: every kind on the equal-kit boards */
   private get junk(): PartId[] { return this.cfg.ranked ? PART_IDS : partsAt(this.cfg.spec.line); }
   dropPart(x: number, y: number, part?: PartId) { this.sinceJunk = 0; this.drop("part", x, y, 1); this.picks[this.picks.length - 1].part = part ?? this.rng.pick(this.junk); }
-  dropGun(x: number, y: number) { this.sinceGun = 0; this.drop("gun", x, y, 1); this.picks[this.picks.length - 1].gun = this.rollGun(); }
+  dropGun(x: number, y: number, gun?: Build) { this.sinceGun = 0; this.drop("gun", x, y, 1); this.picks[this.picks.length - 1].gun = gun ?? this.rollGun(); }
   /** a gun someone left behind: often with junk on it already, now and then two guns in one */
   private rollGun(): Build {
     const g = this.rng, ids = Object.keys(WEAPONS) as WeaponId[], mine = new Set(this.kit.builds.map((b) => b.a)), pick = () => g.weighted(ids, (w) => (mine.has(w) ? 0.35 : 1)); let b = plain(pick());
@@ -291,22 +299,25 @@ export class Sim {
   }
   /** junk lying about, most of it indoors, so that a look around pays */
   private scatter() {
-    const g = this.rng, z = this.zone, want = this.job === "boss" ? 6 : 10; let guns = 1; const spots: { x: number; y: number }[] = [];
+    const g = this.rng, z = this.zone, rich = this.twist === "rich", want = (this.job === "boss" ? 6 : this.first ? 5 : 10) * (rich ? 2 : 1); let guns = rich ? 2 : 1; const spots: { x: number; y: number }[] = [];
     for (let t = 0; t < 900 && spots.length < want + guns; t++) {
       const x = g.int(3, this.w - 4), y = g.int(3, this.h - 4), c = y * this.w + x; if (this.solid[c] !== OPEN || this.playerField[c] === 65535 || (t < 600 && !z.room[c] && g.f() < 0.62)) continue;
-      if (inside(x - this.x, y - this.y, spots.length ? 9 : 5) || spots.some((q) => inside(q.x - x, q.y - y, 9)) || this.haz.some((h) => inside(h.x - x, h.y - y, 1.6))) continue; spots.push({ x: x + 0.5, y: y + 0.5 });
+      if (inside(x - this.x, y - this.y, spots.length ? 9 : 5) || spots.some((q) => inside(q.x - x, q.y - y, rich ? 6 : 9)) || this.haz.some((h) => inside(h.x - x, h.y - y, 1.6))) continue; spots.push({ x: x + 0.5, y: y + 0.5 });
     }
     for (const q of spots) { const p: Pick = { id: this.nid++, k: "part", x: q.x, y: q.y, n: 1, t: 1 }; if (guns && inside(q.x - this.x, q.y - this.y, 40) && spots.indexOf(q) > 1) { guns--; p.k = "gun"; p.gun = this.rollGun(); } else p.part = g.pick(this.junk); this.picks.push(p); }
   }
   addXp(n: number) {
     this.xp += n;
-    const need = LEVEL_XP[this.level] ?? LEVEL_XP[LEVEL_XP.length - 1] + (this.level - LEVEL_XP.length + 1) * 1800;
+    const need = LEVEL_XP[this.level] ?? LEVEL_XP[LEVEL_XP.length - 1] + (this.level - LEVEL_XP.length + 1) * 2520;
     if (this.xp >= need && !this.draft && this.hp > 0) { this.level++; this.openDraft(); }
   }
 
   // ================================================================ draft
-  openDraft() {
-    if (this.draft) { this.owed++; return; } // two at once: the second waits its turn
+  /** a choice never lands in the middle of a fight: it waits for room to breathe, 8 seconds at most. Two at once: the second waits its turn */
+  openDraft() { if (this.draft || this.owed || this.pressed(6)) this.owed++; else this.offer(); }
+  /** is anyone hunting this close? */
+  pressed(r: number) { for (const f of this.foes) if ((f.st === St.hunt || f.st === St.wind) && !f.dead && f.k !== "nest" && inside(f.x - this.x, f.y - this.y, r)) return true; return false; }
+  private offer() {
     const g = this.rng, ctx = { weapons: this.weapons, bell: this.bell, gadget: this.gadget }, out: DraftOpt[] = [];
     const ok = FINDS.filter((f) => this.finds.filter((i) => i === f.id).length < f.max && (!f.when || f.when(ctx)));
     const fams = (id: Family) => familyCount(this.finds, id);
@@ -321,10 +332,10 @@ export class Sim {
     if (!out.length) { this.heal(12); return; } // everything has been found
     this.draft = out; this.drafts++; this.emit({ t: "draft", n: this.level });
   }
-  private resolveDraft(p: number) { this.choose(p); if (!this.draft && this.owed > 0) { this.owed--; this.openDraft(); } }
+  private resolveDraft(p: number) { this.choose(p); if (!this.draft && this.owed > 0) { this.owed--; this.owedT = 0; this.offer(); } }
   private choose(p: number) {
     if (!this.draft || !p) return;
-    if (p === 4) { if (this.rerolls > 0) { this.rerolls--; this.draft = null; this.openDraft(); } return; }
+    if (p === 4) { if (this.rerolls > 0) { this.rerolls--; this.draft = null; this.offer(); } return; }
     if (p === 5) { this.draft = null; this.heal(12); return; }
     const o = this.draft[p - 1]; if (!o) return;
     this.draft = null;
@@ -351,15 +362,16 @@ export class Sim {
 
   // ================================================================ noise
   /** A sound in the world. prio: 1 step, 2 gun, 2.5 machine, 3 bell. Returns the attractor, if one was made. */
-  noise(x: number, y: number, r: number, kind: Attr["kind"], prio: number, secs: number, stirAdd: number, opt: { bell?: BellId; own?: number; slow?: number; byPlayer?: boolean } = {}): Attr | null {
+  noise(x: number, y: number, r: number, kind: Attr["kind"], prio: number, secs: number, stirAdd: number, opt: { bell?: BellId; own?: number; slow?: number; byPlayer?: boolean; pull?: boolean } = {}): Attr | null {
     if (kind !== "bell" && kind !== "tram" && this.inSmoke(x, y)) return null;
     if (this.on("downpour") && r < 9) r *= 0.6;
-    if (opt.byPlayer) { this.noiseSum += r; if (r > 5) this.quietT = 0; }
+    if (kind === "machine" && !opt.pull) prio = Math.min(prio, 2.3); // the job is loud, but whoever hunts you keeps hunting you
+    if (opt.byPlayer) { if (this.twist === "echo") r *= 1.25; this.noiseSum += r; if (r > 5) { this.quietT = 0; this.lastLoud = { x, y }; } }
     this.stir = Math.min(5.99, this.stir + stirAdd * this.mods.stirGain);
     let a: Attr | undefined;
     if (kind === "gun") { // one shared marker for wherever the player was last loud
       a = this.attrs.find((q) => q.kind === "gun");
-      if (a) { a.until = this.t + secs; if (!inside(a.x - x, a.y - y, 2.5) && this.tick - a.own > 9) { a.x = x; a.y = y; a.own = this.tick; this.fillField(a.field, x, y); } a.r = r; }
+      if (a) { a.until = Math.max(a.until, this.t + secs); if ((r > 5 || r < 1) && !inside(a.x - x, a.y - y, 2.5) && this.tick - a.own > 9) { a.x = x; a.y = y; a.own = this.tick; this.fillField(a.field, x, y); } a.r = r; }
     }
     if (!a) {
       a = { id: this.nid++, kind, x, y, r, prio, until: this.t + secs, field: this.pool.pop() ?? new Uint16Array(this.w * this.h), bell: opt.bell ?? null, own: kind === "gun" ? this.tick : opt.own ?? 0, slow: opt.slow ?? 1 };
@@ -394,23 +406,23 @@ export class Sim {
   }
   attrById(id: number) { for (const a of this.attrs) if (a.id === id) return a; return null; }
   private stepAttrs() {
-    for (let i = this.attrs.length - 1; i >= 0; i--) { const a = this.attrs[i]; if (this.t > a.until) { this.pool.push(a.field); this.attrs.splice(i, 1); } else if (a.prio >= 2.4 && a.kind !== "herd" && this.tick % 15 === 0) this.alert(a, a.x, a.y, a.r, a.prio); }
+    for (let i = this.attrs.length - 1; i >= 0; i--) { const a = this.attrs[i]; if (this.t > a.until) { this.pool.push(a.field); this.attrs.splice(i, 1); } else if (a.prio >= 2.25 && a.kind !== "herd" && this.tick % 15 === 0) this.alert(a, a.x, a.y, a.r, a.prio); }
   }
 
   // ================================================================ player
   private stepPlayer(inp: Input) {
     const m = this.mods, s = this.cfg.stats;
-    this.hurtT += DT; this.lastShot += DT; this.quietT += DT; this.tdCd -= DT; this.lockT -= DT;
+    this.hurtT += DT; this.lastShot += DT; this.quietT += DT; this.softT += DT; this.tdCd -= DT; this.lockT -= DT;
     if (this.dashCd > 0) { this.dashCd -= DT; if (this.dashCd <= 0) this.emit({ t: "dashready" }); }
     this.hold = (inp.b & B.hold) !== 0; this.firing = (inp.b & B.fire) !== 0 && !this.carry;
     // one tick carries one aim, so a throw in the middle of a burst leaves the gun where it was
     if (this.firing && !(inp.b & (B.bell | B.gadget)) && inp.pick !== 7) { this.fireA = ((inp.aim % AIM) / AIM) * TAU; this.fireD = inp.dist / FAR; }
     const ang = ((inp.dir & 63) / 64) * TAU; this.mag = inp.mag;
-    if (inp.mag) this.face = ang;
+    if (inp.mag) this.face = this.walkA = ang;
     if ((inp.b & B.dash) && this.dashCd <= 0 && this.dashT <= 0) {
       if (this.carry) { this.dropCell(); }
       else {
-        this.dashT = PLAYER.dashTime; this.dashA = this.face; this.dashCd = this.dashCdMax(); this.iT = PLAYER.dashTime + 0.12;
+        this.dashT = PLAYER.dashTime; this.dashA = inp.mag ? ang : this.wayOut(); this.dashCd = this.dashCdMax(); this.iT = PLAYER.dashTime + 0.12;
         this.noise(this.x, this.y, PLAYER.dashHear * m.quietStep, "gun", 1.5, 1.5, 0.004, { byPlayer: true }); this.emit({ t: "dash", x: this.x, y: this.y, a: this.dashA });
         if (m.dashShock) { this.near(this.x, this.y, 2.2, (f) => { this.hurtFoe(f, m.dashShock * s.dmg, "volt", null); f.stun = Math.max(f.stun, 0.6 + m.voltStun); }); this.emit({ t: "zap", x: this.x, y: this.y, r: 2.2 }); }
       }
@@ -423,7 +435,7 @@ export class Sim {
     } else {
       if (inp.mag) sp = this.carry ? PLAYER.carry * (inp.mag === 1 ? 0.6 : 1) : inp.mag === 1 ? PLAYER.creep * m.creep * (this.cfg.ringer === "wren" ? 1.25 : 1) : PLAYER.run * m.run * s.run * (this.frenzy ? 1.18 : 1);
       if (this.lockT > 0) sp *= 0.25;
-      const tx = dcos(ang) * sp, ty = dsin(ang) * sp, k = 0.34;
+      const tx = dcos(ang) * sp, ty = dsin(ang) * sp, k = sp ? 0.55 : 0.34;
       this.vx += (tx - this.vx) * k; this.vy += (ty - this.vy) * k;
     }
     const o = { x: this.x + this.vx * DT * 0.5, y: this.y + this.vy * DT * 0.5 };
@@ -432,17 +444,17 @@ export class Sim {
     this.stillT = inp.mag || this.dashT > 0 ? 0 : this.stillT + DT;
     // footsteps
     if (inp.mag && this.tick % (inp.mag === 2 ? 9 : 14) === 0) {
-      const r = (inp.mag === 2 ? PLAYER.runHear : PLAYER.creepHear) * m.quietStep;
-      if (inp.mag === 2) { this.noiseSum += r * 0.3; if (!this.inSmoke(this.x, this.y)) this.stir = Math.min(5.99, this.stir + 0.0012 * m.stirGain); }
+      const r = (inp.mag === 2 ? PLAYER.runHear : PLAYER.creepHear) * m.quietStep * (this.twist === "echo" ? 1.25 : 1);
+      if (inp.mag === 2) { this.softT = 0; if (r > 5) this.lastLoud = { x: this.x, y: this.y }; this.noiseSum += r * 0.3; if (!this.inSmoke(this.x, this.y)) this.stir = Math.min(5.99, this.stir + 0.0012 * m.stirGain); }
       this.emit({ t: "step", x: this.x, y: this.y, r, n: inp.mag });
     }
     if (this.mods.regen) this.heal(this.mods.regen * DT);
     // rules that hurt
     if (this.on("whiteout") && this.tick % 15 === 0) { let warm = false; this.zone.lamps.forEach((l, i) => { if (l.c === 1 && this.lampsOn[i] && inside(l.x - this.x, l.y - this.y, 6.5)) warm = true; }); for (const f of this.fires) if (inside(f.x - this.x, f.y - this.y, 6)) warm = true; if (!warm) this.damage(this.zone.room[this.cell(this.x, this.y)] ? 0.08 : 0.2, null, "cold"); }
-    for (const c of this.spores) if (this.tick % 15 === 0 && inside(c.x - this.x, c.y - this.y, 4)) this.damage(2.2, null, "spores");
+    for (const c of this.spores) if (this.tick % 15 === 0 && inside(c.x - this.x, c.y - this.y, 4)) this.damage(2.2, null, "spores", c);
     // tools
     const best = this.bellMax(); if (this.bellCharges < best) { this.bellCd += DT; if (this.bellCd >= this.bellCdMax()) { this.bellCd = 0; this.bellCharges++; this.emit({ t: "bellready" }); } } else this.bellCd = 0;
-    if ((inp.b & B.bell) && this.bellCharges > 0) this.throwBell(inp);
+    if (inp.b & B.bell) { if (this.bellCharges > 0) this.throwBell(inp); else this.shatter(); }
     if ((inp.b & B.gadget) && this.gadget && this.gadgets > 0 && !this.carry) this.useGadget(inp);
     if (inp.b & B.trigger) this.pullTrigger();
     if (inp.pick === 7) { if (inp.aim > 253) this.grab(inp.aim === 255); else if (inp.aim > 1) this.pullTrigger(inp.aim - 2); else if (inp.aim === 1) { if (!this.carry) { this.bench = true; this.emit({ t: "bench" }); } } else this.ring(); }
@@ -451,24 +463,28 @@ export class Sim {
     if (!this.carry) { this.takedown(); this.stepGun(); } else if (this.tick % 12 === 0) this.noiseSum += 1;
   }
   bellMax() { return BELLS[this.bell].charges + this.mods.bellCharges; }
-  damage(n: number, by: FoeE | null, how: string) {
+  damage(n: number, by: FoeE | null, how: string, from: { x: number; y: number } | null = by) {
     if (this.hp <= 0 || this.over) return;
     if (by && this.iT > 0) { this.emit({ t: "dodge", x: this.x, y: this.y }); return; }
     if (how === "fire" && (this.mods.fireProof || this.cfg.ringer === "ash")) return;
     let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * this.bite() * this.odds * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
     if (by && this.mercy && this.hp < this.maxHp * 0.4) v *= 1 - this.mercy;
     v *= (1 - Math.min(0.6, this.mods.resist)) * (1 - this.cfg.stats.resist) * (this.stillT > 0.5 ? 1 - this.mods.armorStill : 1);
-    this.hp -= v; if (how !== "cold" && v > 0.015 * this.maxHp) { this.hurtT = 0; this.iT = Math.max(this.iT, by ? 0.5 : 0); this.emit({ t: "hurt", x: this.x, y: this.y, n: v, k: how, a: by ? datan2(by.y - this.y, by.x - this.x) : undefined }); }
+    this.hp -= v; if (how !== "cold" && v > 0.015 * this.maxHp) { this.hurtT = 0; this.iT = Math.max(this.iT, by ? 0.5 : 0); this.emit({ t: "hurt", x: from ? from.x : this.x, y: from ? from.y : this.y, n: v, k: how, a: from ? datan2(from.y - this.y, from.x - this.x) : undefined }); }
     if (this.hp < this.maxHp * 0.3 && this.hp > 0 && this.chimes.has("grit") && !this.standUsed) { this.standUsed = true; this.near(this.x, this.y, 6, (f) => { f.stun = Math.max(f.stun, 3); }); this.emit({ t: "laststand", x: this.x, y: this.y, r: 6 }); }
     if (this.hp <= 0 && this.mods.secondWind > this.windUsed) { this.windUsed++; this.hp = this.maxHp * 0.35; this.iT = 2; this.near(this.x, this.y, 4, (f) => { f.stun = Math.max(f.stun, 1.6); const a = datan2(f.y - this.y, f.x - this.x); f.kx += dcos(a) * 9 / f.d.heavy; f.ky += dsin(a) * 9 / f.d.heavy; }); this.emit({ t: "secondwind", x: this.x, y: this.y }); }
   }
   private down() { this.hp = 0; this.over = "down"; this.emit({ t: "down", x: this.x, y: this.y }); }
 
+  /** the player is where this one cannot see them */
+  private behind(f: FoeE) { return Math.abs(angDiff(f.face, datan2(this.y - f.y, this.x - f.x))) >= 1.15; }
+  /** a dash with no direction held: away from whoever is close, or on along the last steps, never toward where a shot went */
+  private wayOut(): number { let bd = 9, a = this.walkA; for (const f of this.foes) if ((f.st === St.hunt || f.st === St.wind) && f.k !== "nest") { const d = (f.x - this.x) ** 2 + (f.y - this.y) ** 2; if (d < bd) { bd = d; a = datan2(this.y - f.y, this.x - f.x); } } return a; }
   private takedown() {
     if (this.tdCd > 0 || this.dashT > 0 || (this.mag === 2 && !this.veiled)) return;
     const R = PLAYER.takedownRange * this.mods.takedownR * (this.cfg.ringer === "wren" ? 1.3 : 1) * (this.veiled ? 1.35 : 1);
     let best: FoeE | null = null, bd = 99;
-    this.near(this.x, this.y, R - 0.35, (f, d2) => { if ((f.st === St.sleep || f.st === St.idle || (f.st === St.lure && f.prio >= 2.4) || f.st === St.march || this.veiled) && f.k !== "nest" && d2 < bd && this.los(this.x, this.y, f.x, f.y)) { best = f; bd = d2; } });
+    this.near(this.x, this.y, R - 0.35, (f, d2) => { if ((f.st === St.sleep || f.st === St.idle || (f.st === St.lure && (f.prio >= 2.4 || this.behind(f))) || f.st === St.march || this.veiled) && f.k !== "nest" && d2 < bd && this.los(this.x, this.y, f.x, f.y)) { best = f; bd = d2; } });
     if (!best) return;
     const f = best as FoeE; this.tdCd = this.veiled ? 0.16 : 0.55; this.lockT = this.veiled ? 0 : 0.22; this.takedowns++; this.charge(0.012); if (++this.quietRun === 5) { this.quietRun = 0; this.trick("ghost", f.x, f.y); } this.aimA = datan2(f.y - this.y, f.x - this.x); this.face = this.aimA;
     this.emit({ t: "takedown", x: f.x, y: f.y, a: this.aimA });
@@ -493,8 +509,8 @@ export class Sim {
       const d = Math.sqrt(d2);
       const aware = f.st === St.hunt || f.st === St.wind || (f.stun > 0 && f.st !== St.sleep) || (f.d.boss && f.st !== St.sleep) || f.k === "nest" || (f.k === "marked" && f.st !== St.idle);
       if (!aware && d > (f.st === St.lure ? 5 : f.k === "low" ? 0 : 4)) return;
-      if (!aware && this.mag <= 1 && d < 2.4) return; // leave it for a takedown
-      let v = d - (f.k === "crier" || f.k === "mender" ? 2 : 0) - (f.st === St.wind ? 1.5 : 0) + (f.k === "nest" ? 4 : 0) + (f.k === "blister" && d < 3 ? 6 : 0) + (f.k === "choir" && f.vuln <= 0 ? 6 : 0);
+      if (!aware && this.mag <= 1 && (d < 2.4 || f.st !== St.lure || f.prio < 2.4)) return; // leave it for a takedown: standing or creeping, the gun wakes nobody
+      let v = d - (f.k === "crier" || f.k === "mender" ? 2 : 0) - (f.st === St.wind ? 1.5 : 0) + (f.k === "nest" ? 4 : 0) + (f.k === "blister" && d < 3 ? 6 : 0) + (f.k === "choir" && f.vuln <= 0 ? 6 : 0) - (f.id === this.aimId ? 1.5 : 0) + (Math.abs(f.x - this.x) > 6.5 ? 4 : 0) + (f.k === "slab" && Math.abs(angDiff(f.face, datan2(this.y - f.y, this.x - f.x))) < 1.25 ? 5 : 0);
       if (v < bv && this.los(this.x, this.y, f.x, f.y)) { v += 0; bv = v; best = f; }
     });
     return best;
@@ -502,11 +518,12 @@ export class Sim {
   private stepGun() {
     const w = this.weapon, m = this.mods;
     this.fireCd -= DT;
-    if (this.reload > 0) { this.reload -= DT; if (this.reload <= 0) this.ammo[this.wi] = w.mag; else return; }
+    if (this.reload > 0) { this.reload -= DT; if (this.reload <= 0) { this.ammo[this.wi] = w.mag; this.emit({ t: "reloaded", k: w.id }); } else { if (this.firing && this.due("dry", 0.25)) this.emit({ t: "dryfire", x: this.x, y: this.y }); return; } }
     if (this.ammo[this.wi] <= 0) { this.startReload(); return; }
     if (this.fireCd > 0 || this.lockT > 0) return;
     if (this.firing) { this.fireByHand(); return; }
     const f = this.hold ? null : this.target();
+    this.aimId = f ? f.id : 0;
     if (!f) { if (this.ammo[this.wi] < w.mag * 0.5 && this.lastShot > 2.2) this.startReload(); return; }
     // lead the target a little
     const d = Math.sqrt((f.x - this.x) ** 2 + (f.y - this.y) ** 2), lead = w.speed > 0 ? d / w.speed : 0;
@@ -627,7 +644,7 @@ export class Sim {
   private count(fn: () => void): number { const was = this.kills; fn(); return this.kills - was; }
   /** a clever kill: points, less for each repeat, and a push toward the signature move */
   trick(id: TrickId, x: number, y: number) {
-    const n = (this.tricks[id] = (this.tricks[id] ?? 0) + 1), pts = Math.round((TRICKS[id].score / Math.min(4, n)) * this.mult); this.sc.tricks += pts; this.charge(n === 1 ? 0.14 : 0.07); this.addXp(n === 1 ? 14 : 5); this.emit({ t: "trick", x, y, k: id, n: pts, r: n });
+    const n = (this.tricks[id] = (this.tricks[id] ?? 0) + 1), pts = Math.round((TRICKS[id].score / Math.min(2, n)) * this.mult); this.sc.tricks += pts; this.charge(n === 1 ? 0.14 : 0.07); this.addXp(n === 1 ? 14 : 5); this.emit({ t: "trick", x, y, k: id, n: pts, r: n });
   }
 
   // ---------------------------------------------------------------- the bench and the trader's table
@@ -696,7 +713,7 @@ export class Sim {
       const a = datan2(y - this.y, x - this.x), side = Math.abs(angDiff(away, a)); // best is past or beside the crowd, not along the way out
       const v = bonus + Math.min(d, 9) * 0.35 + side * 0.9; if (v > bv) { bv = v; bx = x; by = y; }
     };
-    for (const h of this.haz) if ((h.k === "drum" && !h.st) || (h.k === "car" && h.st < 3) || (h.k === "cable" && h.charge > 8) || (h.k === "oil" && !h.st) || ((h.k === "crane" || h.k === "fall" || h.k === "hydrant") && !h.st)) { const d = Math.sqrt((h.x - this.x) ** 2 + (h.y - this.y) ** 2); const safe = h.k === "drum" ? 5.2 : h.k === "car" ? 6.5 : 4; if (d > safe) for (let k = 0; k < 4; k++) test(h.x + [1.1, -1.1, 0, 0][k] * (h.k === "car" ? 2 : 1), h.y + [0, 0, 1.1, -1.1][k] * (h.k === "car" ? 2 : 1), 5); }
+    for (const h of this.haz) if ((h.k === "drum" && !h.st) || (h.k === "car" && h.st < 3) || (h.k === "cable" && h.charge > 8) || (h.k === "oil" && !h.st) || ((h.k === "crane" || h.k === "fall" || h.k === "hydrant") && !h.st)) { const d = Math.sqrt((h.x - this.x) ** 2 + (h.y - this.y) ** 2); const safe = h.k === "drum" ? 5.9 : h.k === "car" ? 6.5 : 4; if (d > safe) for (let k = 0; k < 4; k++) test(h.x + [1.1, -1.1, 0, 0][k] * (h.k === "car" ? 2 : 1), h.y + [0, 0, 1.1, -1.1][k] * (h.k === "car" ? 2 : 1), 5); }
     for (let i = 0; i < 16; i++) for (const q of [0.55, 0.8, 1]) test(this.x + dcos((i / 16) * TAU) * R * q, this.y + dsin((i / 16) * TAU) * R * q, 0);
     return { x: bx, y: by };
   }
@@ -739,8 +756,15 @@ export class Sim {
       if (q.k === "bell") this.ringBell(q.tx, q.ty, q.bell, q.small); else this.placeGadget(q.k, q.tx, q.ty);
     }
   }
+  /** the player's own bell that has rung for a second, if any */
+  private ripe(): BellE | null { for (const q of this.bells) if (!q.small && q.t >= 1 && q.hp > 0 && this.t < q.until) return q; return null; }
+  /** pressed again with no charge left, a ringing bell bursts. It costs four seconds of recharge */
+  private shatter() {
+    const q = this.bellCharges > 0 ? null : this.ripe(); if (!q) return; let n = 0; this.emit({ t: "shatter", x: q.x, y: q.y, r: 3.5, n: 0 }); const e = this.ev[this.ev.length - 1];
+    this.near(q.x, q.y, 3.5, (f) => { n++; this.hurtFoe(f, 90 * this.cfg.stats.dmg, "bell", datan2(f.y - q.y, f.x - q.x), false, 1.4); f.stun = Math.max(f.stun, f.d.boss ? 0.3 : 1); }); e.n = n; q.until = this.t; this.bellCd -= 4;
+  }
   private ringBell(x: number, y: number, b: BellId, small: boolean) {
-    const B0 = BELLS[b], s = this.cfg.stats, r = B0.reach * this.mods.bellReach * s.bellReach * (small ? 0.6 : 1), secs = B0.time * this.mods.bellTime * s.bellTime * (small ? 0.6 : 1);
+    const B0 = BELLS[b], s = this.cfg.stats, r = (this.twist === "echo" ? 1.4 : 1) * B0.reach * this.mods.bellReach * s.bellReach * (small ? 0.6 : 1), secs = B0.time * this.mods.bellTime * s.bellTime * (small ? 0.6 : 1);
     const a = this.noise(x, y, r, "bell", 3, secs, small ? 0 : B0.stir, { bell: b, slow: b === "musicbox" ? 0.4 : 1 });
     this.bells.push({ id: this.nid++, b, x, y, t: 0, until: this.t + secs, attr: a?.id ?? 0, small, hurtT: 0, hp: 3 }); this.emit({ t: "ring", x, y, r, k: b, id: this.nid - 1, n: secs });
   }
@@ -784,8 +808,8 @@ export class Sim {
     this.emit({ t: by === "acid" ? "acid" : "blast", x, y, r: R, k: by });
     if (by !== "acid") this.noise(x, y, 28, "gun", 2, 2.5, 0.045, {});
     const got = this.count(() => this.near(x, y, R, (f, d2) => { const d = Math.sqrt(d2); this.hurtFoe(f, dmg * (1 - 0.5 * Math.min(1, d / R)), haz ? "hazard" : "blast", datan2(f.y - y, f.x - x), haz, 2.4 - Math.min(1, d / R)); }));
-    if (by !== "acid") { if (got >= 7) this.trick("house", x, y); if (got >= 5 && this.bells.some((q) => inside(q.x - x, q.y - y, 3.8))) this.trick("dinner", x, y); if (by === "car" && got >= 6) this.trick("alarm", x, y); }
-    const pd = Math.sqrt((this.x - x) ** 2 + (this.y - y) ** 2); if (pd < R + 0.2 && this.iT <= 0) this.damage((by === "acid" ? 15 : by === "drum" || by === "car" ? 26 : 0) * (1 - 0.6 * (pd / R)), null, by === "acid" ? "acid" : "boom");
+    if (by !== "acid") { if (got >= 7) this.trick("house", x, y); if (got >= 7 && this.due("encore", 10)) { this.bellCharges = Math.max(this.bellCharges, Math.min(this.bellMax(), this.bellCharges + 1)); this.charge(0.2); this.emit({ t: "encore", x, y, n: got }); } if (got >= 5 && this.bells.some((q) => inside(q.x - x, q.y - y, 3.8))) this.trick("dinner", x, y); if (by === "car" && got >= 6) this.trick("alarm", x, y); }
+    const pd = Math.sqrt((this.x - x) ** 2 + (this.y - y) ** 2); if (pd < R + 0.2 && this.iT <= 0) this.damage((by === "acid" ? 15 : by === "drum" || by === "car" ? 26 : 0) * (1 - 0.6 * (pd / R)), null, by === "acid" ? "acid" : "boom", { x, y });
     for (const a of this.allies) if (!a.dead && inside(a.x - x, a.y - y, R * 0.8)) a.hp -= 14;
     if (by === "acid") return;
     for (const h of this.haz) if (h.k === "wall" && !h.st && inside(h.x - x, h.y - y, R + 0.4)) this.breach(h);
@@ -795,7 +819,7 @@ export class Sim {
   private stepFires() {
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const q = this.fires[i]; if (this.t >= q.until) { this.fires.splice(i, 1); continue; }
-      if (this.tick % 6 === i % 6) { this.near(q.x, q.y, q.r - 0.3, (f) => { this.hurtFoe(f, q.dps * 0.2, "fire", null, q.haz); if (!f.dead) this.ignite(f, 9, 2); }); if (inside(q.x - this.x, q.y - this.y, q.r)) this.damage(1.9, null, "fire"); for (const h of this.haz) if (h.k !== "crane" && h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && inside(h.x - q.x, h.y - q.y, q.r + (h.k === "oil" ? 2 : 0.3))) this.hurtHaz(h, h.k === "oil" ? 99 : 4, 0); }
+      if (this.tick % 6 === i % 6) { this.near(q.x, q.y, q.r - 0.3, (f) => { this.hurtFoe(f, q.dps * 0.2, "fire", null, q.haz); if (!f.dead) this.ignite(f, 9, 2); }); if (inside(q.x - this.x, q.y - this.y, q.r)) this.damage(1.9, null, "fire", q); for (const h of this.haz) if (h.k !== "crane" && h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && inside(h.x - q.x, h.y - q.y, q.r + (h.k === "oil" ? 2 : 0.3))) this.hurtHaz(h, h.k === "oil" ? 99 : 4, 0); }
     }
     if (this.tick % 15 === 0) for (const f of this.foes) if (f.burn > 0 && !f.dead && this.rng.f() < 0.2) { const R = this.chimes.has("fire") ? 2.2 : 1.05; this.near(f.x, f.y, R, (o) => { if (o !== f && o.burn <= 0 && this.rng.f() < 0.5) this.ignite(o); }); }
   }
@@ -803,7 +827,7 @@ export class Sim {
     if (h.k === "cable" || h.k === "wall" || (h.k !== "car" && h.st > 0)) return;
     if (h.k === "car") {
       if (h.st >= 3) return;
-      h.hp -= dmg; if (h.st === 0 && h.hp < 60) { h.st = 1; h.t = 0; this.noise(h.x, h.y, 30, "alarm", 2.9, 10, 0.12, {}); this.emit({ t: "alarm", x: h.x, y: h.y, id: h.i }); }
+      h.hp -= dmg; if (h.st === 0 && h.hp < 60) { h.st = 1; h.t = 0; this.noise(h.x, h.y, 30, "alarm", 2.9, 10, 0.12, {}); this.emit({ t: "alarm", x: h.x, y: h.y, id: h.i }); this.hordeB += 8; }
       if (h.hp <= 0) { h.st = 3; h.t = delay; } return;
     }
     h.hp -= dmg; if (h.hp <= 0) { h.st = 1; h.t = delay; }
@@ -817,7 +841,7 @@ export class Sim {
   private topple(h: Haz) {
     h.st = 2; const dx = dcos(h.r), dy = dsin(h.r), len = h.cells.length + 0.6, k = this.hz(), under = (q: { x: number; y: number }, r: number) => { const a = q.x - h.x, b = q.y - h.y, on = a * dx + b * dy; return on > 0 && on < len + r && Math.abs(a * dy - b * dx) < 1.15 + r; };
     this.emit({ t: "crash", x: h.x + dx * len * 0.6, y: h.y + dy * len * 0.6, k: "fall", id: h.i }); this.noise(h.x + dx * 3, h.y + dy * 3, 22, "gun", 2, 2, 0.03, {});
-    if (this.count(() => { for (const f of this.foes) if (!f.dead && under(f, f.d.r)) this.hurtFoe(f, 620 * k, "hazard", h.r, true, 1.4); }) >= 3) this.trick("timber", h.x + dx * 2, h.y + dy * 2); if (under(this, 0) && this.iT <= 0) this.damage(34, null, "crush");
+    if (this.count(() => { for (const f of this.foes) if (!f.dead && under(f, f.d.r)) this.hurtFoe(f, 620 * k, "hazard", h.r, true, 1.4); }) >= 3) this.trick("timber", h.x + dx * 2, h.y + dy * 2); if (under(this, 0) && this.iT <= 0) this.damage(34, null, "crush", h);
     for (const o of this.haz) if (o !== h && under(o, 0.3)) this.hurtHaz(o, 60, 0.05); for (const c of h.cells) if (!this.solid[c]) this.solid[c] = LOW; this.unbury();
   }
   /** whatever lies in a cell that has just filled ends up beside it, so nothing a player needs is ever buried */
@@ -846,11 +870,11 @@ export class Sim {
     h.t += DT; const R = this.soak(h); if (R <= 0) { h.st = 2; return; }
     if (this.tick % 5 === 0) { const live = this.haz.find((c) => c.k === "cable" && c.st === 0 && inside(c.x - h.x, c.y - h.y, R + 2.4)); let n = 0;
       this.near(h.x, h.y, R - 0.2, (f) => { f.slow = Math.max(f.slow, 0.5); f.burn = 0; if (live && this.tick % 15 === 0 && live.charge > 0) { live.charge -= f.d.boss ? 3 : 0.8; n++; const was = this.kills; this.hurtFoe(f, 27 * k * this.mods.hazardVolt, "volt", null, true); f.stun = Math.max(f.stun, 0.34 + this.mods.voltStun); if (this.kills > was) { h.n = (h.n ?? 0) + 1; if (h.n === 3) this.trick("bath", h.x, h.y); } } });
-      if (live && this.tick % 15 === 0) { if (inside(h.x - this.x, h.y - this.y, R - 0.2)) { this.damage(6, null, "shock"); n++; } if (n) this.emit({ t: "zap", x: h.x, y: h.y, r: R }); if (live.charge <= 0) { live.st = 1; this.emit({ t: "cabledead", x: live.x, y: live.y }); } }
+      if (live && this.tick % 15 === 0) { if (inside(h.x - this.x, h.y - this.y, R - 0.2)) { this.damage(6, null, "shock", h); n++; } if (n) this.emit({ t: "zap", x: h.x, y: h.y, r: R }); if (live.charge <= 0) { live.st = 1; this.emit({ t: "cabledead", x: live.x, y: live.y }); } }
       for (const q of this.fires) if (inside(q.x - h.x, q.y - h.y, R)) q.until = Math.min(q.until, this.t + 0.4);
       if (h.t < 9) this.near(h.x, h.y, 1.3, (f) => { if (f.d.heavy < 3) { const a = datan2(f.y - h.y, f.x - h.x); f.kx += dcos(a) * 6; f.ky += dsin(a) * 6; } }); }
   }
-  private set(h: Haz, fn: () => void) { const n = this.count(fn); if (h.lit && n >= 2) this.trick("chain", h.x, h.y); }
+  private set(h: Haz, fn: () => void) { const n = this.count(fn); if (h.lit && n >= 2) { this.trick("chain", h.x, h.y); this.hordeB += 8; } }
   private hz() { return this.cfg.stats.hazard * this.mods.hazardDmg; }
   private stepHazards() {
     const k = this.hz();
@@ -858,21 +882,21 @@ export class Sim {
       if (h.vx || h.vy) { this.roll(h); if (h.st === 1) { h.vx = h.vy = 0; } }
       if (h.k === "fall" && h.st === 1) { h.t -= DT; if (h.t < -0.8) this.topple(h); }
       else if (h.k === "hydrant" && h.st === 1) this.flood(h, k);
-      else if (h.k === "drum" && h.st === 1) { h.t -= DT; if (h.t <= 0) { h.st = 2; this.solid[this.cell(h.x, h.y)] = OPEN; this.set(h, () => this.blast(h.x, h.y, 4.5, 170 * k, "drum")); this.fire(h.x, h.y, 2, 4, 24 * k, true); } }
+      else if (h.k === "drum" && h.st === 1) { h.t -= DT; if (h.t <= 0) { h.st = 2; const c = this.cell(h.x, h.y); if (!this.haz.some((q) => q.k === "fall" && q.st === 2 && q.cells.includes(c))) this.solid[c] = OPEN; this.set(h, () => this.blast(h.x, h.y, DRUM_R, 170 * k, "drum")); this.fire(h.x, h.y, 2, 4, 24 * k, true); } }
       else if (h.k === "car") { if (h.st === 1) { h.t += DT; if (h.t > 10) h.st = 2; } else if (h.st === 3) { h.t -= DT; if (h.t <= 0) { h.st = 4; const a = this.attrs.find((q) => q.kind === "alarm" && inside(q.x - h.x, q.y - h.y, 1)); if (a) a.until = this.t; this.set(h, () => this.blast(h.x, h.y, 5.5, 210 * k, "car")); this.fire(h.x, h.y, 2.4, 6, 24 * k, true); } } }
       else if (h.k === "cable") {
         const R = this.on("downpour") ? 3.4 : 2.5; if (h.charge < 40) h.charge = Math.min(40, h.charge + DT * 1.3);
         if (h.st === 1 && h.charge > 14) h.st = 0;
-        if (h.st === 0 && this.tick % 15 === h.i % 15) { let n = 0; this.near(h.x, h.y, R - 0.2, (f) => { if (h.charge <= 0) return; h.charge -= f.d.boss ? 3 : 1; n++; this.hurtFoe(f, 27 * k * this.mods.hazardVolt, "volt", null, true); f.stun = Math.max(f.stun, 0.34 + this.mods.voltStun); }); if (inside(h.x - this.x, h.y - this.y, R - 0.2)) { this.damage(6, null, "shock"); n++; } if (n) this.emit({ t: "zap", x: h.x, y: h.y, r: R }); if (h.charge <= 0) { h.st = 1; this.emit({ t: "cabledead", x: h.x, y: h.y }); } }
+        if (h.st === 0 && this.tick % 15 === h.i % 15) { let n = 0; this.near(h.x, h.y, R - 0.2, (f) => { if (h.charge <= 0) return; h.charge -= f.d.boss ? 3 : 1; n++; this.hurtFoe(f, 27 * k * this.mods.hazardVolt, "volt", null, true); f.stun = Math.max(f.stun, 0.34 + this.mods.voltStun); }); if (inside(h.x - this.x, h.y - this.y, R - 0.2)) { this.damage(6, null, "shock", h); n++; } if (n) this.emit({ t: "zap", x: h.x, y: h.y, r: R }); if (h.charge <= 0) { h.st = 1; this.emit({ t: "cabledead", x: h.x, y: h.y }); } }
       } else if (h.k === "oil" && h.st === 1) { h.st = 2; this.fire(h.x, h.y, 3, 8, 46 * k, true); this.emit({ t: "whoosh", x: h.x, y: h.y, r: 3 }); this.noise(h.x, h.y, 14, "gun", 2, 1.5, 0.02, {}); }
       else if (h.k === "crane" && h.st === 1) { h.t -= DT; if (h.t < -0.85) { h.st = 2; this.emit({ t: "crash", x: h.x, y: h.y }); this.noise(h.x, h.y, 26, "gun", 2, 2, 0.05, {});
         if (this.count(() => { for (const f of this.foes) if (Math.abs(f.x - h.x) < 3.2 + f.d.r && Math.abs(f.y - h.y) < 1.7 + f.d.r) this.hurtFoe(f, 900 * k, "hazard", null, true); }) >= 4) this.trick("crane", h.x, h.y);
-        if (Math.abs(this.x - h.x) < 3.2 && Math.abs(this.y - h.y) < 1.7 && this.iT <= 0) this.damage(60, null, "crush");
+        if (Math.abs(this.x - h.x) < 3.2 && Math.abs(this.y - h.y) < 1.7 && this.iT <= 0) this.damage(60, null, "crush", h);
         for (let y = -1; y <= 1; y++) for (let x = -3; x <= 2; x++) { const cx = Math.floor(h.x) + x, cy = Math.floor(h.y) + y; if (!this.sol(cx, cy)) this.solid[cy * this.w + cx] = WALL; }
         this.unbury(); } }
       else if (h.k === "gas" && h.st === 1) {
         h.t += DT; if (h.t > 6) { h.uses--; h.st = h.uses > 0 ? 0 : 2; h.hp = 18; h.t = 0; this.emit({ t: "gasend", x: h.x, y: h.y, id: h.i }); }
-        else if (this.tick % 5 === 0) { const dx = dcos(h.r), dy = dsin(h.r); for (let s = 0.8; s < 7.5; s += 1) { const gx = h.x + dx * s, gy = h.y + dy * s; if (this.sol(Math.floor(gx), Math.floor(gy)) === WALL) break; this.near(gx, gy, 0.8, (f) => { this.hurtFoe(f, 14 * k, "fire", null, true); if (!f.dead) this.ignite(f); }); if (inside(gx - this.x, gy - this.y, 1)) this.damage(1.6, null, "fire"); for (const o of this.haz) if (o !== h && o.k !== "car" && o.k !== "hydrant" && inside(o.x - gx, o.y - gy, 1.2)) this.hurtHaz(o, 6, 0); } }
+        else if (this.tick % 5 === 0) { const dx = dcos(h.r), dy = dsin(h.r); for (let s = 0.8; s < 7.5; s += 1) { const gx = h.x + dx * s, gy = h.y + dy * s; if (this.sol(Math.floor(gx), Math.floor(gy)) === WALL) break; this.near(gx, gy, 0.8, (f) => { this.hurtFoe(f, 14 * k, "fire", null, true); if (!f.dead) this.ignite(f); }); if (inside(gx - this.x, gy - this.y, 1)) this.damage(1.6, null, "fire", h); for (const o of this.haz) if (o !== h && o.k !== "car" && o.k !== "hydrant" && inside(o.x - gx, o.y - gy, 1.2)) this.hurtHaz(o, 6, 0); } }
       }
     }
     // trams on the live rails
@@ -884,7 +908,7 @@ export class Sim {
       const q = this.trams[i]; q.x += q.dir * 22 * DT;
       if (q.x < -16 || q.x > this.w + 16) { this.trams.splice(i, 1); continue; }
       for (const f of this.foes) if (!f.dead && Math.abs(f.y - q.y) < 1.45 + f.d.r * 0.5 && Math.abs(f.x - q.x) < 6.6) { if (f.d.boss) { if (f.env <= 0) { f.env = 1; this.hurtFoe(f, f.max * 0.24, "hazard", null, false); f.stun = 1.5; } } else { this.hurtFoe(f, 1e7, "hazard", q.dir > 0 ? 0.3 : 2.8, true, 2.4); if (++q.n === 6) this.trick("doors", f.x, f.y); } }
-      if (Math.abs(this.y - q.y) < 1.7 && Math.abs(this.x - q.x) < 6.5 && this.iT <= 0) { this.damage(55, null, "tram"); this.iT = 1; const s = this.y < q.y ? -1 : 1; this.y += s * 1.2; const o = { x: this.x, y: this.y }; this.collide(o, PLAYER.r); this.x = o.x; this.y = o.y; }
+      if (Math.abs(this.y - q.y) < 1.7 && Math.abs(this.x - q.x) < 6.5 && this.iT <= 0) { this.damage(55, null, "tram", q); this.iT = 1; const s = this.y < q.y ? -1 : 1; this.y += s * 1.2; const o = { x: this.x, y: this.y }; this.collide(o, PLAYER.r); this.x = o.x; this.y = o.y; }
       for (const a of this.allies) if (!a.dead && a.found && Math.abs(a.y - q.y) < 1.5 && Math.abs(a.x - q.x) < 6.5) { a.y += (a.y < q.y ? -1 : 1) * 1.6; a.hp -= 1.5; this.collide(a, 0.35); this.keepOut(a); }
     }
   }
@@ -895,7 +919,7 @@ export class Sim {
     for (const h of this.haz) {
       if (h.k === "cable" || h.k === "wall" || (h.k === "car" ? h.st >= 3 : h.st > 0)) continue;
       const d = Math.sqrt((h.x - this.x) ** 2 + (h.y - this.y) ** 2); if (d > R || !this.los(this.x, this.y, h.x, h.y)) continue;
-      const r = h.k === "drum" ? 4.5 : h.k === "car" ? 5.5 : h.k === "oil" ? 3 : 3; let n = 0;
+      const r = h.k === "drum" ? DRUM_R : h.k === "car" ? 5.5 : h.k === "oil" ? 3 : 3; let n = 0;
       if (h.k === "gas") { const dx = dcos(h.r), dy = dsin(h.r); this.near(h.x + dx * 3.6, h.y + dy * 3.6, 3.4, (f) => { const a = f.x - h.x, b = f.y - h.y; if (Math.abs(a * dy - b * dx) < 1.2 && a * dx + b * dy > 0) n++; }); } else if (h.k === "fall") { const dx = dcos(h.r), dy = dsin(h.r), L = h.cells.length + 0.6; this.near(h.x + dx * L * 0.5, h.y + dy * L * 0.5, L * 0.5 + 1, (f) => { const a = f.x - h.x, b = f.y - h.y, on = a * dx + b * dy; if (on > 0 && on < L && Math.abs(a * dy - b * dx) < 1.2) n++; }); } else this.near(h.x, h.y, r * (h.k === "drum" || h.k === "car" ? this.mods.blastR : 1), () => n++);
       const alarm = h.k === "car" && h.st === 0, danger = !alarm && d < r + 0.3 && h.k !== "gas" && h.k !== "fall" && h.k !== "hydrant" ? 6 : 0; if (h.k === "hydrant") n >>= 1; const v = alarm ? 0.4 + Math.min(3, n) * 0.3 - d * 0.05 : n * 2 - danger - d * 0.05; // an alarm catches nobody, so it never stands in front of something that would
       const q = { i: h.i, n, label: alarm ? "alarm" : h.k, d, near: danger > 0 }; this.targets.push(q); if (v > bv) { bv = v; this.hint = q; }
@@ -938,7 +962,7 @@ export class Sim {
             else if (s.bounce > 0) { s.bounce--; const ox = s.x - (s.vx * DT) / n, oy = s.y - (s.vy * DT) / n; let turned = false; if (this.sol(Math.floor(s.x), Math.floor(oy)) === WALL) { s.vx = -s.vx; turned = true; } if (this.sol(Math.floor(ox), Math.floor(s.y)) === WALL) { s.vy = -s.vy; turned = true; } if (!turned) { s.vx = -s.vx; s.vy = -s.vy; } s.x = ox; s.y = oy; s.hits.length = 0; s.life = Math.max(s.life, 0.28); this.emit({ t: "bounce", x: s.x, y: s.y }); }
             else { gone = true; this.emit({ t: "wall", x: s.x, y: s.y, k: s.k }); break; }
           }
-          if (s.foe) { if (inside(s.x - this.x, s.y - this.y, 0.5) && this.iT <= 0) { this.damage(s.dmg, null, "spit"); gone = true; } for (const a of this.allies) if (!gone && a.found && !a.dead && inside(s.x - a.x, s.y - a.y, 0.45)) { a.hp -= s.dmg * this.cfg.foeDmg; a.hurtT = 0; gone = true; } continue; }
+          if (s.foe) { if (inside(s.x - this.x, s.y - this.y, 0.5) && this.iT <= 0) { this.damage(s.dmg, null, "spit", { x: s.x - s.vx * 0.2, y: s.y - s.vy * 0.2 }); gone = true; } for (const a of this.allies) if (!gone && a.found && !a.dead && inside(s.x - a.x, s.y - a.y, 0.45)) { a.hp -= s.dmg * this.cfg.foeDmg; a.hurtT = 0; gone = true; } continue; }
           const ang = datan2(s.vy, s.vx);
           this.near(s.x, s.y, s.r, (f) => {
             if (gone || s.hits.includes(f.id)) return; s.hits.push(f.id);
@@ -957,17 +981,18 @@ export class Sim {
 
   // ================================================================ foes
   private sense(f: FoeE, d: number, dx: number, dy: number): boolean {
+    const keen = f.st === St.lure && f.prio < 2 && this.quietT < 3 && !this.on("fog"); // whoever follows the shots is looking for you
     if (this.veiled) return false; if (this.inSmoke(this.x, this.y)) return d < 1.4;
     const step = this.mag === 2 || this.dashT > 0 ? PLAYER.runHear * this.mods.quietStep : this.mag === 1 ? PLAYER.creepHear * this.mods.quietStep : 0.9;
-    const hr = step * f.d.hear * (this.on("downpour") ? 0.6 : 1) * (f.st === St.sleep ? 0.6 : 1);
-    if (d > Math.max(hr, f.d.sight)) return false;
+    const soft = this.mag <= 1 && this.dashT <= 0, back = soft && this.behind(f), hr = step * f.d.hear * (this.twist === "echo" ? 1.25 : 1) * (this.on("downpour") ? 0.6 : 1) * (f.st === St.sleep ? (soft ? 0.4 : 0.6) : back ? 0.4 : 1); // a careful step behind someone goes unheard
+    if (keen && d < 14) return true; if (d > Math.max(hr, f.d.sight)) return false;
     const see = this.los(f.x, f.y, this.x, this.y);
     if (d < hr * (see || this.on("thinwalls") ? 1 : 0.65)) return true;
     if (!see || f.st === St.sleep) return false;
     let s = f.d.sight * (this.on("fog") ? 0.7 : 1) * (this.on("blackout") || this.t < this.cutUntil ? 0.7 : 1);
     if (this.mag <= 1 && this.dashT <= 0) s *= this.zone.tall[this.cell(this.x, this.y)] ? 0.25 : 0.62;
     if (d > s) return false;
-    if (d < 1.5) return true;
+    if (d < (soft ? 0.7 : 1.5)) return true;
     return Math.abs(angDiff(f.face, datan2(dy, dx))) < 1.15;
   }
   private follow(f: FoeE, field: Uint16Array, sp: number, tx: number, ty: number, close: number) {
@@ -1022,7 +1047,7 @@ export class Sim {
         case St.hunt: {
           let tx = this.x, ty = this.y, td = d, ally: Ally | null = null;
           if (f.tgt) { ally = this.allies.find((a) => a.id === f.tgt && !a.dead && !a.safe) ?? null; if (!ally) f.tgt = 0; else { tx = ally.x; ty = ally.y; td = Math.sqrt((tx - f.x) ** 2 + (ty - f.y) ** 2); if (d < td - 1.5) { f.tgt = 0; ally = null; tx = this.x; ty = this.y; td = d; } } }
-          if (this.tick % 6 === f.id % 6) { if (td < 9 && (ally || this.sense(f, d, dx, dy) || (d < 7 && this.los(f.x, f.y, tx, ty) && !this.inSmoke(this.x, this.y)))) f.lost = 0; else f.lost += DT * 6; if (f.lost > (d > 14 ? 2.5 : 5)) { f.st = St.idle; f.t = 1; f.lost = 0; break; } }
+          if (this.tick % 6 === f.id % 6) { if ((this.quietT < 3 && d < 18 && !ally) || (td < 9 && (ally || this.sense(f, d, dx, dy) || (d < 7 && this.los(f.x, f.y, tx, ty) && !this.inSmoke(this.x, this.y))))) f.lost = 0; else f.lost += DT * 6; if (f.lost > (d > 14 ? 2.5 : 5)) { f.st = St.idle; f.t = 1; f.lost = 0; break; } }
           const ranged = f.k === "gob"; const reach = ranged ? f.d.reach : f.d.reach + PLAYER.r;
           if (td < reach && f.cd <= 0 && (!ranged || (td > 1.5 && this.los(f.x, f.y, tx, ty)))) { f.st = St.wind; f.t = f.d.wind; f.wa = datan2(ty - f.y, tx - f.x); this.emit({ t: "wind", x: f.x, y: f.y, k: f.k, id: f.id }); break; }
           if (ranged && td < 5 && td > 1) { f.vx += ((-(tx - f.x) / td) * sp * 0.8 - f.vx) * 0.15; f.vy += ((-(ty - f.y) / td) * sp * 0.8 - f.vy) * 0.15; } else if (f.k === "low" && td > 1.5 && td < 4.5) this.follow(f, this.playerField, sp * 1.5, tx, ty, 0.5);
@@ -1157,17 +1182,51 @@ export class Sim {
   private dropCell() { this.carry = false; const c = this.sites.find((s) => s.k === "cell"); if (c) { c.x = this.x; c.y = this.y; c.on = this.t + 1.2; } this.emit({ t: "dropcell", x: this.x, y: this.y }); }
   private finishJob(full: boolean) {
     if (this.jobDone) return; this.jobDone = true; this.jobFail = !full; this.exitOpen = true;
-    if (full) this.sc.job += JOBS[this.job].value * this.mult; this.emit({ t: full ? "jobdone" : "jobfail" });
+    if (full) this.sc.job += JOBS[this.job].value * this.mult; if (this.lost) this.sc.job *= Math.max(0.2, 1 - 0.4 * this.lost); this.emit({ t: full ? "jobdone" : "jobfail" });
+    if (full && this.job !== "boss" && this.job !== "endless" && !this.first && this.rng.f() < 0.6) this.tempt();
+  }
+  /** a breaker with five of them against it for six seconds trips back. Twice a zone at most, and never once the job is done */
+  private strain(s: SiteE) {
+    if (this.trips > 1) return; let n = 0; this.near(s.x, s.y, 1.5, () => n++); s.bad = n >= 5 ? (s.bad ?? 0) + DT : Math.max(0, (s.bad ?? 0) - DT);
+    if (s.bad > 6) { s.done = false; s.p = s.bad = 0; this.trips++; this.emit({ t: "tripped", x: s.x, y: s.y, k: s.k }); }
+  }
+  /** one last thing: a box lights up well off the way home, for a little while */
+  private tempt() {
+    const e = this.zone.exit, dx = e.x - this.x, dy = e.y - this.y, L2 = dx * dx + dy * dy || 1; let b: { x: number; y: number } | null = null, bv = -1e9;
+    for (let k = 0; k < 500; k++) {
+      const x = this.rng.int(3, this.w - 4), y = this.rng.int(3, this.h - 4), c = y * this.w + x, f = this.playerField[c]; if (this.solid[c] || f > 750) continue;
+      const t = clamp(((x + 0.5 - this.x) * dx + (y + 0.5 - this.y) * dy) / L2, 0, 1), d = Math.sqrt((x + 0.5 - this.x - dx * t) ** 2 + (y + 0.5 - this.y - dy * t) ** 2); if (d < 15 || d > 30) continue;
+      const v = (this.zone.room[c] ? 60 : 0) - f * 0.2; if (v > bv) { bv = v; b = { x: x + 0.5, y: y + 0.5 }; }
+    }
+    if (b) { this.last = { x: b.x, y: b.y, until: this.t + 35 }; this.emit({ t: "lastthing", x: b.x, y: b.y, n: 35 }); }
+  }
+  /** the tram is on its way, so they come from every side: three pushes, each from somewhere new */
+  private stepFinale() {
+    const l = this.last;
+    if (l && this.t > l.until) { this.last = null; this.emit({ t: "lastgone", x: l.x, y: l.y }); }
+    else if (l && inside(l.x - this.x, l.y - this.y, 1.6) && !this.carry) {
+      this.last = null; const g = this.rng, ids = Object.keys(WEAPONS) as WeaponId[], a = g.pick(ids), gun = merge(plain(a), plain(g.pick(ids.filter((w) => w !== a)))); this.dropGun(l.x, l.y, gun); this.emit({ t: "lastopen", x: l.x, y: l.y });
+      const e = this.edge(15); if (e) for (let left = this.hordeSize(Math.floor(this.stir)) * 0.5; left > 0; left -= 14) this.spawnPack(Math.min(14, left), e, true);
+    }
+    const p = this.pushes; if (!p || this.tramAt < 0) return; const line = this.cfg.spec.line, wait = this.tramAt - p.at, k = Math.min(1, wait / 24), due = [2, 9, 16][p.n];
+    if (due !== undefined && this.t > p.at + due * k) {
+      p.n++; const e = this.zone.exit, es = this.zone.edges.filter((q) => !inside(q.x - this.x, q.y - this.y, 12.5) && !inside(q.x - e.x, q.y - e.y, 9)), way = (q: { x: number; y: number }) => datan2(q.y - e.y, q.x - e.x), fresh = es.filter((q) => p.from.every((a) => Math.abs(angDiff(a, way(q))) > 1)), from = fresh.length ? fresh : es; if (!from.length) return;
+      const q = this.rng.weighted(from, (o) => { const d = (o.x - e.x) ** 2 + (o.y - e.y) ** 2; return d < 700 ? 6 : d < 1500 ? 2 : 0.3; }); p.from.push(way(q)); for (let left = (FINALE * (line < 2 ? 14 : 20 + Math.min(24, line * 1.5))) / 3; left > 0; left -= 14) this.spawnPack(Math.min(14, left), q, true);
+    }
+    if (this.tramHere) { // it waits, and whoever holds the doors is paid for it
+      const x = this.x - this.zone.exit.x, y = this.y - this.zone.exit.y; if (inside(x, y, 12)) this.nearTram = true; if (!this.nearTram || inside(x, y, 3) || this.doorBonus >= 0.6) return;
+      this.doorT += DT; if (this.doorT >= 3) { this.doorT = 0; this.doorBonus = Math.min(0.6, this.doorBonus + 0.12); this.spawnPack(10, undefined, true); this.emit({ t: "doors", x: this.zone.exit.x, y: this.zone.exit.y, n: Math.round(this.doorBonus * 100) }); }
+    }
   }
   private stepSites() {
     let left = 0, total = 0; stepJob(this);
     for (const s of this.sites) {
       if (!s.side) total++;
       const d2 = (s.x - this.x) ** 2 + (s.y - this.y) ** 2, close = d2 < 2.1 * 2.1;
-      if (s.done) continue; if (!s.side) left++;
+      if (s.done) { if (s.k === "breaker" && !this.jobDone) this.strain(s); continue; } if (!s.side) left++;
       const work = (rate = 1) => { if (close && this.hurtT > 0.35 && this.dashT <= 0) { if (s.p === 0) this.emit({ t: "work", x: s.x, y: s.y, k: s.k }); s.p += DT * rate; } else s.p = Math.max(0, s.p - DT * 0.35); return s.p >= s.need; };
       switch (s.k) {
-        case "breaker": if (work()) { s.done = true; s.on = this.t + 8; this.noise(s.x, s.y, 24, "machine", 2.5, 8, 0.16, {}); this.emit({ t: "breaker", x: s.x, y: s.y }); this.beat(9); this.sc.job += 100 * this.mult; } break;
+        case "breaker": if (work()) { s.done = true; s.on = this.t + 8; this.noise(s.x, s.y, 24, "machine", 2.5, 8, 0.16, {}); this.emit({ t: "breaker", x: s.x, y: s.y }); this.beat(9); this.hordeB += 8; s.bad = 0; if (!s.paid) { s.paid = true; this.sc.job += 100 * this.mult; } } break;
         case "stash": if (work()) { s.done = true; this.sc.side += 120 * this.mult; this.drop("bronze", s.x, s.y + 1, 2); this.openDraft(); this.emit({ t: "side", x: s.x, y: s.y, k: s.k }); } break;
         case "radio": if (work()) { s.done = true; this.revealed = true; this.sc.side += 140 * this.mult; this.drop("scrap", s.x, s.y + 1, 8); this.noise(s.x, s.y, 18, "machine", 2.4, 4, 0.1, {}); this.emit({ t: "side", x: s.x, y: s.y, k: s.k }); } break;
         case "vault": {
@@ -1186,7 +1245,7 @@ export class Sim {
           if (this.carry) { s.x = this.x; s.y = this.y; if (inside(this.x - this.zone.exit.x, this.y - this.zone.exit.y, 3)) { this.carry = false; s.done = true; this.emit({ t: "cellhome", x: this.x, y: this.y }); } else if (this.tick % 30 === 0) this.noise(this.x, this.y, 7, "gun", 1.6, 1.4, 0.005, {}); }
           else if (d2 < 1.3 * 1.3 && this.t > s.on) { this.carry = true; if (!this.gatherN++) this.beat(3); /* only the first lift draws a crowd, so putting it down to fight is never punished */ this.emit({ t: "carry", x: this.x, y: this.y }); } break;
         }
-        case "survivor": { const i = this.sites.filter((q) => q.k === "survivor").indexOf(s), a = this.allies.filter((q) => q.k.startsWith("survivor"))[i]; if (!a || a.dead) { s.done = true; } else if (a.found && inside(a.x - this.zone.exit.x, a.y - this.zone.exit.y, 5.2)) { s.done = true; a.safe = true; this.rescued++; this.sc.job += 200 * this.mult; this.emit({ t: "safe", x: a.x, y: a.y }); } break; }
+        case "survivor": { const i = this.sites.filter((q) => q.k === "survivor").indexOf(s), a = this.allies.filter((q) => q.k.startsWith("survivor"))[i]; if (!a || a.dead) { s.done = true; this.lost++; } else if (a.found && inside(a.x - this.zone.exit.x, a.y - this.zone.exit.y, 5.2)) { s.done = true; a.safe = true; this.rescued++; this.sc.job += 200 * this.mult; this.emit({ t: "safe", x: a.x, y: a.y }); } break; }
         case "nest": case "marked": case "boss": { const f = this.foes.find((q) => q.id === s.foe); if (!f || f.dead) { s.done = true; if (s.k === "nest") this.emit({ t: "nestdown", x: s.x, y: s.y }); } else { s.x = f.x; s.y = f.y; } break; }
       }
     }
@@ -1201,11 +1260,12 @@ export class Sim {
       this.dropPart(c.x, c.y); if (c.sealed === false || c.k === "find" ? this.rng.f() < (c.sealed === false ? 0.8 : 0.45) : this.rng.f() < 0.12) this.dropGun(c.x, c.y);
       if (c.k === "meds") { this.heal(24); this.meds += 2; } else if (c.k === "find") { this.openDraft(); this.drop("bronze", c.x, c.y, 1); } else { this.drop("scrap", c.x, c.y, this.rng.int(5, 8)); if (this.rng.f() < 0.4) this.drop("bronze", c.x, c.y, 1); }
     }
+    this.stepFinale();
     // the tram home
     if (this.exitOpen && this.job !== "endless") {
       const e = this.zone.exit, at = inside(e.x - this.x, e.y - this.y, 3);
-      if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 18 : this.job === "cell" ? 21 : 32) /* a fresh cell brings the tram sooner */; this.noise(e.x, e.y, 34, "tram", 2.55, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
-      else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 14; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at) { this.over = "cleared"; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.emit({ t: "tramgone" }); } }
+      if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 13.5 : this.job === "cell" ? 18 : 24) /* a fresh cell brings the tram sooner */; this.pushes = { at: this.t, from: [], n: 0 }; this.noise(e.x, e.y, 34, "tram", 2.3, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
+      else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 17; this.nearTram = false; this.doorT = 0; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at) { this.over = "cleared"; this.sc.job *= 1 + this.doorBonus; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.doorBonus = 0; this.pushes = null; this.emit({ t: "tramgone" }); } }
     }
     if (this.on("lasttram") && this.t > LAST_TRAM_S && this.over === "" && !(this.tramAt > 0)) { this.over = "down"; this.emit({ t: "missed" }); }
   }
@@ -1214,19 +1274,19 @@ export class Sim {
   private stepStir() {
     const endless = this.job === "endless";
     let floor = endless ? Math.min(5, this.t / 95) : 0;
-    this.stir += DT * (endless ? 0.006 : 0.0072) * this.mods.stirGain;
+    this.stir += DT * (endless ? 0.006 : 0.013) * this.mods.stirGain;
     if (this.quietT > 4 && !this.on("restless")) this.stir = Math.max(Math.floor(this.stir) + 0.001, this.stir - DT * 0.02);
     if (this.stir < floor) this.stir = floor; if (this.stir > 5.99) this.stir = 5.99;
     const b = Math.min(5, Math.floor(this.stir));
-    while (this.stirBell < b) { this.stirBell++; this.emit({ t: "stir", n: this.stirBell }); if (this.chimes.has("loud")) { this.bellCharges = Math.max(this.bellCharges, this.bellMax()); this.gadgets = Math.max(this.gadgets, this.gadget ? GADGETS[this.gadget].count : 0); } if (this.stirBell === 5 && this.job !== "boss" && this.sextonAt < 0) this.sextonAt = this.t + 5; }
+    while (this.stirBell < b) { this.stirBell++; this.emit({ t: "stir", n: this.stirBell }); if (this.job !== "boss") this.spawnPack(this.cfg.spec.line < 2 ? 5 : this.cfg.spec.line < 3 ? 7 : 10); if (this.chimes.has("loud")) { this.bellCharges = Math.max(this.bellCharges, this.bellMax()); this.gadgets = Math.max(this.gadgets, this.gadget ? GADGETS[this.gadget].count : 0); } if (this.stirBell === 5 && this.job !== "boss" && this.sextonAt < 0) this.sextonAt = this.t + 5; }
     this.stirMax = Math.max(this.stirMax, this.stir);
     if (this.sextonAt > 0 && this.t > this.sextonAt) { this.sextonAt = -2; const e = this.edge(20); if (e) { const f = this.addFoe("sexton", e.x, e.y, St.hunt); if (f) { f.hp = f.max = Math.round(f.max * 0.7); this.emit({ t: "boss", x: e.x, y: e.y, k: "sexton", id: f.id }); } } }
     const extra = endless ? 0.8 + this.t / 500 : this.tramAt > 0 ? 1.6 : 1;
-    const trickle = this.stepHorde(b, extra) * calm(this);
+    const trickle = this.stepHorde(b, extra) * calm(this) * TRICKLE * (this.twist === "full" ? 0.4 : 1) * (this.first && this.t < 25 ? 0.35 : 1); this.stepDen();
     this.waveB += trickle * STIR_WAVE[b] * DT * (1 + Math.min(0.5, this.cfg.spec.line * 0.02)) * extra * (this.foes.length > 120 ? 0.45 : 1);
     if (this.waveB >= this.packNeed) { this.spawnPack(this.packNeed); this.waveB = 0; this.packNeed = this.rng.range(8, 13 + b * 2.6); if (b >= 4) this.spawnPack(this.packNeed * 0.5); }
     // things that land after a warning
-    for (let i = this.danger.length - 1; i >= 0; i--) { const q = this.danger[i]; if (this.t < q.at) continue; this.danger.splice(i, 1); this.emit({ t: "slam", x: q.x, y: q.y, r: q.r }); if (inside(q.x - this.x, q.y - this.y, q.r + 0.15)) { const f = this.foes.find((o) => o.id === q.by) ?? null; if (this.iT <= 0) this.damage(q.dmg, f, "slam"); else this.emit({ t: "dodge", x: this.x, y: this.y }); } if (this.count(() => this.near(q.x, q.y, q.r, (f) => { if (f.id !== q.by && !f.d.boss) this.hurtFoe(f, 40 * this.cfg.foeHp, "hazard", datan2(f.y - q.y, f.x - q.x), true, 2); })) >= 3) this.trick("goal", q.x, q.y); }
+    for (let i = this.danger.length - 1; i >= 0; i--) { const q = this.danger[i]; if (this.t < q.at) continue; this.danger.splice(i, 1); this.emit({ t: "slam", x: q.x, y: q.y, r: q.r }); if (inside(q.x - this.x, q.y - this.y, q.r + 0.15)) { const f = this.foes.find((o) => o.id === q.by) ?? null; if (this.iT <= 0) this.damage(q.dmg, f, "slam", f ?? q); else this.emit({ t: "dodge", x: this.x, y: this.y }); } if (this.count(() => this.near(q.x, q.y, q.r, (f) => { if (f.id !== q.by && !f.d.boss) this.hurtFoe(f, 40 * this.cfg.foeHp, "hazard", datan2(f.y - q.y, f.x - q.x), true, 2); })) >= 3) this.trick("goal", q.x, q.y); }
     for (const c of this.spores) { c.x += c.vx * DT; c.y += c.vy * DT; if (c.x < 3 || c.x > this.w - 3) c.vx = -c.vx; if (c.y < 3 || c.y > this.h - 3) c.vy = -c.vy; }
     // walking near a dark lamp lights it again
     if (this.tick % 10 === 0) this.zone.lamps.forEach((l, i) => { if (!this.lampsOn[i] && inside(l.x - this.x, l.y - this.y, 1.7) && this.t > this.cutUntil && !this.jb.lamps?.i.includes(i)) { this.lampsOn[i] = true; this.emit({ t: "relight", x: l.x, y: l.y }); } });
@@ -1235,25 +1295,39 @@ export class Sim {
   private stepHorde(b: number, extra: number): number {
     const h = this.horde; h.t += DT; if (this.job === "boss" || this.over) return 1;
     if (h.st === 0) {
-      this.hordeB += DT * calm(this) * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1); const due = this.cfg.spec.line < 2 && !this.hordes ? 40 : this.hordes ? 38 : 30;
-      if (this.hordeB < due || this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
-      this.hordeB = 0; h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; this.emit({ t: "horde", x: e.x, y: e.y, n: 6 }); return 0.3;
+      this.hordeB += DT * calm(this) * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1);
+      if (this.first && !this.hordes ? this.t < 75 && !this.sites.some((q) => !q.side && q.done) : this.hordeB < this.hordeDue) return 1; if (this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
+      this.hordeB = 0; this.hordeDue = this.twist === "open" ? this.rng.range(25, 31) : this.rng.range(24, 48); h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; h.gun = this.cfg.spec.line > 1 ? this.rollGun() : null; h.two = null;
+      if (this.twist === "ends") { const way = datan2(e.y - this.y, e.x - this.x); let bv = 1.6; for (const q of this.zone.edges) if (!inside(q.x - this.x, q.y - this.y, 14)) { const v = Math.abs(angDiff(way, datan2(q.y - this.y, q.x - this.x))) - Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2) * 0.02; if (v > bv) { bv = v; h.two = q; } } }
+      this.emit({ t: "horde", x: e.x, y: e.y, n: 6, k: h.gun ? gunOf(h.gun).name : "", ...(h.two ? { a: h.two.x, r: h.two.y } : {}) }); return 0.3;
     }
     if (h.st === 1) {
-      if (h.t < 6) return 0.3; h.st = 2; h.t = 0; this.hordes++; const line = this.cfg.spec.line, size = (line < 2 ? 16 : 34) + Math.min(34, line * 1.8) + b * 8 + Math.min(18, this.hordes * 3), first = this.nid; for (let left = size * extra; left > 0; left -= 14) this.spawnPack(Math.min(14, left), h);
-      if (b >= 3) this.spawnPack(size * 0.35); const pack = this.foes.filter((f) => f.id >= first); if (line > 1 && pack.length > 4) { const f = pack.find((q) => q.k === "drifter" || q.k === "skitter") ?? pack[0]; f.lead = true; f.hp = f.max = Math.round(f.max * 5); f.sp *= 1.1; }
-      if (line > 2) for (const f of pack) if (f.k === "drifter" && this.rng.f() < 0.25 + b * 0.06) f.sp *= 1.45; // some of them run
+      if (h.t < 6) return 0.3; h.st = 2; h.t = 0; this.hordes++; const line = this.cfg.spec.line, size = this.hordeSize(b), first = this.nid; let k = 0; for (let left = size * extra; left > 0; left -= 14) this.spawnPack(Math.min(14, left), h.two && k++ % 2 ? h.two : h);
+      if (b >= 3) this.spawnPack(size * 0.35); const pack = this.foes.filter((f) => f.id >= first); h.lead = 0; if (h.gun && pack.length) { const f = pack.find((q) => q.k === "drifter" || q.k === "skitter") ?? pack[0]; this.crown(f, h.gun); h.lead = f.id; }
+      for (const f of pack) if (f.k === "drifter") { f.sp *= 1.15; if (line > 2 && this.rng.f() < 0.25 + b * 0.06) f.sp *= 1.3; } // some of them run
       h.ids = pack.map((f) => f.id); h.size = h.ids.length; this.emit({ t: "hordein", x: h.x, y: h.y, n: h.size }); return 0.2;
     }
     if (h.st === 2) {
-      if (this.tick % 10 === 0) { const live = new Set<number>(); for (const f of this.foes) live.add(f.id); h.n = 0; for (const i of h.ids) if (live.has(i)) h.n++; } const won = h.t > 2 && h.n <= h.size * 0.18; if (!won && h.t < 40) return 0.25;
-      h.st = 3; h.t = 0; h.ids = []; if (won) { this.sc.side += 90 * this.mult; this.heal(8); this.charge(0.12); this.drop("scrap", this.x, this.y, 5); this.dropPart(this.x, this.y); } this.emit({ t: "lull", x: this.x, y: this.y, n: won ? 90 * this.mult : 0 }); return 0;
+      let led = h.lead > 0; if (this.tick % 10 === 0) { const live = new Set<number>(); for (const f of this.foes) live.add(f.id); h.n = 0; for (const i of h.ids) if (live.has(i)) h.n++; if (h.lead && !live.has(h.lead)) h.lead = -1; led = h.lead > 0; } const won = h.t > 2 && h.n <= h.size * (led || !h.lead ? 0.35 : 0.55); if (!won && h.t < 40) return 0.25;
+      h.st = 3; h.t = 0; h.ids = []; if (won) { this.sc.side += 90 * this.mult; this.heal(15); this.charge(0.12); this.drop("scrap", this.x, this.y, 12); this.dropPart(this.x, this.y); this.dropPart(this.x, this.y); } this.emit({ t: "lull", x: this.x, y: this.y, n: won ? 90 * this.mult : 0 }); return 0;
     }
-    if (h.t > 9) { h.st = 0; h.t = 0; } return 0;
+    if (h.t > 7) { h.st = 0; h.t = 0; } return 0;
+  }
+  private hordeSize(b: number) { const line = this.cfg.spec.line; return ((line < 2 ? 16 : 34) + Math.min(34, line * 1.8) + b * 8 + Math.min(18, (this.hordes + 1) * 3)) * 1.3 * (this.twist === "open" ? 1.3 : this.twist === "ends" ? 0.8 : 1) * (0.5 + 0.5 * calm(this)); }
+  /** makes one of them a leader, with a gun to drop */
+  private crown(f: FoeE, gun: Build) { f.lead = true; f.gun = gun; f.hp = f.max = Math.round(f.max * 5); f.sp *= 1.1; }
+  /** two leaders with a few of their own walk from place to place, and go back to it when they lose you */
+  private settleDen() {
+    const gs = this.zone.gathers.filter((q) => !inside(q.x - this.x, q.y - this.y, 18) && this.playerField[this.cell(q.x, q.y)] < 65535 && !this.sol(Math.floor(q.x), Math.floor(q.y))); if (!gs.length) return;
+    for (let i = 0; i < 2; i++) { const p = gs[(i * (gs.length >> 1)) % gs.length], a: Attr = { id: this.nid++, kind: "herd", x: p.x, y: p.y, r: 0, prio: 1, until: 1e9, field: new Uint16Array(this.w * this.h), bell: null, own: 0, slow: 1 }; this.fillField(a.field, p.x, p.y); this.attrs.push(a); for (let k = 0; k < 6; k++) { const f = this.addFoe("drifter", p.x + this.rng.range(-1.5, 1.5), p.y + this.rng.range(-1.5, 1.5), St.march); if (!f) break; this.settle(f, p.x, p.y); f.attr = a.id; f.prio = 1; f.sp *= 1.1; if (!k) this.crown(f, this.rollGun()); this.den.push({ id: f.id, attr: a.id, at: 0 }); } }
+  }
+  private stepDen() {
+    if (!this.den.length || this.tick % 30) return; const by = new Map<number, FoeE>(); for (const f of this.foes) by.set(f.id, f); this.den = this.den.filter((q) => by.has(q.id));
+    for (const q of this.den) { const f = by.get(q.id)!, a = this.attrById(q.attr); if (!a) continue; if (f.st === St.idle && f.t < 1) { f.st = St.march; f.attr = a.id; f.prio = 1; } if (f.lead && inside(f.x - a.x, f.y - a.y, 3) && this.t > q.at) { q.at = this.t + 14; const o = this.rng.pick(this.zone.gathers); if (!this.sol(Math.floor(o.x), Math.floor(o.y))) { a.x = o.x; a.y = o.y; this.fillField(a.field, a.x, a.y); } } }
   }
   /** A horde with nothing left to use is only a chase. When most things close by are spent, two drums are thrown off a passing cart on the side it comes from. Up to three times a stop, never on a street that is bare on purpose. */
   private refuel(e: { x: number; y: number }) {
-    if (this.cfg.spec.line < 2 || this.cfg.spec.mood === "bare" || this.carts > 2) return; let live = 0; for (const h of this.haz) if (h.k !== "wall" && h.k !== "cable" && (h.k === "car" ? h.st < 3 : h.st === 0) && inside(h.x - this.x, h.y - this.y, 17)) live++; if (live > 2) return;
+    const feed = this.job === "gather"; if ((this.cfg.spec.line < 2 && !feed) || this.cfg.spec.mood === "bare" || this.carts > (feed ? 5 : 2)) return; let live = 0; for (const h of this.haz) if (h.k !== "wall" && h.k !== "cable" && (h.k === "car" ? h.st < 3 : h.st === 0) && inside(h.x - this.x, h.y - this.y, 17)) live++; if (live > 2) return;
     const z = this.zone, a0 = datan2(e.y - this.y, e.x - this.x); let made = 0; this.carts++;
     for (let k = 0; k < 40 && made < 2; k++) { const a = a0 + this.rng.range(-0.8, 0.8), d = this.rng.range(6, 10.5), x = Math.floor(this.x + dcos(a) * d), y = Math.floor(this.y + dsin(a) * d); let ok = this.los(this.x, this.y, x + 0.5, y + 0.5) && !this.haz.some((h) => inside(h.x - x - 0.5, h.y - y - 0.5, 3.6)); for (let q = 0; q < 9 && ok; q++) { const u = x - 1 + (q % 3), v = y - 1 + ((q / 3) | 0); if (u < 1 || v < 1 || u >= z.w - 1 || v >= z.h - 1 || this.solid[v * z.w + u]) ok = false; }
       if (!ok || z.rails.some((r) => Math.abs(r.y - y) < 2)) continue; this.haz.push({ i: this.haz.length, k: "drum", x: x + 0.5, y: y + 0.5, r: 0, hp: 18, st: 0, t: 0, charge: 40, v: 0, uses: 1, vx: 0, vy: 0, cells: [] }); this.solid[y * z.w + x] = 2; made++; this.emit({ t: "cart", x: x + 0.5, y: y + 0.5, n: made }); }
@@ -1263,23 +1337,26 @@ export class Sim {
   private bite() { return this.cfg.spec.line < 2 ? 1.15 : this.cfg.ranked ? 1.7 : 1.5; }
   private edge(min: number, past = false): { x: number; y: number } | null {
     const es = this.zone.edges.filter((e) => !inside(e.x - this.x, e.y - this.y, min)); if (!es.length) return null;
-    return this.rng.weighted(es, (e) => { const d = Math.sqrt((e.x - this.x) ** 2 + (e.y - this.y) ** 2); let k = d < 24 ? 5 : d < 40 ? 2 : 0.6;
+    return this.rng.weighted(es, (e) => { const d = Math.sqrt((e.x - this.x) ** 2 + (e.y - this.y) ** 2); let k = d < 20 ? 7 : d < 26 ? 4 : d < 40 ? 1.6 : 0.4;
       if (past) for (const h of this.haz) if (h.k !== "wall" && (h.k === "car" ? h.st < 3 : h.st === 0)) { const a = h.x - this.x, b = h.y - this.y, l = a * a + b * b; if (l < 324 && l > 9 && a * (e.x - this.x) + b * (e.y - this.y) > 0.55 * d * Math.sqrt(l)) k += 2; } // past something the player can set off
       return k; });
   }
   /** a push of Hushed when something important happens */
-  beat(n: number) { const k = n + Math.min(7, this.cfg.spec.line * 0.5); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
-  spawnPack(budget: number, at?: { x: number; y: number }) {
+  beat(n: number) { const k = (n + Math.min(7, this.cfg.spec.line * 0.5)) * calm(this); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
+  /** sure: they know where to go. Otherwise, after four quiet seconds, they look where you were last heard */
+  spawnPack(budget: number, at?: { x: number; y: number }, sure = false) {
+    const lost = !sure && this.quietT > 4 && !inside(this.lastLoud.x - this.x, this.lastLoud.y - this.y, 5), to = lost ? this.lastLoud : { x: this.x, y: this.y };
     const e = at ?? this.edge(12.5); if (!e) return; const mix = MIXES[this.cfg.spec.mix] ?? MIXES[0], line = this.cfg.spec.line, b = Math.floor(this.stir);
     const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= line && f !== "low" && (b >= 1 || f === "drifter" || f === "blister"));
     if (b >= 1 && line >= 1 && !ids.includes("skitter")) ids.push("skitter");
-    let gun = this.attrs.find((a) => a.kind === "gun"); if (!gun) { gun = this.noise(this.x, this.y, 0.1, "gun", 1.5, 12, 0) ?? undefined; } else { gun.until = Math.max(gun.until, this.t + 12); if (!inside(gun.x - this.x, gun.y - this.y, 6)) { gun.x = this.x; gun.y = this.y; this.fillField(gun.field, gun.x, gun.y); } }
+    let gun = this.attrs.find((a) => a.kind === "gun"); if (!gun) { gun = this.noise(to.x, to.y, 0.1, "gun", 1.5, 14, 0) ?? undefined; } else { gun.until = Math.max(gun.until, this.t + 14); if (!inside(gun.x - to.x, gun.y - to.y, lost ? 2 : 6)) { gun.x = to.x; gun.y = to.y; this.fillField(gun.field, gun.x, gun.y); } }
+    if (lost && this.due("quiet", 12)) this.emit({ t: "quietpack", x: to.x, y: to.y });
     for (let k = 0; k < 30 && budget > 0; k++) { let f = this.rng.weighted(ids, (q) => (mix.w[q] ?? 0.8)); if (this.on("runners") && f === "drifter" && this.rng.f() < 0.34) f = "skitter"; budget -= FOES[f].cost; const q = this.addFoe(f, e.x + this.rng.range(-1.4, 1.4), e.y + this.rng.range(-1.4, 1.4), St.lure); if (!q) break; this.settle(q, e.x, e.y); if (gun) { q.attr = gun.id; q.prio = 1.5; } else q.st = St.hunt; }
     this.emit({ t: "wave", x: e.x, y: e.y });
   }
   private spotNear(min: number, max: number): { x: number; y: number } | null { const g = this.zone.gathers.filter((q) => !inside(q.x - this.x, q.y - this.y, min) && inside(q.x - this.x, q.y - this.y, max) && !this.sol(Math.floor(q.x), Math.floor(q.y))); return g.length ? this.rng.pick(g) : this.zone.gathers[0] ?? null; }
   private stepEvents() {
-    if (this.events.length && this.t > this.events[0].at && !this.exitOpen) {
+    if (this.events.length && this.t > this.events[0].at && this.tramAt < 0) {
       const k = this.events.shift()!.k, p = this.spotNear(12, 34); if (!p && k !== "cut") return;
       if (k === "drop") { this.supply = { x: p!.x, y: p!.y, at: this.t + 6 }; this.noise(p!.x, p!.y, 26, "drop", 2.45, 10, 0.1, {}); this.marker = { x: p!.x, y: p!.y, k: "drop" }; }
       else if (k === "herd") {
@@ -1333,12 +1410,12 @@ export class Sim {
   }
   result(): ZoneResult {
     const s = this.score();
-    return { cleared: this.over === "cleared", died: this.over === "down", seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), weapons: [...this.weapons], kit: copyKit(this.kit), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, bell: this.bell, gadget: this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
+    return { cleared: this.over === "cleared", died: this.over === "down", seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), weapons: [...this.weapons], kit: copyKit(this.kit), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, bell: this.bell, gadget: this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
   }
   /** a fingerprint of the whole state, for repeatability tests */
   hash(): number {
     let h = 2166136261 >>> 0; const f = new Float64Array(1), u = new Uint32Array(f.buffer); const add = (v: number) => { f[0] = v; h = Math.imul(h ^ u[0], 16777619) >>> 0; h = Math.imul(h ^ u[1], 16777619) >>> 0; };
-    add(this.x); add(this.y); add(this.hp); add(this.stir); add(this.foes.length); for (const q of this.foes) { add(q.x); add(q.y); add(q.hp); } add(this.sc.kills); add(this.xp); return h;
+    add(this.x); add(this.y); add(this.hp); add(this.stir); add(this.foes.length); for (const q of this.foes) { add(q.x); add(q.y); add(q.hp); } add(this.sc.kills); add(this.xp); add(this.lastLoud.x); add(this.lastLoud.y); add(this.quietT); add(this.softT); add(this.walkA); add(this.aimId); add(this.hordeB); add(this.hordeDue); add(this.horde.st); add(this.horde.t); add(this.horde.lead); add(this.trips); add(this.lost); add(this.owed); add(this.owedT); add(this.doorBonus); add(this.doorT); add(this.last ? this.last.until : 0); add(this.pushes ? this.pushes.n : -1); add(this.bellCd); add(this.bells.length); add(this.den.length); add(this.rng.mark); return h;
   }
 }
 void FOES; void LOW;

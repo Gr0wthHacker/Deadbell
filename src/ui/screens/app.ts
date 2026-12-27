@@ -34,7 +34,14 @@ export interface App {
   watch?(boardId: BoardId, key: string, rowId: string): void;
   /** Makes an online record and moves this save to it. "" when it worked. The button appears only when this is set and the provider is not online. */
   goOnline?(): Promise<string>;
+  /** Whether a tab has something new that has not been looked at. */
   badge?(id: ScreenId): boolean;
+  /** Forgets every lesson and first meeting, so the next ride teaches again. */
+  relearn?(): void;
+  /** Plays a menu sound by its name in sfx.json. */
+  sound?(name: string, o?: { vol?: number; rate?: number; delay?: number }): void;
+  /** True the first time it is asked for k on this device, for cards that are shown once. */
+  once?(k: string): boolean;
   stage?: StageApi | null;
   /** Null until a store is connected. */
   shop?: { price(id: string): string | null; buy(id: string): Promise<string> } | null;

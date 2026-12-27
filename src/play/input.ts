@@ -24,6 +24,8 @@ export class Controls {
   padAim: { dx: number; dy: number; d: number } | null = null;
   /** where the mouse points, in world meters from the player */
   mouse: { dx: number; dy: number; used: boolean } = { dx: 0, dy: 0, used: false };
+  /** the same place on the street itself, for throws and for things to set off. A shot goes to chest height, and from up here that is another spot */
+  ground: { dx: number; dy: number } | null = null;
   pick = 0; /** asked for: 1 the big move, 2 the bench, 3 the gun on the ground, 4 the same for the bag */ call: 0 | 1 | 2 | 3 | 4 = 0; /** an order to the open bench or table */ order: { pick: number; aim: number; dist: number } | null = null; quit = false; lefty = false;
   /** one-thumb play: a tap on the button side throws, a quick swipe dashes */
   thumb = false;
@@ -31,10 +33,17 @@ export class Controls {
   chosen: number | null = null; grip: Grip | null = null; /** a key stepped to it, so a mouse that lies still does not count */ tabbed = false;
   /** which thing is drawn at a place on the glass, or -1. tight: only right on it */
   hit: (x: number, y: number, tight: boolean) => number = () => -1;
+  /** a thing that would hurt the player too: a tap on it asks for a second one */
+  risky: (i: number) => boolean = () => false; onRisk: ((i: number) => void) | null = null; private asked = { i: -1, t: -1e9 };
   onSet: ((i: number) => void) | null = null; onNext: (() => void) | null = null;
 
   onStick: ((s: { x: number; y: number; dx: number; dy: number; on: boolean }) => void) | null = null;
   onPause: (() => void) | null = null; onKeyPick: ((n: number) => void) | null = null; onFirst: (() => void) | null = null; onBlur: (() => void) | null = null; onHelp: (() => void) | null = null;
+  /** changed between creeping and running on a stick */
+  onGait: ((run: boolean) => void) | null = null; private fast = false;
+  /** the cards, bench or table that lie over the street, if any. Arrows and the D-pad move over its buttons */
+  sheet: (() => HTMLElement | null) | null = null; /** closes it. False: there is nothing to close */ onClose: (() => boolean) | null = null;
+  private over: HTMLElement | null = null; private overAt = 0; private spot = -1;
   /** the main button of a gamepad while a plate is open */
   onOk: (() => void) | null = null;
   /** the player turned shooting on its own on or off */
@@ -60,7 +69,7 @@ export class Controls {
   private mouseFire = false; private padFire = false; /** ticks left in which a quick tap still gets its shot */ private late = 0; private lastFire = { a: 0, d: 0 };
   private taps = new Map<number, { x: number; y: number; t: number; i: number }>(); /** things asked to go off, one a tick */ private blow: number[] = []; private rest = 0; private did = -1;
   private queue = 0; private kept = 0; /** throws waiting their turn: one tick can carry only one aim */ private throws: { b: number; a: number; d: number }[] = [];
-  private flick: { x: number; y: number } | null = null; private keys = new Set<string>(); private off: (() => void)[] = []; private wide = innerWidth > innerHeight; private padWas: boolean[] = []; private padXY: { x: number; y: number } | null = null;
+  private flick: { x: number; y: number } | null = null; private keys = new Set<string>(); private off: (() => void)[] = []; private wide = innerWidth > innerHeight; private padWas: boolean[] = []; private round: { el: HTMLElement; go: (e: PointerEvent) => void }[] = []; private padXY: { x: number; y: number } | null = null;
 
   constructor(private pad: HTMLElement, private radius = () => 56) {
     const on = (el: EventTarget, k: string, f: (e: any) => void, o?: AddEventListenerOptions) => { el.addEventListener(k, f, o); this.off.push(() => el.removeEventListener(k, f, o)); };
@@ -70,6 +79,7 @@ export class Controls {
     // pointer events say nothing of a second mouse button while the first is down, mouse events do
     on(pad, "mousedown", (e: MouseEvent) => { if (this.touch || !this.enabled) return; if (e.button === 0) { if (this.aim) this.finish(); else this.mouseShoot(true); } else if (e.button === 2) this.ready("bell", "mouse"); else if (e.button === 1) { e.preventDefault(); this.pads = false; this.setOff(this.chosen); } });
     on(window, "mouseup", (e: MouseEvent) => { if (e.button === 0) this.mouseShoot(false); else if (e.button === 2 && this.aim?.by === "mouse") this.finish(); });
+    on(window, "pointerdown", () => document.documentElement.classList.remove("stepping"), { capture: true });
     on(window, "contextmenu", (e) => { if (this.enabled) e.preventDefault(); });
     on(pad, "wheel", (e: WheelEvent) => { if (!this.enabled || Math.abs(e.deltaY) < 4 || performance.now() - this.wheelAt < 220) return; this.wheelAt = performance.now(); this.tap(B.swap); }, { passive: true });
     on(window, "blur", () => { this.release(); this.onBlur?.(); });
@@ -86,15 +96,24 @@ export class Controls {
     this.onFirst?.(); if (e.pointerType === "mouse") { this.device(false); this.mouse.used = true; return; } this.device(true); this.mouse.used = false;
     // a first finger means every earlier one has left the glass, even if the browser never said so
     if (e.isPrimary) { this.lift(); this.press = this.fire = null; this.aim = this.grip = null; this.taps.clear(); }
-    // what lies under the finger is looked up as it lands: the street moves on while it is down
-    if (this.enabled) { const i = this.hit(e.clientX, e.clientY, this.thumb && (this.lefty ? e.clientX < innerWidth * 0.5 : e.clientX > innerWidth * 0.5)); if (i >= 0) { this.taps.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), i }); e.preventDefault(); } }
+    const x = e.clientX, y = e.clientY, walk = this.walks(x), t = performance.now();
+    if (this.enabled) {
+      // what lies under the finger is looked up as it lands: the street moves on while it is down. On the walking half only a tap right on the sign counts
+      let i = this.hit(x, y, true); const b = i < 0 && !walk ? this.close(x, y, this.thumb ? 14 : 40) : null; if (b) { b.go(e); return; } if (i < 0 && !walk && !this.thumb) i = this.hit(x, y, false); if (i >= 0) { this.taps.set(e.pointerId, { x, y, t, i }); e.preventDefault(); }
+    }
+    if (!walk && !this.thumb) { e.preventDefault(); return; }
     // a second finger on the walking side takes the stick over from one that landed near the buttons
-    if (this.stick) { const w = innerWidth, side = (x: number) => (this.lefty ? x > w * 0.5 : x < w * 0.5); if (side(this.stick.x) || !side(e.clientX)) return; }
+    if (this.stick && (this.walks(this.stick.x) || !walk)) return;
     this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() }; this.sx = this.sy = 0; this.onStick?.({ x: e.clientX, y: e.clientY, dx: 0, dy: 0, on: true }); e.preventDefault();
+  }
+  private walks(x: number) { return this.lefty ? x > innerWidth * 0.5 : x < innerWidth * 0.5; }
+  /** the round button that a thumb just missed: the nearest whose edge is within r pixels */
+  private close(x: number, y: number, r: number) {
+    let best: { go: (e: PointerEvent) => void } | null = null, bv = r; for (const b of this.round) { const q = b.el.getBoundingClientRect(); if (!q.width) continue; const v = Math.hypot(x - q.left - q.width / 2, y - q.top - q.height / 2) - q.width / 2; if (v > bv) continue; const c = getComputedStyle(b.el); if (c.visibility === "hidden" || c.display === "none" || c.pointerEvents === "none" || c.opacity === "0") continue; bv = v; best = b; } return best;
   }
   private move(e: PointerEvent) {
     const s = this.stick;
-    if (s && e.pointerId === s.id) { const R = this.radius(); let dx = e.clientX - s.x, dy = e.clientY - s.y; const d = Math.hypot(dx, dy); if (d > R * 1.35) { s.x += (dx / d) * (d - R * 1.35); s.y += (dy / d) * (d - R * 1.35); dx = e.clientX - s.x; dy = e.clientY - s.y; } const m = Math.min(1, d / R), l = d || 1; this.sx = (dx / l) * m; this.sy = (dy / l) * m; this.onStick?.({ x: s.x, y: s.y, dx: this.sx * R, dy: this.sy * R, on: true }); }
+    if (s && e.pointerId === s.id) { const R = this.radius(); let dx = e.clientX - s.x, dy = e.clientY - s.y; const d = Math.hypot(dx, dy); if (d > R * 1.1) { s.x += (dx / d) * (d - R * 1.1); s.y += (dy / d) * (d - R * 1.1); dx = e.clientX - s.x; dy = e.clientY - s.y; } const m = Math.min(1, d / R), l = d || 1; this.sx = (dx / l) * m; this.sy = (dy / l) * m; this.onStick?.({ x: s.x, y: s.y, dx: this.sx * R, dy: this.sy * R, on: true }); }
     const p = this.press, q = this.aim;
     if (p && q && e.pointerId === p.id) { const dx = e.clientX - p.x, dy = e.clientY - p.y, d = Math.hypot(dx, dy); if (d > 14) p.moved = true; if (p.moved) { q.mode = d > 12 ? "aim" : "cancel"; q.dx = dx / (d || 1); q.dy = dy / (d || 1); q.d = Math.min(1, Math.max(0, d - 10) / 78); } }
     const w = this.taps.get(e.pointerId); if (w && Math.hypot(e.clientX - w.x, e.clientY - w.y) >= 12) this.taps.delete(e.pointerId);
@@ -102,7 +121,7 @@ export class Controls {
     const f = this.fire; if (f && e.pointerId === f.id) { const dx = e.clientX - f.x, dy = e.clientY - f.y, d = Math.hypot(dx, dy); if (d > 12) { f.moved = f.aimed = true; f.a = Math.atan2(dy, dx); f.d = Math.min(1, Math.max(0.15, (d - 6) / 70)); } }
   }
   private up(e: PointerEvent, cancel: boolean) {
-    const w = this.taps.get(e.pointerId), on = !!w && !cancel && performance.now() - w.t < 250 && Math.hypot(e.clientX - w.x, e.clientY - w.y) < 12; this.taps.delete(e.pointerId); if (on) this.setOff(w.i, true);
+    const w = this.taps.get(e.pointerId), on = !!w && !cancel && performance.now() - w.t < 250 && Math.hypot(e.clientX - w.x, e.clientY - w.y) < 12; this.taps.delete(e.pointerId); if (on) this.touchOff(w.i);
     if (this.stick?.id === e.pointerId) {
       const q = this.stick, dx = e.clientX - q.x0, dy = e.clientY - q.y0, d = Math.hypot(dx, dy);
       if (this.thumb && !cancel && !on && performance.now() - q.t < 240) { if (d < 12) { const w = innerWidth; if (this.lefty ? q.x0 < w * 0.5 : q.x0 > w * 0.5) this.send("bell"); } else if (d > 42) { this.flick = { x: dx / d, y: dy / d }; this.tap(B.dash); } } this.lift();
@@ -111,20 +130,47 @@ export class Controls {
     if (this.fire?.id === e.pointerId) this.fire = null;
     const g = this.grip; if (g && g.id === e.pointerId) { this.grip = null; if (!cancel && g.mode !== "cancel") this.setOff(g.mode === "tap" ? g.i : this.chosen); }
   }
+  /** a tap right on a thing. One that stands too close needs a second tap within a second */
+  private touchOff(i: number) { const t = performance.now(); if (this.risky(i) && (this.asked.i !== i || t - this.asked.t > 1000)) { this.asked = { i, t }; this.onRisk?.(i); return; } this.asked.i = -1; this.setOff(i, true); }
   private lift() { if (!this.stick) return; this.stick = null; this.sx = this.sy = 0; this.onStick?.({ x: 0, y: 0, dx: 0, dy: 0, on: false }); }
   private device(touch: boolean) { if (touch === this.touch) return; this.touch = touch; this.onDevice?.(touch); }
 
   // ---------------------------------------------------------------- keys and mouse
   private key(e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.closest?.("input,textarea,select") || e.metaKey || e.ctrlKey) return;
-    const k = e.code; if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.pads = false; this.keys.add(k); this.onFirst?.();
+    const k = e.code, sh = this.enabled ? this.lying() : null; if (sh) { this.sheetKey(e, k, sh); return; } if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.pads = false; this.keys.add(k); this.onFirst?.();
     if (k === "Escape" && this.grip) { this.grip = null; return; } if (k === "Escape" && this.aim) { this.aim = null; this.press = null; return; }
     if (k === "Escape" || k === "KeyP") this.onPause?.();
-    const n = "Digit1 Digit2 Digit3 KeyR Digit0 Digit4 KeyT".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1);
+    this.pickKey(k);
     if (!this.enabled) return; if (/^(Key[WASD]|Arrow)/.test(k)) this.device(false);
     if (k === "Space") this.tap(B.dash); if (k === "KeyE") this.ready("bell", "keys", k); if (k === "KeyF") this.call = 3; if (k === "KeyB") this.call = 4; if (k === "KeyQ") this.ready("gadget", "keys", k);
     if (k === "KeyX") this.tap(B.swap); if (k === "KeyG") this.setOff(this.chosen); if (k === "Tab") { this.tabbed = true; this.onNext?.(); } if (k === "KeyC") this.setAuto(!this.auto); if (k === "KeyR") this.reload(); if (k === "KeyV") this.call = 1; if (k === "KeyT") this.call = 2; if (k === "KeyH") this.onHelp?.(); if (k === "Enter") this.late = 8;
   }
+  private pickKey(k: string) { const n = "Digit1 Digit2 Digit3 KeyR Digit0 Digit4 KeyT".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1); }
+
+  // ---------------------------------------------------------------- cards, bench and table
+  /** what lies over the street now, and since when */
+  private lying(): HTMLElement | null { const q = this.sheet?.() ?? null; if (q !== this.over) { this.over = q; this.overAt = performance.now(); this.spot = -1; } return q; }
+  /** it only just came up: a key pressed for the fight must not pick a card */
+  private get young() { return performance.now() - this.overAt < 400; }
+  private sheetKey(e: KeyboardEvent, k: string, sh: HTMLElement) {
+    const way = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].indexOf(k), press = k === "Enter" || k === "Space" || k === "NumpadEnter"; if (way >= 0 || (press && (this.young || e.repeat))) e.preventDefault(); if (e.repeat && way < 0) return; this.pads = false; this.onFirst?.();
+    // what is held down for walking still counts once the street is back
+    if (!press && k !== "Tab" && !e.repeat) this.keys.add(k); if (this.young) { if (k === "Escape" && !this.onClose?.()) this.onPause?.(); return; }
+    if (k === "Escape") { if (!this.onClose?.()) this.onPause?.(); } else if (k === "KeyP") this.onPause?.(); else if (way >= 0) this.step(sh, way); else this.pickKey(k);
+  }
+  /** moves to the next button up, right, down or left */
+  private step(sh: HTMLElement, way: number) {
+    const all = this.buttons(sh); if (!all.length) return; const now = all.indexOf(document.activeElement as HTMLElement), bar = all[now] as HTMLInputElement | undefined; if (bar?.type === "range" && way % 2) { if (way === 1) bar.stepUp(5); else bar.stepDown(5); bar.dispatchEvent(new Event("input", { bubbles: true })); return; } if (now < 0) { this.focus(all, this.spot >= 0 ? this.spot : 0); return; }
+    const box = all.map((b) => b.getBoundingClientRect()), mid = (q: DOMRect) => [q.left + q.width / 2, q.top + q.height / 2], [x, y] = mid(box[now]); let to = -1, bv = 1e9;
+    if (box.some((q) => q.width)) box.forEach((q, i) => { if (i === now) return; const [X, Y] = mid(q), dx = X - x, dy = Y - y, on = [-dy, dx, dy, -dx][way], off = Math.abs(way % 2 ? dy : dx), v = on + off * 2.2; if (on > 6 && v < bv) { bv = v; to = i; } }); else to = Math.max(0, Math.min(all.length - 1, now + (way === 1 || way === 2 ? 1 : -1)));
+    if (to >= 0) this.focus(all, to);
+  }
+  private buttons(sh: HTMLElement) { return [...sh.querySelectorAll<HTMLElement>("button:not([disabled]), input, summary")]; }
+  private focus(all: HTMLElement[], i: number) { this.spot = Math.max(0, Math.min(all.length - 1, i)); const b = all[this.spot]; document.documentElement.classList.add("stepping"); b?.focus(); b?.scrollIntoView?.({ block: "nearest" }); }
+  /** presses the button that has the focus, and stays on its place when the sheet is drawn anew */
+  private pressIt(sh: HTMLElement): boolean { const all = this.buttons(sh), i = all.indexOf(document.activeElement as HTMLElement); if (i < 0) return false; this.spot = i; all[i].click(); this.keep(sh); return true; }
+  private keep(sh: HTMLElement) { if (!sh.isConnected || sh.contains(document.activeElement)) return; const all = this.buttons(sh); if (all.length) this.focus(all, Math.max(0, this.spot)); }
   private mouseShoot(on: boolean) { if (on) { this.pads = false; this.mouse.used = true; this.late = 8; } this.mouseFire = on; }
   reload() { if (this.enabled && !this.pick) this.pick = 6; }
   setAuto(on: boolean) { if (this.auto === on) return; this.auto = on; this.onAuto?.(on); }
@@ -139,7 +185,7 @@ export class Controls {
   track() {
     const q = this.aim; if (!q) return;
     if (q.by === "pad") { const p = this.padAim; q.mode = p ? "aim" : "auto"; if (p) { q.dx = p.dx; q.dy = p.dy; q.d = p.d; } }
-    else if (q.by !== "touch" && this.mouse.used) { const l = Math.hypot(this.mouse.dx, this.mouse.dy); q.mode = "aim"; q.dx = l ? this.mouse.dx / l : 1; q.dy = l ? this.mouse.dy / l : 0; q.d = Math.min(1, l / this.reach(q.what)); }
+    else if (q.by !== "touch" && this.mouse.used) { const m = this.ground ?? this.mouse, l = Math.hypot(m.dx, m.dy); q.mode = "aim"; q.dx = l ? m.dx / l : 1; q.dy = l ? m.dy / l : 0; q.d = Math.min(1, l / this.reach(q.what)); }
   }
   private finish() { this.track(); const q = this.aim; this.aim = null; if (!q || q.mode === "cancel") return; if (q.mode === "aim") this.send(q.what, steps(Math.atan2(q.dy, q.dx), AIM), far(q.d)); else this.send(q.what); }
   /** throws: at a point, or with no distance at the spot the game picks */
@@ -150,8 +196,8 @@ export class Controls {
   setOff(i: number | null, on = false) { if (i === null || i < 0 || !this.enabled || this.blow.includes(i) || (on ? this.rest > 0 && i === this.did : this.rest > 0 || this.blow.length)) return; this.blow.push(i); this.onSet?.(i); }
   /** what the player points at right now */
   get point(): Point | null {
-    const g = this.grip, p = this.padAim, m = this.mouse; if (g) return g.mode === "aim" ? { k: "way", a: g.a, wide: 1.2, far: g.d, only: true } : { k: "one", i: g.i, only: true };
-    if (p && !this.aim) return { k: "way", a: Math.atan2(p.dy, p.dx), wide: 0.61 }; return !this.touch && !this.pads && !this.tabbed && m.used ? { k: "at", dx: m.dx, dy: m.dy, r: 2.2 } : null;
+    const g = this.grip, p = this.padAim, m = this.ground ?? this.mouse; if (g) return g.mode === "aim" ? { k: "way", a: g.a, wide: 1.2, far: g.d, only: true } : { k: "one", i: g.i, only: true };
+    if (p && !this.aim) return { k: "way", a: Math.atan2(p.dy, p.dx), wide: 0.61 }; return !this.touch && !this.pads && !this.tabbed && this.mouse.used ? { k: "at", dx: m.dx, dy: m.dy, r: 2.2 } : null;
   }
 
   // ---------------------------------------------------------------- shooting
@@ -171,26 +217,30 @@ export class Controls {
   get line(): number | null { return this.fire?.aimed ? this.help(this.fire.a) : this.padAim && !this.aim ? this.help(Math.atan2(this.padAim.dy, this.padAim.dx)) : null; }
   get firing() { return !!this.fire || this.mouseFire || this.padFire || this.keys.has("Enter"); }
 
+  /** forgets presses and throws that were not used yet. What is still held down stays held */
+  clearPresses() { this.queue = this.kept = 0; this.throws = []; this.blow = []; this.rest = 0; this.call = 0; this.order = null; this.pick = 0; this.late = 0; this.flick = null; this.aim = this.grip = null; this.press = null; }
   /** lets go of everything held: keys, stick, a throw being aimed, and presses not yet used */
-  release() { this.keys.clear(); this.lift(); this.press = this.fire = null; this.aim = this.grip = null; this.taps.clear(); this.blow = []; this.rest = 0; this.chosen = null; this.mouseFire = this.padFire = false; this.late = 0; this.queue = this.kept = 0; this.throws = []; this.flick = null; this.pick = 0; this.call = 0; this.order = null; this.sx = this.sy = 0; }
+  release() { this.clearPresses(); this.keys.clear(); this.lift(); this.fire = null; this.taps.clear(); this.chosen = null; this.mouseFire = this.padFire = false; this.fast = false; this.sx = this.sy = 0; }
 
   // ---------------------------------------------------------------- buttons on the glass
+  /** hears a press on a button, and a thumb that just missed it */
+  private answer(el: HTMLElement, go: (e: PointerEvent) => void) { el.addEventListener("pointerdown", go); if (el.classList.contains("rb")) this.round.push({ el, go }); }
   /** makes a button that throws on a tap and aims on a drag */
   bindAim(el: HTMLElement, what: Aimed) {
-    el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if (this.press && !e.isPrimary) return; this.aim = null; this.ready(what, "touch"); this.press = this.aim ? { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false } : null; });
+    this.answer(el, (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if (this.press && !e.isPrimary) return; this.aim = null; this.ready(what, "touch"); this.press = this.aim ? { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false } : null; });
     el.addEventListener("click", (e) => { if ((e as MouseEvent).detail === 0) this.send(what); });
   }
   /** makes the button that sets a thing off: a tap for the one it shows, a drag for the one that way */
   bindSet(el: HTMLElement) {
-    el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if ((this.grip && !e.isPrimary) || this.chosen === null) return; this.grip = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, i: this.chosen, a: 0, d: 0, mode: "tap" }; });
+    this.answer(el, (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if ((this.grip && !e.isPrimary) || this.chosen === null) return; this.grip = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, i: this.chosen, a: 0, d: 0, mode: "tap" }; });
     el.addEventListener("click", (e) => { if ((e as MouseEvent).detail === 0) this.setOff(this.chosen); });
   }
   /** makes a button that shoots while held: at the nearest of them, or where the thumb drags it */
   bindFire(el: HTMLElement) {
-    el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if (this.fire && !e.isPrimary) return; this.fire = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, a: 0, d: 0, aimed: false }; this.late = 8; });
+    this.answer(el, (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); if (e.pointerType !== "mouse") { this.device(true); this.mouse.used = false; } if (this.fire && !e.isPrimary) return; this.fire = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, a: 0, d: 0, aimed: false }; this.late = 8; });
     el.addEventListener("click", (e) => { if ((e as MouseEvent).detail === 0) { this.lastFire = { a: this.nearest(), d: 0 }; this.late = 8; } });
   }
-  bindTap(el: HTMLElement, f: () => void) { el.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); f(); }); el.addEventListener("click", (e) => { if ((e as MouseEvent).detail === 0) f(); }); }
+  bindTap(el: HTMLElement, f: () => void) { this.answer(el, (e) => { e.preventDefault(); e.stopPropagation(); this.onFirst?.(); f(); }); el.addEventListener("click", (e) => { if ((e as MouseEvent).detail === 0) f(); }); }
   tap(b: number) { this.queue |= b; }
 
   // ---------------------------------------------------------------- gamepad
@@ -199,21 +249,26 @@ export class Controls {
     if (!g) { this.pads = this.padFire = false; this.padAim = null; if (this.aim?.by === "pad") this.aim = null; return null; }
     const now = g.buttons.map((b) => b.pressed), hit = (i: number) => now[i] && !this.padWas[i], let_ = (i: number) => !now[i] && this.padWas[i]; if (now.some((v) => v)) { this.pads = true; this.onFirst?.(); }
     const ax = g.axes[2] ?? 0, ay = g.axes[3] ?? 0, am = Math.hypot(ax, ay); this.padAim = am > 0.3 ? { dx: ax / am, dy: ay / am, d: Math.min(1, (am - 0.2) / 0.75) } : null; if (this.padAim) this.pads = true;
-    if (!this.enabled) { if (hit(9)) this.onPause?.(); if (hit(0)) this.onOk?.(); this.padWas = now; this.padFire = false; return null; }
+    const sh = this.lying(); if (sh && this.pads) this.keep(sh); if (sh) { const way = [12, 15, 13, 14].findIndex((i) => hit(i)); if (way >= 0) this.step(sh, way); }
+    if (sh && this.enabled) { if (hit(9) && !this.onClose?.()) this.onPause?.(); if (hit(0) && !this.young) this.pressIt(sh); if (hit(1)) this.onClose?.(); this.padWas = now; this.padFire = now[7] ?? false; return this.padStick(g); }
+    if (!this.enabled) { if (hit(9)) this.onPause?.(); if (hit(0) && !(sh && this.pressIt(sh))) this.onOk?.(); this.padWas = now; this.padFire = false; return null; }
     if (hit(0)) this.tap(B.dash); if (hit(1)) { if (this.aim?.by === "pad") this.aim = null; else this.setAuto(!this.auto); } if (hit(2)) this.setOff(this.chosen); if (hit(3)) this.tap(B.swap); if (hit(9)) this.onPause?.();
     // hold a bumper to aim with the right stick, let go to throw
     for (const [i, what] of [[5, "bell"], [6, "bell"], [4, "gadget"]] as const) { if (hit(i)) this.ready(what, "pad", String(i)); if (let_(i) && this.aim?.by === "pad" && this.aim.key === String(i)) this.finish(); }
     if (hit(7)) this.late = 8; this.padFire = now[7] ?? false;
-    if (hit(14)) { this.onKeyPick?.(1); this.call = 4; } if (hit(12)) { this.onKeyPick?.(2); this.call = 3; } if (hit(15)) this.onKeyPick?.(3); if (hit(11)) this.reload(); if (hit(10)) this.call = 1; if (hit(13)) this.call = 2;
-    this.padWas = now; const x = g.axes[0] ?? 0, y = g.axes[1] ?? 0; return Math.hypot(x, y) > 0.2 ? { x, y } : null;
+    if (hit(14)) this.call = 4; if (hit(12)) this.call = 3; if (hit(11)) this.reload(); if (hit(10)) this.call = 1; if (hit(13)) this.call = 2;
+    this.padWas = now; return this.padStick(g);
   }
+  private padStick(g: Gamepad) { const x = g.axes[0] ?? 0, y = g.axes[1] ?? 0; return Math.hypot(x, y) > 0.2 ? { x, y } : null; }
   poll() { this.padXY = this.gamepad(); }
 
   /** one tick of input; button presses are sent once */
   take(): Input {
     let x = this.sx, y = this.sy; const k = this.keys, has = (...a: string[]) => a.some((c) => k.has(c)); const kx = (has("KeyD", "ArrowRight") ? 1 : 0) - (has("KeyA", "ArrowLeft") ? 1 : 0), ky = (has("KeyS", "ArrowDown") ? 1 : 0) - (has("KeyW", "ArrowUp") ? 1 : 0);
-    if (this.rest) this.rest--; let m = Math.hypot(x, y); if (kx || ky) { x = kx; y = ky; m = has("ShiftLeft", "ShiftRight") ? 0.4 : 1; } else if (this.flick) { x = this.flick.x; y = this.flick.y; m = 1; } else if (this.padXY) { x = this.padXY.x; y = this.padXY.y; m = Math.hypot(x, y); }
-    const mag = (m < 0.14 ? 0 : m < 0.62 ? 1 : 2) as 0 | 1 | 2;
+    if (this.rest) this.rest--; let m = Math.hypot(x, y), soft = true; if (kx || ky) { soft = false; x = kx; y = ky; m = has("ShiftLeft", "ShiftRight") ? 0.4 : 1; } else if (this.flick) { soft = false; x = this.flick.x; y = this.flick.y; m = 1; } else if (this.padXY) { x = this.padXY.x; y = this.padXY.y; m = Math.hypot(x, y); }
+    // a thumb that hovers on the edge between creeping and running must not flip back and forth, so it takes less to keep running than to start
+    if (soft) { const f = m >= (this.fast ? 0.5 : 0.62); if (f !== this.fast) { this.fast = f; if (m >= 0.14) this.onGait?.(f); } }
+    const mag = (m < 0.14 ? 0 : (soft ? !this.fast : m < 0.62) ? 1 : 2) as 0 | 1 | 2;
     // a press that comes a moment too early waits for its button. One that can't work says so at once
     let b = this.queue, wait = 0; const t = this.throws[0]; if (t) b |= t.b;
     if (this.can) for (const q of [B.dash, B.bell, B.gadget]) if (b & q) { const c = this.can(q); if (c === "yes") continue; b &= ~q; if (c === "soon" && this.kept < 10) wait |= q; else if (c === "no" || q !== B.dash) this.onDeny?.(q); }

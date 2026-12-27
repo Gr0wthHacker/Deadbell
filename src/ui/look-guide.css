@@ -22,7 +22,6 @@
 .scr .ghead { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; } .ghead img { width: 44px; height: 44px; object-fit: contain; flex: none; } .ghead .count { color: var(--muted); font: 600 calc(17px * var(--t))/1 var(--cond); } .ghead[aria-expanded="true"] > :last-child { transform: rotate(90deg); }
 .gline { border-top: 1.5px solid var(--rule); } .scr .gname1 { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 5px 0; } .gname1 img { width: 46px; height: 46px; object-fit: contain; flex: none; } .gname1 .gic { width: 46px; display: flex; justify-content: center; flex: none; color: #ffd98a; } .scr .gname1 p { color: var(--muted); font-size: calc(15px * var(--t)); line-height: 1.25; }
 .gline.on .gname1 p { color: var(--ink); } .gline .whyrows { margin: 0 0 10px 58px; font-size: calc(16px * var(--t)); line-height: 1.3; } .guidescr .none { margin: 8px 18px; }
-/* captions under the small buttons at home, and the hint line of the depot */
+/* captions under the small buttons at home */
 .scr .iconcap { display: flex; flex-direction: column; align-items: center; gap: 1px; flex: none; position: relative; } .iconcap > span:last-child { font: 700 14px/1 "Barlow Condensed", sans-serif; color: #ffe6b8; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
-.scr .nowdo { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px; padding: 8px 12px; border-radius: 6px; background: rgba(8, 16, 16, .82); font-size: calc(16px * var(--t)); line-height: 1.28; } .nowdo > span { flex: 1; }
 .sethead .withq { white-space: nowrap; } .withq { display: inline-flex; align-items: center; gap: 6px; } .scr h2.withq, .scr .withq h2 { margin-right: 0; }

@@ -26,11 +26,11 @@ export function startJob(s: Sim): JobState {
   if (s.job === "hold") return { hold: { at: 0, kept: 0, need: 55, crowd: 0, on: false, begun: false, side: 0, next: 3 } };
   if (s.job === "lamps") { for (const l of q) l.need = 1.4; return { lamps: { i: q.map((l) => s.zone.lamps.findIndex((z) => near2(z, l, 0.2))), shy: q.map(() => -1), cool: q.map(() => -1), bad: q.map(() => 0), once: q.map(() => false) } }; }
   if (s.job === "cart") { q[0].need = 3; const c: NonNullable<JobState["cart"]> = { path: [], at: [], gone: 0, best: 0, all: 0, fix: 0, crowd: 0, face: 0, roll: 0 }; plan(s, c, q[0]); c.all = c.at[c.at.length - 1]; return { cart: c }; }
-  if (s.job === "pit") { const l = s.sites.find((z) => z.k === "lever"); if (l) l.need = 0.5; return { pit: { n: 0, goal: 60 + Math.max(0, Math.min(20, line - 5)), on: 0, open: 0, shut: 0, wait: 0, got: 0, next: 0 } }; }
+  if (s.job === "pit") { const l = s.sites.find((z) => z.k === "lever"); if (l) l.need = 0.5; return { pit: { n: 0, goal: 46 + Math.max(0, Math.min(20, line - 5)), on: 0, open: 0, shut: 0, wait: 0, got: 0, next: 0 } }; }
   for (const k of q) k.need = 1.2; return { quiet: { silent: 0, creak: 0, paid: false } };
 }
-/** how fast trouble gathers: a quiet street stays quiet for whoever takes keepsakes */
-export function calm(s: Sim): number { return s.jb.quiet && s.quietT > 3 && s.stir < 2 ? 0.4 : 1; }
+/** how fast trouble gathers: slower for whoever has not fired for a while, slowest for whoever creeps */
+export function calm(s: Sim): number { if (s.stir >= 3 || s.quietT <= (s.jb.quiet ? 3 : 4)) return 1; return s.softT > 2 || s.jb.quiet ? 0.35 : 0.65; }
 export function stepJob(s: Sim): void {
   if (s.jobDone) { if (s.jb.lamps) shine(s, s.jb.lamps); if (s.jb.pit) gape(s, s.jb.pit); return; }
   if (s.jb.hold) hold(s, s.jb.hold); else if (s.jb.lamps) lamps(s, s.jb.lamps); else if (s.jb.cart) cart(s, s.jb.cart); else if (s.jb.pit) pit(s, s.jb.pit); else if (s.jb.quiet) quiet(s, s.jb.quiet);
@@ -129,7 +129,7 @@ function pit(s: Sim, p: NonNullable<JobState["pit"]>) {
   const q = mine(s)[0], l = s.sites.find((z) => z.k === "lever"); if (!q || !l) return;
   p.on = 0; s.near(q.x, q.y, PIT, (f, d2) => { if (d2 < PIT * PIT) p.on++; }); for (const c of s.corpses) if (near2(c, q, PIT)) p.on++; q.foe = p.on;
   // while it is shut and someone is there, the winch clangs now and then and draws them onto it
-  if (!p.open && !p.shut && s.t > p.next && near2(l, s, 15)) { p.next = s.t + CLANG; s.noise(q.x, q.y, 16, "machine", 2.5, 5, 0.01, {}); s.noise(q.x, q.y, 34, "machine", 1.55, CLANG, 0, {}); /* the clang turns heads, the hum brings whoever is wandering */ s.emit({ t: "pitclang", x: q.x, y: q.y, r: 16 }); }
+  if (!p.open && !p.shut && s.t > p.next && near2(l, s, 15)) { p.next = s.t + CLANG; s.noise(q.x, q.y, 16, "machine", 2.5, 5, 0.01, { pull: true }); s.noise(q.x, q.y, 34, "machine", 1.55, CLANG, 0, {}); /* the clang turns heads, the hum brings whoever is wandering */ s.emit({ t: "pitclang", x: q.x, y: q.y, r: 16 }); }
   gape(s, p); if (p.open > 0 || p.shut > 0) { l.p = 0; p.wait = 0; } else if (near2(l, s, 1.9)) {
     // it waits for a few to stand there, so that nobody wastes it by standing close
     p.wait += DT; if (p.on >= 4 || (p.on > 0 && p.wait > 3)) l.p += DT; else l.p = 0;
@@ -147,7 +147,7 @@ function gape(s: Sim, p: NonNullable<JobState["pit"]>) {
   });
   const n = s.kills - was + (first ? s.corpses.filter((c) => near2(c, q, PIT) && c.t < s.t - DT / 2).length : 0); p.got += n; p.n += n; // whoever fell on it before goes down as well
   if (first) s.corpses = s.corpses.filter((c) => !near2(c, q, PIT));
-  if (near2(q, s, PIT)) { const a = datan2(s.y - q.y, s.x - q.x), o = s.landing(q.x + dcos(a) * (PIT + 0.4), q.y + dsin(a) * (PIT + 0.4)); s.x = o.x; s.y = o.y; if (first) s.damage(8, null, "crush"); }
+  if (near2(q, s, PIT)) { const a = datan2(s.y - q.y, s.x - q.x), o = s.landing(q.x + dcos(a) * (PIT + 0.4), q.y + dsin(a) * (PIT + 0.4)); s.x = o.x; s.y = o.y; if (first) s.damage(8, null, "crush", q); }
   if (p.open <= 0) { p.shut = SHUT; s.corpses = s.corpses.filter((c) => !near2(c, q, PIT)); s.sc.job += 8 * p.got * s.mult; s.emit({ t: "pitdrop", x: q.x, y: q.y, n: p.got, r: p.n }); if (!s.jobDone) s.beat(7); }
 }
 

@@ -58,6 +58,8 @@ const PART: Record<string, string> = {
 /** a piece of junk for the bench */
 export const part = (id: string, size: number): HTMLElement => { const e = svg(PART[id] ?? PART.saw, "0 0 48 48", "part"); e.style.width = e.style.height = `${size}px`; return e; };
 export const hazard = (k: string) => svg(HAZ[k] ?? HAZ.drum, "0 0 48 48", "haz");
+/** a bell bursting: the button while one rings and none are left */
+export const burst = () => svg(`<path d="M24 1l5 10 10-6-3 11 11 2-9 7 9 8-12 1 3 12-10-6-4 9-4-9-10 6 3-12-12-1 9-8-9-7 11-2-3-11 10 6z" fill="#ff8a2a" stroke="#7c1c0c" stroke-width="2" stroke-linejoin="round"/><path d="M24 11c5 0 7 4 7 8 0 5 1 7 4 9H13c3-2 4-4 4-9 0-4 2-8 7-8z" fill="#ffd98a" stroke="#7a3f06" stroke-width="2"/><path d="M25 13l-3 6 5 3-4 6" stroke="#7a3f06" stroke-width="2.200" fill="none"/><circle cx="24" cy="31" r="3" fill="#b9741c" stroke="#7a3f06" stroke-width="1.500"/>`);
 /** a pointing hand, the finger tip at 20,4 */
 export const hand = () => svg(`<path d="M17 6.500a3.500 3.500 0 0 1 7 0V20l2-.5a3 3 0 0 1 3.500 1.200 3 3 0 0 1 4.500.8 3 3 0 0 1 4.300 2.300c.7 5 .2 10-2.300 14.200V44H20c-2-4-6-8-9.500-12.500-1.800-2.500 1-5.500 3.700-3.700L17 30z" fill="#fff3dc" stroke="#33200f" stroke-width="2.200" stroke-linejoin="round"/><path d="M24 20v6M29.500 21v5M34 22.500v4" stroke="#33200f" stroke-width="1.800" stroke-linecap="round"/><path d="M19 38h17v6H20z" fill="#1f7463"/>`, "0 0 48 48", "hand");
 export const key = (t: string) => h("kbd", null, t);

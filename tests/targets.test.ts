@@ -48,7 +48,7 @@ describe("in the street", () => {
   /** a zone with a drum and a car close together, and a crowd round both */
   const stage = () => { const s = new Sim(setup(5, "endless", [], { weapons: ["nailer", "crossbow"], hp: 1 }, 3)); for (let i = 0; i < 5; i++) s.step(NO_INPUT); return s; };
   it("numbers every thing low enough to fit in one step of input", () => { for (let seed = 1; seed < 9; seed++) expect(new Sim(setup(seed, "gather", [], {}, 12)).haz.length + 6).toBeLessThan(254); });
-  it("knows what each one covers", () => { const s = stage(), h = { ...s.haz[0], x: 10, y: 10, r: 0, cells: [1, 2, 3] }; expect(area(h, "drum", 1.25).r).toBeCloseTo(5.625); const f = area(h, "fall", 1); expect([f.r, f.x, f.l]).toEqual([0, 11.8, 1.8]); });
+  it("knows what each one covers", () => { const s = stage(), h = { ...s.haz[0], x: 10, y: 10, r: 0, cells: [1, 2, 3] }; expect(area(h, "drum", 1.25).r).toBeCloseTo(6.5); const f = area(h, "fall", 1); expect([f.r, f.x, f.l]).toEqual([0, 11.8, 1.8]); });
   it("sets off exactly the one that was asked for, and the record replays the same", () => {
     const run = (tape?: string) => {
       const s = new Sim(setup(5, "power", [], {}, 3)), rec = new Recorder(), feed = tape ? readInputs(tape) : null, blown: number[] = []; const p = new Picker(); let wait = 0;

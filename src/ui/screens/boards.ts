@@ -1,4 +1,5 @@
 import { BRACKETS, bracketOf, GUILD_LINE, RAID_TRIES, WAR_TRIES, type Banner } from "../../core/guild";
+import { localWords } from "../explain";
 import { BOARDS, LOWER_WINS, parFor, parKey, showValue, type BoardId, type BoardView, type Row } from "../../core/boards";
 import { eventsNow, TITLES, type GameEvent, type SoloEvent } from "../../core/events";
 import { power } from "../../core/meta";
@@ -8,7 +9,7 @@ import { mark, why } from "../tips";
 import type { App } from "./app";
 import { art, h, ic, n, screen, trouble, until } from "./dom";
 import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
-import { startsAt } from "./play";
+import { rankedLabel, startsAt } from "./play";
 
 /** Starts a ranked solo event, or practice when the tries are used. */
 async function startSolo(app: App, id: SoloEvent): Promise<void> { const left = id === "night" ? null : await app.provider.triesLeft(id, app.save, app.now()); app.play({ mode: id }, left === 0); }
@@ -23,12 +24,12 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
   const first = list.find((e) => e.open && e.id !== "season" && e.left !== 0 && (solo(e) || (g && s.lineOpen >= GUILD_LINE)))?.id;
   const button = (e: GameEvent): HTMLElement => {
     const b = (t: string, go: () => void, off = false) => h("button", { class: e.id === first ? "main go" : "side", disabled: off, "aria-label": `${t}: ${e.name}`, onclick: go }, t), id = solo(e);
-    if (id) return b(e.left === 0 ? "Practice" : "Play", () => void startSolo(app, id));
+    if (id) { const go = b(rankedLabel(e.left), () => void startSolo(app, id)); return e.left ? h("div.gorow", null, h("button.side", { onclick: () => app.play({ mode: id }, true), "aria-label": `Practice first: ${e.name}` }, "Practice first"), go) : go; }
     if (s.lineOpen < GUILD_LINE) return b(`Opens at line ${GUILD_LINE}`, () => {}, true);
     if (!g) return b("Join a guild", () => app.go("guild"));
     if (e.id === "season") return b("See the ladder", () => app.go("boards", "season"));
     if (!e.open) return e.id === "raid" ? b("See the raid", () => app.go("raid")) : b("Not open yet", () => {}, true);
-    return e.id === "war" ? b(e.left ? "Play" : "See the war", () => app.go("war")) : b(e.left ? "Play" : "More tomorrow", () => void fightRaid(app), !e.left);
+    return e.id === "war" ? b("See the war", () => app.go("war")) : b(e.left ? `Fight, ${e.left} ${e.left === 1 ? "try" : "tries"}` : "More tomorrow", () => void fightRaid(app), !e.left);
   };
   const card = (e: GameEvent) => {
     const id = solo(e), you = id ? v[id]?.you ?? null : null, best = you ? you.value : -1, steps = id ? par(id).map((p) => p.value).sort((a, b) => a - b) : [];
@@ -67,17 +68,17 @@ export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "da
   const d = BOARDS.find((b) => b.id === id)!, group = d.kind, guilds = group === "guild", now = app.now(), body = h("div.g-board", null, h("p.note", null, "Loading scores")), foot = h("p.note"), mine = h("div.g-chips"), daily = id === "daily" || id === "hush", past = daily || id === "weekly" || id === "night";
   const groups = [["equal", "Same kit"], ["power", "Your gear"], ["guild", "Guilds"]] as const;
   const start = () => (id === "deep" ? app.go("lines") : void startSolo(app, id === "hush" ? "daily" : (id as SoloEvent)));
-  const play = h("button.main.go", { onclick: start }, id === "deep" ? "Go to the Deep Line" : `Play the ${id === "hush" ? "Daily Bell" : d.name}`);
+  const play = h("button.main.go", { onclick: start }, id === "deep" ? "Go to the Deep Line" : rankedLabel(null)), also = h("button.side", { hidden: true, onclick: () => app.play({ mode: id === "hush" ? "daily" : (id as SoloEvent) }, true) }, "Practice first");
   screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Contests")) },
     h("div.tabs.g-tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),
     h("div.g-picks", { role: "group", "aria-label": "Boards" }, BOARDS.filter((b) => b.kind === group).map((b) => h("button", { "aria-pressed": b.id === id, class: b.id === id ? "sel" : "", onclick: () => mountBoards(root, app, b.id) }, pic(MODE[b.id], 52), h("span", null, b.name.replace(/^Guild (.)/, (_, c: string) => c.toUpperCase()))))),
-    h("section.g-head.fr-plate", null, h("p", null, `${d.line}. `, mark(`board:${id}`)), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && play),
+    h("section.g-head.fr-plate", null, h("p", null, `${localWords(d.line)}. `, mark(`board:${id}`)), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && h("div.gorow", null, also, play)),
     past && h("div.g-blinds", { role: "group", "aria-label": "Which board" }, ([0, 1] as const).map((b) => h("button", { "aria-pressed": b === back, class: b === back ? "sel" : "", onclick: () => mountBoards(root, app, id, b) }, daily ? (b ? "Yesterday" : "Today") : b ? "Last week" : "This week"))),
     body, foot);
   let v: BoardView;
   try { v = await app.provider.board(id, app.save, now, back); } catch (e) { const t = trouble((e as Error).message, () => void mountBoards(root, app, id, back)); t.classList.add("panel"); body.replaceChildren(t); return; }
   const lim = TRIES[id]; mine.replaceChildren(...(v.left !== null && lim ? [pips(v.left, lim, v.left === 1 ? "ranked try left" : "ranked tries left")] : !guilds && !back ? [h("span.g-chip", null, "No limit on tries")] : []));
-  if (v.left === 0) play.textContent = "Practice this one";
+  if (id !== "deep") { play.textContent = rankedLabel(v.left); also.hidden = !v.left; }
   const low = LOWER_WINS[id], pars = v.rows.filter((r) => r.par).sort((a, b) => (low ? b.value - a.value : a.value - b.value)), real = v.rows.filter((r) => !r.par).map((r, i) => (pars.length ? { ...r, rank: i + 1 } : r)), you = real.find((r) => r.you) ?? v.you, beat = (r: Row) => !!you && (low ? you.value <= r.value : you.value >= r.value);
   const kind = (r: Row) => (r.you ? (guilds ? "Your guild" : "You") : r.bot ? "Practice guild, run by the game" : ""), face1 = (r: Row, size: number) => (guilds ? flagOf(r, app, size) : face(r.id, app, size)), short = (r: Row) => (r.bot ? bare(r.name) : r.name);
   const watch = (r: Row, small = false) => app.watch && r.replay && h("button", { class: small ? "iconbtn" : "side watch", "aria-label": `Watch ${r.you ? "your run" : r.name}`, onclick: () => app.watch!(id, v.key, r.id) }, ic("replay", small ? 24 : 20), !small && "Watch");
