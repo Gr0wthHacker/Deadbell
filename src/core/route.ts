@@ -1,11 +1,11 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
-import { BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
 import { payRanks, type PowerRank } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
-import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, healShare, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, healShare, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
 import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
 
 export type Mode = "line" | "single" | "deep" | "daily" | "weekly" | "night" | "war" | "raid";
@@ -219,7 +219,7 @@ export interface Haul {
 /** Pays a finished run into the save. Call once. */
 export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (!run.over) throw new Error("the run is still going");
-  const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[save.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
+  const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[run.equal ? save.ringer : run.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
   const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], contracts: [], opened: [], score: runScore(run), best: false };
   // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
@@ -258,9 +258,10 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (run.mode === "line" && run.over === "cleared") {
     save.linesDone[run.level] = Math.max(save.linesDone[run.level] ?? 0, h.score);
     if (run.level === save.lineOpen) {
-      save.lineOpen = Math.min(31, save.lineOpen + 1);
+      const had = gadgetPool(save).length; save.lineOpen = Math.min(31, save.lineOpen + 1);
       h.opened.push(save.lineOpen <= 30 ? `Line ${save.lineOpen} is open` : "The Deep Line is open");
       if (save.lineOpen === 3) h.opened.push("Guilds are open");
+      for (const g of gadgetPool(save).slice(had)) h.opened.push(`New gadget: ${GADGETS[g].name}`);
       for (const id of RINGER_IDS) if (!save.ringersOwned.includes(id) && save.lineOpen >= RINGER_AT[id]) { save.ringersOwned.push(id); h.opened.push(`${RINGERS[id].name} joins the depot`); }
     }
   }

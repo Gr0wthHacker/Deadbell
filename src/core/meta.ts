@@ -51,7 +51,7 @@ export function levelFromXp(xp: number): { lv: number; into: number; need: numbe
   return { lv: MAX_LEVEL, into: 0, need: 0 };
 }
 export function rankFromXp(xp: number): { rank: number; into: number; need: number } {
-  let rank = 1, left = xp;
+  if (!(xp >= 0) || !isFinite(xp)) xp = 0; let rank = 1, left = xp;
   for (;;) { const n = 900 + 900 * rank; if (left < n) return { rank, into: left, need: n }; left -= n; rank++; }
 }
 export const MASTERY_MAX = 20;
@@ -75,7 +75,7 @@ export const DEPOT: { id: BuildingId; name: string; does: string; step: (lv: num
 const WEAPON_ORDER: WeaponId[] = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawcaster", "burner", "thumper"];
 function unlockLine(l: number, names: string[], from: number, other: string): string {
   const n = names[from + l - 1];
-  return n ? `Adds the ${n}. ${other}` : other;
+  return n ? `${n} can now turn up. ${other}` : other;
 }
 export function healShare(infirmary: number): number { return 25 + Math.round(infirmary * 3.5); }
 export interface Cost { scrap: number; bronze: number; meds: number }
@@ -152,12 +152,20 @@ export function loadSave(text: string): Save | null {
   s.lineOpen = Math.max(1, Math.min(31, Math.floor(num(s.lineOpen, 1)))); s.deepest = Math.floor(num(s.deepest));
   s.ranked = Math.min(RANKS.length, Math.floor(num(s.ranked)));
   s.items = (Array.isArray(o.items) ? o.items : base.items).filter((i: any) => i && SLOT_IDS.includes(i.slot) && i.tier >= 0 && i.tier <= 5 && i.lv >= 1 && i.lv <= 60);
+  s.items = s.items.filter((i) => Number.isInteger(i.id)); for (const i of s.items) { i.tier = Math.floor(i.tier) as Tier; i.lv = Math.floor(i.lv); i.refine = num(i.refine); i.spent = num(i.spent); }
+  const plain = (v: any) => (v && typeof v === "object" && !Array.isArray(v) ? v : {}), nums = (v: any, b: any = {}) => { const r: any = { ...b }; for (const [k, x] of Object.entries(plain(v))) r[k] = num(x, b[k] ?? 0); return r; };
+  s.ringerXp = nums(s.ringerXp, base.ringerXp); s.stats = nums(s.stats, base.stats); s.mastery = nums(s.mastery); s.linesDone = nums(s.linesDone); s.contractsDone = num(s.contractsDone);
+  s.depot = nums(s.depot, base.depot); for (const k in s.depot) s.depot[k as BuildingId] = Math.min(DEPOT_MAX, Math.floor(s.depot[k as BuildingId]));
+  s.helpers = Array.isArray(s.helpers) ? s.helpers.filter((h) => HELPERS.some((x) => x.id === h)) : [];
+  s.ringersOwned = RINGER_IDS.filter((r) => r === "mara" || (Array.isArray(s.ringersOwned) && s.ringersOwned.includes(r)) || s.lineOpen >= RINGER_AT[r]);
+  s.director = { last: (Array.isArray(s.director.last) ? s.director.last : []).filter((z) => z && Array.isArray(z.rules)).slice(-8), seen: nums(s.director.seen) };
+  s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : [];
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
   if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
-  if (!Array.isArray(s.contracts) || s.contracts.length !== 3 || s.contracts.some((c) => !CONTRACT_BY_ID[c.id])) { s.contracts = []; fillContracts(s); }
+  if (!Array.isArray(s.contracts) || s.contracts.length !== 3 || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
   return s;
 }
 function b64(s: string): string { return btoa(unescape(encodeURIComponent(s))); }

@@ -90,7 +90,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
   screen(root, app, { tab: first ? undefined : "home", cls: `home see ride-home${first ? " first" : ""}` },
     h("header.who", null, h("button.name", { onclick: () => app.go("profile") }, face(s.ringer, 46), h("span.nm", null, h("b", null, s.name), h("span", null, `Level ${levelFromXp(s.ringerXp[s.ringer]).lv}${titleOf(s) ? `, ${titleOf(s)}` : ""}`))),
       !first && h("button.iconbtn", { onclick: () => app.go("store"), "aria-label": "Store" }, ic("store", 22)), h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings", 22))),
-    h("button.emblem", { onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el, !first && h("span.small.nextrank", null, rk.due.length ? `${rk.name}: reward ready` : rk.line)), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
+    h("button.emblem", { onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el, !first && h("span.small.nextrank", null, rk.due.length ? `${rk.name}: reward ready` : rk.line.replace("Next: ", ""))), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
     !first && h("button.coins", { onclick: () => app.go("depot"), "aria-label": `Depot. ${n(s.scrap)} scrap, ${n(s.bronze)} bronze, ${n(s.meds)} medicine, ${n(s.cores)} cores` }, ([["scrap", s.scrap], ["bronze", s.bronze], ["meds", s.meds], ["core", s.cores]] as const).filter((x) => x[1] > 0).map(([p, v]) => chip(p, n(v), 24))),
     h("div.space"),
     h("div.base", null,
@@ -206,7 +206,7 @@ function lesson(app: App, run: Run): { pic: string; glyph: string; head: string;
 }
 export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: () => void, won?: Prize): void {
   const s = app.save, who = run.equal ? s.ringer : run.ringer, lv = levelFromXp(s.ringerXp[who]), down = run.over === "down", clear = run.over === "cleared";
-  const words = clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : "You went down";
+  const words = clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : run.played.at(-1)?.result.died === false ? "You left the zone" : "You went down";
   const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`, cleared = run.played.filter((p) => p.result.cleared).length;
   const steps: Step[] = [], top = x.ranks?.[x.ranks.length - 1], add = <T extends HTMLElement>(el: T, wait: number, show?: Step["show"]): T => { steps.push({ el, wait, show }); return el; };
 
@@ -269,7 +269,7 @@ export function mountPower(root: HTMLElement, app: App): void {
   screen(root, app, { title: "Power", sub: "One number for how strong you are", back: "home", tab: "home", cls: "ride-power" },
     h("div.panel.fr-screws.gain", null, h("div.r", null, art("power", 96, "damage"), h("div.grow", null, h("span.cap", null, m.word === "Easy" || m.word === "Even" ? "Ready to ride" : "Not there yet"), P.el)), pull(pw, need), h("p.small.vs", null, h("b", null, level > 30 ? `Depth ${level - 30}` : `Line ${level}`), " is ", h("b", { class: HARD[m.word].cls }, m.word.toLowerCase()), " for you")),
     rk.due.length > 0 && h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${rk.name}`), rankPays(rankPay(rk.due))), h("button.side", { onclick: () => void collect(), "aria-label": `Collect the reward for ${rk.name}` }, "Collect")),
-    h("div.panel.rank", null, h("div.r", null, h("h3.grow", null, rk.name || "No rank yet"), h("span.small", null, rk.line)), rk.next && bar(rk.share, "b", `${n(pw)} of ${n(rk.next.at)} Power`)),
+    h("div.panel.standing", null, h("span.cap", null, "Your rank"), h("h2", null, rk.name || "Newcomer"), rk.next && bar(rk.share, "b", `${n(pw)} of ${n(rk.next.at)} Power`), rk.next && h("p.small", null, h("b", null, rk.next.name), ` at ${n(rk.next.at)} Power pays`), rk.next && rankPays(rk.next.pay)),
     todo.length > 0 && [h("h2", null, todo[0].short ? "Save up for these" : "Do this next"), h("div.todo", null, todo.map((u, i) => h("button.fr-ticket.step", { class: u.short ? "later" : "", onclick: () => open(app, u) }, plate(u.pic, 58, u.tier, u.glyph), h("span.grow", null, h("b", null, u.name), h("span", null, u.short || u.what)), h("span.adds", null, h("b", null, `+${n(u.gain)}`), h("i", null, "Power")), ic("next", 20))))],
     h("h2", null, "Where it comes from"), stack,
     h("div.sources", null, src.map((x) => { const [p, g] = SOURCE[x.id]; return h("button", { class: `c-${x.id}${x.power > 0 ? "" : " none"}`, onclick: go[x.id] }, art(p || `face_${s.ringer}`, 52, g), h("span.grow", null, h("b", null, x.name), h("span", null, x.detail)), h("b.num", null, x.power > 0 ? n(x.power) : "0")); })),

@@ -749,7 +749,7 @@ export class Sim {
       let sp = f.sp * (f.slow > 0 ? 0.5 : 1);
       if (f.st !== St.hunt && f.st !== St.wind && this.tick % 4 === f.id % 4 && d < 26) {
         const lured = f.st === St.lure && f.prio >= 2.4;
-        if ((!lured || d < 1.5) && this.sense(f, d, dx, dy)) { if (f.st === St.sleep || f.st === St.idle) this.emit({ t: "notice", x: f.x, y: f.y, k: f.k, id: f.id }); f.st = St.hunt; f.lost = 0; f.tgt = 0; if (f.k === "crier" && f.cd <= 0) { f.st = St.wind; f.t = f.d.wind; } }
+        if ((!lured || d < 1.5) && this.sense(f, d, dx, dy)) { if (f.st === St.sleep || f.st === St.idle) this.emit({ t: "notice", x: f.x, y: f.y, k: f.k, id: f.id }); f.st = St.hunt; f.lost = 0; f.tgt = 0; if (f.k === "crier" && f.cd <= 0) { f.st = St.wind; f.t = f.d.wind; this.emit({ t: "wind", x: f.x, y: f.y, k: f.k, id: f.id }); } }
         else if (!lured) for (const a of this.allies) if (a.found && !a.dead && !a.safe && inside(a.x - f.x, a.y - f.y, f.d.sight + 1) && this.los(f.x, f.y, a.x, a.y)) { f.st = St.hunt; f.lost = 0; f.tgt = a.id; break; }
       }
       if (f.k === "echo" && f.ai === 1) { f.aiT -= DT; if (f.aiT <= 0) { f.ai = 0; this.noise(f.x, f.y, 17, "echo", 3.1, 2.6, 0.02, {}); this.emit({ t: "echo", x: f.x, y: f.y, r: 17 }); } }

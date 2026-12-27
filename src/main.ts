@@ -9,6 +9,7 @@ import { applyResult, bank, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, run
 import { Stage, type StageView } from "./render/stage";
 import { loadPack } from "./render/pack";
 import { loadPeople } from "./render/crowd";
+import { dress, worn } from "./render/outfits";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountRoute, type App, type ScreenId } from "./ui/screens/index";
@@ -37,7 +38,7 @@ async function boot() {
   const seed = (Date.now() ^ (Math.random() * 2 ** 31)) >>> 0, save: Save = found ?? newSave(seed, randomName(seed), Date.now());
   const phone = matchMedia("(pointer: coarse)").matches, cores = navigator.hardwareConcurrency || 4, set0 = save.settings.quality, tier = set0 === "low" || set0 === "high" ? set0 : phone ? (APPLE || cores >= 6 ? "medium" : "low") : cores >= 4 ? "high" : "medium", q = QUALITY[tier];
   let r: THREE.WebGLRenderer; try { r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false }); } catch { fail("This browser can't draw 3D. Try another browser, or turn on hardware acceleration."); return; }
-  const [kit, people] = await Promise.all([step(loadPack("assets/kit"), 55), step(loadPeople("assets/people"), 30), step(document.fonts?.load("700 20px Bitter").then(() => document.fonts.load("600 16px Barlow")).catch(() => null) ?? Promise.resolve(), 5)]);
+  const [kit, people] = await Promise.all([step(loadPack("assets/kit"), 55), step(loadPeople("assets/people").then((p) => dress(p, worn(save))), 30), step(document.fonts?.load("700 20px Bitter").then(() => document.fonts.load("600 16px Barlow")).catch(() => null) ?? Promise.resolve(), 5)]);
   const audio = new GameAudio(); void audio.load("assets/audio");
   const mk = (w: number, hh: number) => { const c = document.createElement("canvas"); c.width = w; c.height = hh; return c; }, view = new View(r, kit, people, q, { make: mk, tex: (c) => { const t = new THREE.CanvasTexture(c as unknown as HTMLCanvasElement); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; /* once it is on the graphics card the canvas can go: phones allow very little canvas memory */ t.onUpdate = () => { c.width = c.height = 1; }; return t; } }), stage = new Stage(r, kit, people, q.low);
   ui.hidden = false; view.resizeTo();

@@ -37,7 +37,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title" | "rank";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "outfit" | "rank";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -75,6 +75,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "gadget": return Act.gadget(s, String(x) as never);
     case "helper": return Act.helper(s, String(x));
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
+    case "outfit": { const r = String(x) as keyof Save["ringerXp"], w = String(y ?? ""); if (!(r in s.ringerXp)) return "No such Ringer"; if (w && !(w.startsWith(`${r}_`) && (s.cosmetics.owned.includes(w) || s.cosmetics.owned.includes("supporter")))) return "That outfit isn't yours yet"; s.cosmetics.outfit = { ...s.cosmetics.outfit, [r]: w || undefined }; return ""; }
     case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
     default: return "No such change";
   }

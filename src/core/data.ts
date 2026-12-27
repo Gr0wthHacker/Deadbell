@@ -113,7 +113,7 @@ export const FOES: Record<FoeId, Foe> = {
   slab: { id: "slab", name: "Slab", line: "Armored in front. Get behind it", hp: 150, speed: 1.65, r: 0.62, dmg: 24, wind: 0.7, cd: 1.7, reach: 1.35, hear: 0.9, sight: 5, xp: 14, score: 45, cost: 6, heavy: 5 },
   gob: { id: "gob", name: "Gob", line: "Spits from range", hp: 40, speed: 1.9, r: 0.42, dmg: 10, wind: 0.6, cd: 2.4, reach: 9, hear: 1, sight: 9, xp: 7, score: 20, cost: 3.5, heavy: 1.2 },
   crier: { id: "crier", name: "Crier", line: "Its scream wakes the zone", hp: 36, speed: 2.1, r: 0.38, dmg: 5, wind: 0.9, cd: 6, reach: 7, hear: 1.2, sight: 8, xp: 9, score: 30, cost: 4, heavy: 1 },
-  low: { id: "low", name: "Low", line: "Waits in the grass", hp: 34, speed: 3.4, r: 0.4, dmg: 15, wind: 0.25, cd: 1.2, reach: 1, hear: 0.6, sight: 2.6, xp: 6, score: 16, cost: 2.5, heavy: 1 },
+  low: { id: "low", name: "Low", line: "Waits in the grass", hp: 34, speed: 3.4, r: 0.4, dmg: 15, wind: 0.5, cd: 1.2, reach: 1, hear: 0.6, sight: 2.6, xp: 6, score: 16, cost: 2.5, heavy: 1 },
   echo: { id: "echo", name: "Echo", line: "Repeats the last loud sound", hp: 48, speed: 2, r: 0.4, dmg: 8, wind: 0.5, cd: 1.2, reach: 1, hear: 1.6, sight: 5, xp: 9, score: 26, cost: 4, heavy: 1 },
   mender: { id: "mender", name: "Mender", line: "Raises the fallen", hp: 70, speed: 1.8, r: 0.45, dmg: 8, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 12, score: 36, cost: 6, heavy: 1.5 },
   sexton: { id: "sexton", name: "The Sexton", line: "Follows the loudest thing it hears", hp: 3200, speed: 3.1, r: 0.95, dmg: 26, wind: 0.75, cd: 1.8, reach: 2.1, hear: 4, sight: 6, xp: 80, score: 900, cost: 99, heavy: 30, boss: true },
