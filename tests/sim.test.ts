@@ -32,7 +32,7 @@ describe("a record plays back to exactly what happened", () => {
   it("every job, played to its end", async () => {
     let drafts = 0, cleared = 0; const over = new Set<string>();
     for (const [k, job] of ALL_JOBS.entries()) {
-      await breathe(); const cfg = setup(340 + k, job, k % 2 ? [RULE_IDS[k]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : {}, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
+      await breathe(); const cfg = setup(360 + k, job, k % 2 ? [RULE_IDS[k]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : {}, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
       expect(replayRun({ configs: [cfg], inputs: [live.inputs] })[0], job).toEqual(live.result);
       drafts += live.drafts; over.add(live.over); if (live.result.cleared) cleared++;
       expect(live.inputs.length).toBeLessThan(200_000); // what the server accepts
@@ -77,7 +77,7 @@ describe("a player can always finish the job", () => {
   it("a load dropped on the battery leaves it within reach", () => {
     let n = 0;
     for (let k = 0; k < 40 && n < 3; k++) {
-      const s = new Sim(setup(900 + k, "cell", [], {}, 3, "port")), h = s.haz.find((q) => q.k === "crane"), cell = s.sites.find((q) => q.k === "cell")!; if (!h) continue; n++;
+      const s = new Sim(setup(900 + k, "cell", [], {}, 8, "port")), h = s.haz.find((q) => q.k === "crane"), cell = s.sites.find((q) => q.k === "cell")!; if (!h) continue; n++;
       cell.x = h.x; cell.y = h.y; s.hurtHaz(h, 999, 0); for (let i = 0; i < 40; i++) { quiet(s); s.step(NO_INPUT); }
       expect(h.st).toBe(2); expect(s.solid[s.cell(cell.x, cell.y)]).toBe(0); expect(s.playerField[s.cell(cell.x, cell.y)]).toBeLessThan(65535);
     }
@@ -102,7 +102,7 @@ describe("shooting by hand", () => {
 });
 
 describe("a street that can be changed", () => {
-  const find = (k: string, biome: string, from = 1) => { for (let q = from; q < from + 200; q++) { const c = setup(q, "power", []); c.spec.biome = biome as never; const s = new Sim(c), h = s.haz.find((z) => z.k === k); if (h) { quiet(s); s.street.list = []; s.events = []; return { s, h }; } } throw new Error("none of " + k); };
+  const find = (k: string, biome: string, from = 1) => { for (let q = from; q < from + 200; q++) { const c = setup(q, "power", []); c.spec.biome = biome as never; const s = new Sim(c), h = s.haz.find((z) => z.k === k && (k !== "hydrant" || !s.wet(z.x + 2, z.y))); if (h) { quiet(s); s.street.list = []; s.events = []; return { s, h }; } } throw new Error("none of " + k); };
   const run = (s: Sim, n: number, b: number = B.hold) => { const seen: string[] = []; for (let k = 0; k < n; k++) { s.hp = s.maxHp; s.step({ ...NO_INPUT, b, pick: s.held ? 5 : 0 }); for (const e of s.ev) seen.push(e.t); } return seen; };
   it("opens a cracked wall for good, and it is a real shortcut", () => {
     for (const biome of ["oldtown", "rows", "galleria", "pinewood"]) { const { s, h } = find("wall", biome); expect(h.cells.every((c) => s.solid[c] === 1)).toBe(true); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; s.blast(h.x, h.y, 4.5, 170, "drum"); expect(h.cells.every((c) => s.solid[c] === 0)).toBe(true); run(s, 20); expect(h.cells.every((c) => s.playerField[c] < 65535)).toBe(true); }

@@ -44,7 +44,7 @@ export interface Input {
   dir: number; mag: 0 | 1 | 2;
   /** bit flags, see B */
   b: number; aim: number; dist: number;
-  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads and 7 is the big move, or with aim 1 the bench. On the bench: 1 joins aim and dist, 2 swaps, 3 takes apart, 4 melts, 5 leaves */
+  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads and 7 is the big move, with aim 1 the bench, and with aim 2 or more it sets off thing number aim less 2. On the bench: 1 joins aim and dist, 2 swaps, 3 takes apart, 4 melts, 5 leaves */
   pick: number;
 }
 export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, /** no shooting unless fire is pressed */ hold: 32, quit: 64, /** shoot where aim points */ fire: 128 } as const;

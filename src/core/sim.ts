@@ -26,6 +26,8 @@ export interface Attr { id: number; kind: "bell" | "gun" | "alarm" | "machine" |
 export interface Shot { id: number; k: "shot" | "flame" | "saw" | "lob" | "spit"; w: WeaponId | null; x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; age: number; dmg: number; pierce: number; r: number; hits: number[]; tx: number; ty: number; T: number; back: boolean; foe: boolean; crit: boolean; blast: number; /** the gun it came from, walls it can still turn back from, and whether its first hit has been */ gun: Gun | null; bounce: number; split: boolean; look: string }
 export interface Fire { x: number; y: number; r: number; until: number; dps: number; haz: boolean }
 export interface Haz { i: number; k: Zone["hazards"][number]["k"]; x: number; y: number; r: number; hp: number; st: number; t: number; charge: number; v: number; uses: number; /** a drum sent rolling */ vx: number; vy: number; /** cells it opens or covers */ cells: number[]; /** set off by another blast */ lit?: boolean; /** Hushed it has caught so far */ n?: number }
+/** Something to set off: its number in haz, how many Hushed it would catch, what it does next, how far off it is, and whether it would hurt you too */
+export interface Target { i: number; n: number; label: string; d: number; near: boolean }
 export interface Thrown { id: number; k: "bell" | GadgetId; bell: BellId; x: number; y: number; tx: number; ty: number; sx: number; sy: number; t: number; T: number; small: boolean }
 export interface BellE { id: number; b: BellId; x: number; y: number; t: number; until: number; attr: number; small: boolean; hurtT: number; hp: number }
 export interface Trap { id: number; k: "caltrops" | "smoke" | "barricade" | "mine"; x: number; y: number; r: number; until: number; t: number; cells: number[] }
@@ -48,7 +50,7 @@ export class Sim {
   x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false; /** shooting by hand this tick, toward fireA */ firing = false; private fireA = 0; private fireD = 0;
   dashT = 0; dashCd = 0; dashA = 0; hurtT = 9; iT = 0; stillT = 0; carry = false; lockT = 0; tdCd = 0; quietT = 0; lastShot = 9; windUsed = 0; standUsed = false;
   /** guns with what is welded to them, and the bag */ kit: Kit; private guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = [];
-  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
+  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
   /** hordes: 0 trickle, 1 on their way, 2 here, 3 beaten and quiet */ horde = { st: 0 as 0 | 1 | 2 | 3, t: 0, x: 0, y: 0, n: 0, size: 0, ids: [] as number[] }; hordes = 0; private hordeB = 0;
   wi = 0; ammo: number[]; fireCd = 0; reload = 0; hitN = 0;
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
@@ -63,7 +65,7 @@ export class Sim {
   stir = 0; stirBell = 0; waveB = 0; packNeed = 6; sextonAt = -1; jobDone = false; jobFail = false; exitOpen = false; exitP = 0; tramAt = -1; tramHere = false; leaveAt = -1; gatherN = 0; gatherGoal = 0; /** Big gather: every hazard is used up, so any kill counts */ spent = false;
   peal = 0; pealT = 0; pealPaid = 0; bestPeal = 0; noiseSum = 0; stirMax = 0; kills = 0; hazardKills = 0; takedowns = 0; killsBy: Partial<Record<FoeId, number>> = {};
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false;
-  hint: { i: number; n: number; label: string } | null = null; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean; goods: Good[]; /** step away before the table opens again */ away: boolean } | null = null;
+  hint: Target | null = null; /** all that a shot could set off from here */ targets: Target[] = []; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean; goods: Good[]; /** step away before the table opens again */ away: boolean } | null = null;
   marker: { x: number; y: number; k: "cache" | "drop" | "ally" | "trader" } | null = null; supply: { x: number; y: number; at: number } | null = null;
   /** the surprises of this zone, see street.ts */ street: Street;
 
@@ -442,7 +444,7 @@ export class Sim {
     if ((inp.b & B.bell) && this.bellCharges > 0) this.throwBell(inp);
     if ((inp.b & B.gadget) && this.gadget && this.gadgets > 0 && !this.carry) this.useGadget(inp);
     if (inp.b & B.trigger) this.pullTrigger();
-    if (inp.pick === 7) { if (inp.aim === 1) { if (!this.carry) { this.bench = true; this.emit({ t: "bench" }); } } else this.ring(); }
+    if (inp.pick === 7) { if (inp.aim > 1) this.pullTrigger(inp.aim - 2); else if (inp.aim === 1) { if (!this.carry) { this.bench = true; this.emit({ t: "bench" }); } } else this.ring(); }
     if (this.tollT > 0) { this.tollT -= DT; if (this.tollT <= 0) this.emit({ t: "tollend", x: this.x, y: this.y }); }
     if (inp.pick === 6 && !this.carry && this.ammo[this.wi] < this.weapon.mag) this.startReload();
     if (!this.carry) { this.takedown(); this.stepGun(); } else if (this.tick % 12 === 0) this.noiseSum += 1;
@@ -885,9 +887,9 @@ export class Sim {
       for (const a of this.allies) if (!a.dead && a.found && Math.abs(a.y - q.y) < 1.5 && Math.abs(a.x - q.x) < 6.5) { a.y += (a.y < q.y ? -1 : 1) * 1.6; a.hp -= 1.5; this.collide(a, 0.35); this.keepOut(a); }
     }
   }
-  /** the hazard one shot would set off, with the most Hushed around it */
+  /** everything one shot could set off from here, and which of it would catch the most Hushed */
   private findHint() {
-    this.hint = null; if (this.carry) return; let bv = -1;
+    this.hint = null; this.targets = []; if (this.carry) return; let bv = -1;
     const R = Math.max(10, this.weapon.range * this.mods.range);
     for (const h of this.haz) {
       if (h.k === "cable" || h.k === "wall" || (h.k === "car" ? h.st >= 3 : h.st > 0)) continue;
@@ -895,16 +897,17 @@ export class Sim {
       const r = h.k === "drum" ? 4.5 : h.k === "car" ? 5.5 : h.k === "oil" ? 3 : 3; let n = 0;
       if (h.k === "gas") { const dx = dcos(h.r), dy = dsin(h.r); this.near(h.x + dx * 3.6, h.y + dy * 3.6, 3.4, (f) => { const a = f.x - h.x, b = f.y - h.y; if (Math.abs(a * dy - b * dx) < 1.2 && a * dx + b * dy > 0) n++; }); } else if (h.k === "fall") { const dx = dcos(h.r), dy = dsin(h.r), L = h.cells.length + 0.6; this.near(h.x + dx * L * 0.5, h.y + dy * L * 0.5, L * 0.5 + 1, (f) => { const a = f.x - h.x, b = f.y - h.y, on = a * dx + b * dy; if (on > 0 && on < L && Math.abs(a * dy - b * dx) < 1.2) n++; }); } else this.near(h.x, h.y, r * (h.k === "drum" || h.k === "car" ? this.mods.blastR : 1), () => n++);
       const danger = d < r + 0.3 && h.k !== "gas" && h.k !== "fall" && h.k !== "hydrant" ? 6 : 0; if (h.k === "hydrant") n >>= 1; const v = n * 2 - danger - d * 0.05 + (h.k === "car" && h.st === 0 ? 0.4 : 0);
-      if (v > bv) { bv = v; this.hint = { i: h.i, n, label: h.k === "car" && h.st === 0 ? "alarm" : h.k }; }
+      const q = { i: h.i, n, label: h.k === "car" && h.st === 0 ? "alarm" : h.k, d, near: danger > 0 }; this.targets.push(q); if (v > bv) { bv = v; this.hint = q; }
     }
   }
-  private pullTrigger() {
-    if (!this.hint) return; const h = this.haz[this.hint.i]; const a = datan2(h.y - this.y, h.x - this.x); this.aimA = a; this.lastShot = 0;
+  /** sets off one thing: the one the player pointed at, or the best one */
+  private pullTrigger(i = this.hint ? this.hint.i : -1) {
+    if (!this.targets.some((q) => q.i === i)) return; const h = this.haz[i]; if (h.k === "car" ? h.st >= 3 : h.st > 0) return; const a = datan2(h.y - this.y, h.x - this.x); this.aimA = a; this.lastShot = 0;
     const w = this.weapon, loud = w.noise * this.mods.noise; this.emit({ t: "fire", x: this.x, y: this.y, a, k: w.id === "burner" || w.id === "thumper" ? "nailer" : w.id, r: loud, n: 1 }); this.noise(this.x, this.y, loud, "gun", 2, 2, 0.004, { byPlayer: true });
     const d = Math.sqrt((h.x - this.x) ** 2 + (h.y - this.y) ** 2) / 45;
     if (h.k === "car") { if (h.st === 0) this.hurtHaz(h, 20, 0); else { h.hp = 0; h.st = 3; h.t = d; } } else this.hurtHaz(h, 999, d);
     if (h.k === "crane" || h.k === "fall") this.emit({ t: "cranecut", x: h.x, y: h.y });
-    this.hint = null; this.fireCd = Math.max(this.fireCd, 0.25);
+    this.hint = null; this.targets = this.targets.filter((q) => q.i !== i); this.fireCd = Math.max(this.fireCd, 0.25);
   }
 
   // ================================================================ shots in flight
@@ -1232,7 +1235,7 @@ export class Sim {
     const h = this.horde; h.t += DT; if (this.job === "boss" || this.over) return 1;
     if (h.st === 0) {
       this.hordeB += DT * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1); const due = this.cfg.spec.line < 2 && !this.hordes ? 40 : this.hordes ? 38 : 30;
-      if (this.hordeB < due || this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17); if (!e) return 1;
+      if (this.hordeB < due || this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
       this.hordeB = 0; h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; this.emit({ t: "horde", x: e.x, y: e.y, n: 6 }); return 0.3;
     }
     if (h.st === 1) {
@@ -1247,11 +1250,21 @@ export class Sim {
     }
     if (h.t > 9) { h.st = 0; h.t = 0; } return 0;
   }
+  /** A horde with nothing left to use is only a chase. When most things close by are spent, two drums are thrown off a passing cart on the side it comes from. Up to three times a stop, never on a street that is bare on purpose. */
+  private refuel(e: { x: number; y: number }) {
+    if (this.cfg.spec.line < 2 || this.cfg.spec.mood === "bare" || this.carts > 2) return; let live = 0; for (const h of this.haz) if (h.k !== "wall" && h.k !== "cable" && (h.k === "car" ? h.st < 3 : h.st === 0) && inside(h.x - this.x, h.y - this.y, 17)) live++; if (live > 2) return;
+    const z = this.zone, a0 = datan2(e.y - this.y, e.x - this.x); let made = 0; this.carts++;
+    for (let k = 0; k < 40 && made < 2; k++) { const a = a0 + this.rng.range(-0.8, 0.8), d = this.rng.range(6, 10.5), x = Math.floor(this.x + dcos(a) * d), y = Math.floor(this.y + dsin(a) * d); let ok = this.los(this.x, this.y, x + 0.5, y + 0.5) && !this.haz.some((h) => inside(h.x - x - 0.5, h.y - y - 0.5, 3.6)); for (let q = 0; q < 9 && ok; q++) { const u = x - 1 + (q % 3), v = y - 1 + ((q / 3) | 0); if (u < 1 || v < 1 || u >= z.w - 1 || v >= z.h - 1 || this.solid[v * z.w + u]) ok = false; }
+      if (!ok || z.rails.some((r) => Math.abs(r.y - y) < 2)) continue; this.haz.push({ i: this.haz.length, k: "drum", x: x + 0.5, y: y + 0.5, r: 0, hp: 18, st: 0, t: 0, charge: 40, v: 0, uses: 1, vx: 0, vy: 0, cells: [] }); this.solid[y * z.w + x] = 2; made++; this.emit({ t: "cart", x: x + 0.5, y: y + 0.5, n: made }); }
+    if (made) this.refreshField(true);
+  }
   /** What welded guns, big moves and more finds give, the Hushed get back: they bite harder and take a little more. Less on the first line. */
   private bite() { return this.cfg.spec.line < 2 ? 1.15 : this.cfg.ranked ? 1.7 : 1.5; }
-  private edge(min: number): { x: number; y: number } | null {
+  private edge(min: number, past = false): { x: number; y: number } | null {
     const es = this.zone.edges.filter((e) => !inside(e.x - this.x, e.y - this.y, min)); if (!es.length) return null;
-    return this.rng.weighted(es, (e) => { const d = Math.sqrt((e.x - this.x) ** 2 + (e.y - this.y) ** 2); return d < 24 ? 5 : d < 40 ? 2 : 0.6; });
+    return this.rng.weighted(es, (e) => { const d = Math.sqrt((e.x - this.x) ** 2 + (e.y - this.y) ** 2); let k = d < 24 ? 5 : d < 40 ? 2 : 0.6;
+      if (past) for (const h of this.haz) if (h.k !== "wall" && (h.k === "car" ? h.st < 3 : h.st === 0)) { const a = h.x - this.x, b = h.y - this.y, l = a * a + b * b; if (l < 324 && l > 9 && a * (e.x - this.x) + b * (e.y - this.y) > 0.55 * d * Math.sqrt(l)) k += 2; } // past something the player can set off
+      return k; });
   }
   /** a push of Hushed when something important happens */
   private beat(n: number) { const k = n + Math.min(7, this.cfg.spec.line * 0.5); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
