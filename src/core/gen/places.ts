@@ -174,7 +174,7 @@ export function rows(d: Draft) {
   const spots: { x: number; y: number; r: number }[] = [];
   for (const s of streets) for (let x = 5; x < L - 5; x += 3) for (const o of [-3.4, 3.4, 0.5]) { const [a, b] = flip ? [s + o, x] : [x, s + o]; spots.push({ x: a, y: b, r: flip ? Q : 0 }); }
   parkCars(d, 9, spots);
-  clutter(d, [["mailbox", 3], ["bin", 3], ["trashbags", 2], ["hedge", 3], ["crate", 1.5], ["barrel", 1], ["hydrant", 1], ["rubble", 1], ["bench", 1], ["bush", 3], ["sandbags", 1], ["jersey", 1.5]], 380, curb);
+  clutter(d, [["mailbox", 3], ["bin", 3], ["trashbags", 2], ["hedge", 3], ["crate", 1.5], ["barrel", 1], ["rubble", 1], ["bench", 1], ["bush", 3], ["sandbags", 1], ["jersey", 1.5]], 380, curb);
 }
 function grassPatch(d: Draft, cx: number, cy: number, r: number) {
   for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {

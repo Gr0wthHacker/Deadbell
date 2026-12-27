@@ -1,0 +1,11 @@
+import { buildZone, walk } from "../src/core/gen/build";
+const B = ["oldtown","rows","port","switchyard","pinewood","galleria"] as const, J = ["power","escort","vault","cell","nest","still","gather","hunt","boss","endless"] as const;
+for (const b of B) { const t0 = Date.now(), c: Record<string, number> = {}; let n = 0, tries = 0, un = 0, walkIn = 0, blds = 0, wallable = 0, far = 0, minH = 99, cover = 0, area = 0, thin = 0; const near: number[] = [];
+  for (let s = 0; s < 30; s++) { const z = buildZone({ seed: 1000 + s * 77, biome: b, job: J[s % 10], rules: [], line: 1 + (s % 12), mix: 0, time: 0 }); n++; tries += z.tries; area += z.w * z.h; for (const h of z.hazards) c[h.k] = (c[h.k] ?? 0) + 1; minH = Math.min(minH, z.hazards.length); c.rail = (c.rail ?? 0) + z.rails.length;
+    const f = walk(z.solid, z.w, z.h, Math.floor(z.start.x), Math.floor(z.start.y)); const R = (q: { x: number; y: number }) => { for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) if (f[(Math.floor(q.y) + oy) * z.w + Math.floor(q.x) + ox] < 65535) return true; return false; };
+    for (const q of [...z.gathers, ...z.sites, ...z.sides, ...z.caches, ...z.hazards, z.exit, ...z.edges]) if (!R(q)) un++;
+    for (const q of z.buildings) { blds++; if (q.open) walkIn++; }
+    // share of street more than 12 m from any hazard
+    let st = 0, fa = 0; for (let y = 2; y < z.h - 2; y += 3) for (let x = 2; x < z.w - 2; x += 3) if (f[y * z.w + x] < 65535) { st++; if (!z.hazards.some((h) => h.k !== "wall" && (h.x - x) ** 2 + (h.y - y) ** 2 < 144)) fa++; } far += fa / st; near.push(z.hazards.length);
+    for (let y = 1; y < z.h - 1; y++) for (let x = 1; x < z.w - 1; x++) { const i = y * z.w + x; if (z.solid[i] === 1 && ((f[i - 1] < 65535 && f[i + 1] < 65535) || (f[i - z.w] < 65535 && f[i + z.w] < 65535))) thin++; } }
+  console.log(b.padEnd(11), "haz/zone", (Object.entries(c).filter(([k]) => k !== "rail").reduce((a, [, v]) => a + v, 0) / n).toFixed(1), "min", minH, JSON.stringify(Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / n).toFixed(1)]))), "far street", (far / n * 100).toFixed(0) + "%", "unreach", un, "bld", (blds / n).toFixed(0), "open", (walkIn / n).toFixed(1), "thin wall cells", (thin / n).toFixed(0), "tries", (tries / n).toFixed(1), "ms", ((Date.now() - t0) / n) | 0, "size", (area / n) ** 0.5 | 0); }

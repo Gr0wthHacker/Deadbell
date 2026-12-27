@@ -54,6 +54,16 @@ const roofMat = () => kitMaterial({ key: "roof", extend: (s) => { s.fragmentShad
 const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const at = (x: number, y: number, z: number, r = 0, s = 1) => m4.compose(v1.set(x, y, z), qt.setFromAxisAngle(UP, r), v2.set(s, s, s));
 
+/** What gives a weak wall away: dark cracks and bare brick on its face, a broken top, and bits of it on the floor. Two cells wide, seen from +z. */
+function cracks(seed: number): THREE.BufferGeometry {
+  const pos: number[] = [], shade: number[] = [], tri = (a: number[], b: number[], c: number[], k: number) => { pos.push(...a, ...b, ...c); shade.push(k, k, k); }, H = (k: number) => hash(seed, k, 17), Z = 0.56;
+  const flat = (cx: number, cy: number, r: number, zz: number, k: number, n = 7) => { const p = Array.from({ length: n }, (_, i) => { const a = -(i / n) * Math.PI * 2, q = r * (0.7 + H(i + k * 31 + cx * 7) * 0.55); return [cx + Math.cos(a) * q, cy + Math.sin(a) * q * 0.8, zz]; }); for (let i = 0; i < n; i++) tri([cx, cy, zz], p[(i + 1) % n], p[i], k); };
+  flat(-0.45 + H(1) * 0.3, 1.0 + H(2) * 0.4, 0.42, Z, 1); flat(0.5 - H(3) * 0.2, 1.75, 0.34, Z, 1); flat(0.2, 0.45, 0.3, Z, 1); // brick showing through
+  for (let b = 0; b < 5; b++) { let x = (H(b + 10) - 0.5) * 0.7, y = 0.1 + H(b + 20) * 1.2; const dx = (b - 2) * 0.13; for (let s = 0; s < 7 && y < 2.6; s++) { const nx = Math.max(-0.95, Math.min(0.95, x + dx + (H(b * 9 + s) - 0.5) * 0.42)), ny = Math.min(2.6, y + 0.2 + H(b * 7 + s) * 0.24), w = 0.075 - s * 0.006; tri([x - w, y, Z + 0.012], [x + w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], 0); tri([x - w, y, Z + 0.012], [nx + w * 0.8, ny, Z + 0.012], [nx - w * 0.8, ny, Z + 0.012], 0); x = nx; y = ny; } }
+  for (let b = 0; b < 4; b++) { const x = -0.8 + b * 0.5 + H(b + 40) * 0.2, w = 0.07 + H(b + 50) * 0.07; tri([x - w, 2.735, 0.5], [x + w, 2.735, 0.5], [x + (H(b + 60) - 0.5) * 0.3, 2.735, 0], 0); } // the top, seen from above
+  for (let b = 0; b < 9; b++) { const x = (H(b + 70) - 0.5) * 2, zz = 0.68 + H(b + 80) * 0.5, r = 0.06 + H(b + 90) * 0.1, h = r * 1.2, c = [[x - r, 0, zz - r], [x + r, 0, zz - r * 0.6], [x + r * 0.7, 0, zz + r], [x - r * 0.8, 0, zz + r * 0.8]], t = [x, h, zz]; for (let i = 0; i < 4; i++) tri(c[(i + 1) % 4], c[i], t, 1.2 + H(b) * 0.3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); paint(g, 0xb0603c, 0.95); const C = g.attributes.color.array as Uint8Array; shade.forEach((k, i) => { if (k) for (let q = 0; q < 3; q++) C[i * 4 + q] = Math.min(255, C[i * 4 + q] * k); else { C[i * 4] = 24; C[i * 4 + 1] = 17; C[i * 4 + 2] = 14; } }); return g;
+}
 /** Shingle or tin roof with two slopes. Ridge runs along the longer side. */
 function gable(w: number, d: number, col: number, rows = 7): THREE.BufferGeometry {
   const along = w >= d, L = (along ? w : d) + 0.7, S2 = (along ? d : w) / 2 + 0.45, H = S2 * 0.62, pos: number[] = [], cols: number[] = [];
@@ -67,12 +77,13 @@ function gable(w: number, d: number, col: number, rows = 7): THREE.BufferGeometr
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); paint(g, col, 0.85, 0, 0); const C = g.attributes.color.array as Uint8Array; for (let i = 0; i < cols.length; i++) for (let k = 0; k < 3; k++) C[i * 4 + k] = Math.min(255, C[i * 4 + k] * cols[i]); return g;
 }
 
-export interface World { group: THREE.Group; roofs: Map<number, THREE.Mesh>; mats: THREE.Material[]; ground: THREE.Mesh; tris: number; dispose(): void }
+export interface World { group: THREE.Group; roofs: Map<number, THREE.Mesh>; /** cracked walls by hazard number, each its own mesh so it can go */ walls: Map<number, THREE.Mesh>; mats: THREE.Material[]; ground: THREE.Mesh; tris: number; dispose(): void }
 export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, h: number) => Canvasish; ppm?: number; low?: boolean; /** thinner grass, for phones */ thin?: boolean; toTexture: (c: Canvasish) => THREE.Texture }): World {
   const group = new THREE.Group(), cells = new Map<number, Merge>(), W = Math.ceil(z.w / CH);
+  const weak = new Map<number, number>(), parts = new Map<number, Merge>(); let into: Merge | null = null; z.hazards.forEach((q, i) => { if (q.k === "wall") { parts.set(i, new Merge()); for (const c of q.cells ?? []) weak.set(c, i); } });
   const put = (name: string | THREE.BufferGeometry, x: number, y: number, h: number, r = 0, s = 1, tint: number | null = null) => {
     const g = typeof name === "string" ? (pack.has(name) ? pack.geometry(name) : null) : name; if (!g) return;
-    const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); c.add(g, at(x, h, y, r, s), tint, y <= z.h && !(typeof name === "string" && NO_CAST.test(name)));
+    const k = Math.floor(Math.min(z.h - 0.01, Math.max(0, y)) / CH) * W + Math.floor(Math.min(z.w - 0.01, Math.max(0, x)) / CH); let c = cells.get(k); if (!c) cells.set(k, (c = new Merge())); (into ?? c).add(g, at(x, h, y, r, s), tint, y <= z.h && !(typeof name === "string" && NO_CAST.test(name)));
   };
   const sol = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? WALL : z.solid[y * z.w + x]), room = (x: number, y: number) => (x < 0 || y < 0 || x >= z.w || y >= z.h ? 0 : z.room[y * z.w + x]);
   const dark = z.spec.time;
@@ -94,6 +105,7 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
     if (b.open) {
       for (let q = y; q < y + h; q++) for (let p = x; p < x + w; p++) {
         if (sol(p, q) !== WALL || room(p, q) !== b.id) { continue; }
+        into = parts.get(weak.get(q * z.w + p) ?? -1) ?? null;
         put(slab(1.001, 2.66, 1.001, 0x6a655c), p + 0.5, q + 0.5, 0); put(slab(1.02, 0.06, 1.02, capCol[st]), p + 0.5, q + 0.5, 2.66);
         const out = (ox: number, oy: number) => room(p + ox, q + oy) !== b.id && sol(p + ox, q + oy) !== WALL, inn = (ox: number, oy: number) => room(p + ox, q + oy) === b.id && sol(p + ox, q + oy) !== WALL;
         const edge = p === x || q === y || p === x + w - 1 || q === y + h - 1;
@@ -101,6 +113,7 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
         if (edge && p === x && out(-1, 0)) face(b, p, q + 0.5, -Q, q - y, h, 0, 0, false); else if (inn(-1, 0)) put("panel_plaster_plain", p, q + 0.5, 0, -Q);
         if (edge && p === x + w - 1 && out(1, 0)) face(b, p + 1, q + 0.5, Q, q - y, h, 0, 0, false); else if (inn(1, 0)) put("panel_plaster_plain", p + 1, q + 0.5, 0, Q);
       }
+      into = null;
       // roof on its own so it can lift away. The mall has none: from above you look down into every shop
       if (z.spec.biome === "galleria") continue;
       const mg = new Merge(); if (gab) mg.add(gable(w, h, b.kind === "cabin" ? 0x5b4a3a : [0x7c4636, 0x56656c, 0x6b5144][Math.floor(g0 * 3)]), at(cx, 2.72, cy));
@@ -146,11 +159,14 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
   let tris = 0;
   for (const c of cells.values()) { const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; castPart(m, c.castN); group.add(m); }
 
+  const walls = new Map<number, THREE.Mesh>();
+  for (const [i, c] of parts) { const q = z.hazards[i], a = q.r ? 0 : Q; for (const s of [0, Math.PI]) c.add(cracks(i * 2 + (s ? 1 : 0)), at(q.x, 0, q.y, a + s), null, false); const g = c.build(); if (!g) continue; tris += g.index!.count / 3; const m = new THREE.Mesh(g, kit); m.castShadow = m.receiveShadow = true; walls.set(i, m); group.add(m); }
+
   // ---------------- ground
   const gp = paintGround(z, opts.makeCanvas, opts.ppm ?? 24), tex = opts.toTexture(gp.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const wet = z.spec.rules.includes("downpour"), gm = new THREE.MeshStandardMaterial({ map: tex, roughness: wet ? 0.35 : 0.92, metalness: wet ? 0.12 : 0 });
   const gg = new THREE.PlaneGeometry(z.w, z.h).rotateX(-Q); const ground = new THREE.Mesh(gg, gm); ground.position.set(z.w / 2, 0, z.h / 2); ground.receiveShadow = true; group.add(ground);
   const out = new THREE.Mesh(new THREE.PlaneGeometry(z.w + 90, z.h + 90).rotateX(-Q), new THREE.MeshStandardMaterial({ color: BEYOND[z.spec.biome] ?? 0x4c4a47, roughness: 1 })); out.position.set(z.w / 2, -0.07, z.h / 2); out.receiveShadow = true; group.add(out);
   const mats: THREE.Material[] = [gm, out.material as THREE.Material, ...roofMats]; void LOW; void VOID;
-  return { group, roofs, mats, ground, tris, dispose() { group.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); for (const m of mats) m.dispose(); tex.dispose(); group.removeFromParent(); } };
+  return { group, roofs, walls, mats, ground, tris, dispose() { group.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); }); for (const m of mats) m.dispose(); tex.dispose(); group.removeFromParent(); } };
 }

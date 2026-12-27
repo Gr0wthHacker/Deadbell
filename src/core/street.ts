@@ -140,7 +140,7 @@ export class Street {
     else if (e.k === "surge") {
       s.zone.lamps.forEach((l, i) => { if (d2(l, e.x, e.y) < 81) s.lampsOn[i] = true; });
       for (const f of s.foes) if (f.st === St.sleep && !f.d.boss && d2(f, e.x, e.y) < 81) { f.st = St.idle; f.t = 1; }
-      for (const h of s.haz) if (h.k !== "car" && d2(h, e.x, e.y) < 100) { if (h.k === "cable") { h.charge = 40; h.st = 0; } e.ids.push(h.i); }
+      for (const h of s.haz) if (h.k !== "car" && h.k !== "wall" && d2(h, e.x, e.y) < 100) { if (h.k === "cable") { h.charge = 40; h.st = 0; } e.ids.push(h.i); }
     } else if (e.k === "toll") { // turns everything awake, but wakes nobody
       const a = this.call(s, e, e.x, e.y, 0.1, 2.9, 8, 0); if (!a) return; e.attr = a.id;
       for (const f of s.foes) if (f.st !== St.sleep && f.st !== St.wind && f.k !== "nest" && !f.d.boss && f.k !== "marked" && !(f.st === St.hunt && d2(f, s.x, s.y) < 5.8)) { f.st = St.lure; f.attr = a.id; f.prio = 2.9; f.t = 0; }

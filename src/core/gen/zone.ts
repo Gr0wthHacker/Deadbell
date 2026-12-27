@@ -8,8 +8,11 @@ export const S = { grass: 0, asphalt: 1, paving: 2, wood: 3, tile: 4, dirt: 5, g
 
 export interface Building { id: number; x: number; y: number; w: number; h: number; ht: number; style: number; open: boolean; kind: string }
 export interface Prop { k: string; x: number; y: number; r: number; s: number; v: number }
-export type HazardKind = "drum" | "car" | "cable" | "oil" | "crane" | "gas";
-export interface HazardDef { k: HazardKind; x: number; y: number; r: number; tx?: number; ty?: number }
+/** wall: a cracked stretch a blast opens. fall: something tall that comes down along r and stays there. hydrant: floods the ground around it. */
+export type HazardKind = "drum" | "car" | "cable" | "oil" | "crane" | "gas" | "wall" | "fall" | "hydrant";
+export interface HazardDef { k: HazardKind; x: number; y: number; r: number; tx?: number; ty?: number; /** the cells it opens or covers */ cells?: number[] }
+/** Things that can be brought down, by place: the model, its size and how far it reaches. */
+export const FALLS: Record<BiomeId, { n: string; s: number; len: number }> = { oldtown: { n: "statue", s: 1.35, len: 4 }, rows: { n: "tree_oak", s: 0.95, len: 5 }, port: { n: "floodlight", s: 2.1, len: 5 }, switchyard: { n: "signal", s: 1.4, len: 5 }, pinewood: { n: "pine_b", s: 0.95, len: 6 }, galleria: { n: "statue", s: 1.2, len: 3 } };
 export interface Rail { y: number; first: number; every: number; dir: 1 | -1; live: boolean }
 export interface Cache { x: number; y: number; k: "meds" | "scrap" | "find" }
 export interface Site { k: string; x: number; y: number }

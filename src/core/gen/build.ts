@@ -2,7 +2,7 @@
 import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
 import { Rng } from "../rng";
 import { galleria, oldtown, pinewood, port, rows, switchyard } from "./places";
-import { Draft, LOW, OPEN, S, WALL, type Site, type Zone, type ZoneSpec } from "./zone";
+import { Draft, FALLS, LOW, OPEN, S, WALL, type Site, type Zone, type ZoneSpec } from "./zone";
 
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
 const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
@@ -157,26 +157,46 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     if (gathers.some((q) => (q.x - x) ** 2 + (q.y - y) ** 2 < 130)) continue;
     gathers.push({ x: x + 0.5, y: y + 0.5, c: clr[i] });
   }
+  // cracked walls: two cells of a thin wall with a long walk between its two sides, so a blast there opens a real shortcut
+  const weak: { x: number; y: number; r: number; cells: number[]; gain: number }[] = [];
+  for (let y = 2; y < h - 3; y++) for (let x = 2; x < w - 3; x++) for (const across of [true, false]) {
+    const a = d.i(x, y), b = across ? a + 1 : a + w, side = across ? w : 1; if (d.solid[a] !== WALL || d.solid[b] !== WALL || !d.room[a] || !d.room[b] || !d.buildings[d.room[a] - 1]?.open) continue;
+    const s = [a - side, a + side, b - side, b + side]; if (s.some((i) => d.solid[i] || field[i] === 65535)) continue;
+    const gain = Math.max(Math.abs(field[s[0]] - field[s[1]]), Math.abs(back[s[0]] - back[s[1]])) / 10; weak.push({ x: across ? x + 1 : x + 0.5, y: across ? y + 0.5 : y + 1, r: across ? Math.PI / 2 : 0, cells: [a, b], gain: gain + (gain < 5 ? -20 : 0) + g.range(0, 12) });
+  }
+  weak.sort((a, b) => b.gain - a.gain); const cracks: typeof weak = [], most = spec.biome === "galleria" ? 8 : 5;
+  for (const q of weak) if (cracks.length < (q.gain < 0 ? 2 : most) && !cracks.some((o) => (o.x - q.x) ** 2 + (o.y - q.y) ** 2 < 64)) cracks.push(q);
+  for (const q of cracks) d.hazards.push({ k: "wall", x: q.x, y: q.y, r: q.r, cells: q.cells });
   // hazards near them
   let live = new Uint8Array(n); const liveR = spec.rules.includes("downpour") ? 3.6 : 2.7, probe = new Uint16Array(n); // ground that live cables cover
-  const addHaz = (k: "drum" | "cable" | "oil" | "crane" | "gas", p: { x: number; y: number }): boolean => {
+  const clear = (next: Uint8Array): boolean => { walk(d.solid, w, h, start.x, start.y, probe, next); for (let i = 0; i < n; i++) if (field[i] < 65535 && !d.solid[i] && !next[i] && probe[i] === 65535) return false; return true; };
+  type Made = "drum" | "cable" | "oil" | "crane" | "gas" | "fall" | "hydrant";
+  const nine = (x: number, y: number) => { for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (!d.inb(a, b) || d.solid[d.i(a, b)] || d.keep[d.i(a, b)]) return false; return true; };
+  const addHaz = (k: Made, p: { x: number; y: number }, R = 3.4, indoors = false): boolean => {
     for (let q = 0; q < 24; q++) {
-      const x = Math.floor(p.x + g.range(-3.4, 3.4)), y = Math.floor(p.y + g.range(-3.4, 3.4));
+      const x = Math.floor(p.x + g.range(-R, R)), y = Math.floor(p.y + g.range(-R, R));
       if (!d.inb(x, y) || !inMain(x, y) || onRail(d, y)) continue;
       const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
-      if (!d.free(x - 1, y - 1, 3, 3, false) || clr[d.i(x, y)] < Math.min(3, need)) continue;
+      if (!(indoors && (k === "drum" || k === "gas" || k === "hydrant") ? nine(x, y) : d.free(x - 1, y - 1, 3, 3, false)) || clr[d.i(x, y)] < Math.min(3, need)) continue;
+      if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 4)) continue;
       if (k === "crane") { // its load blocks three by six meters when it lands, so there must be a way round and nothing to bury
         let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)]) room = false;
         if (!room || taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 36)) continue;
       }
-      if (d.hazards.some((z) => (z.x - x) ** 2 + (z.y - y) ** 2 < (z.k === "crane" || k === "crane" ? 49 : 9)) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
+      if (d.hazards.some((z) => z.k !== "wall" && (z.x - x) ** 2 + (z.y - y) ** 2 < (z.k === "crane" || k === "crane" ? 49 : 9)) || (x - start.x) ** 2 + (y - start.y) ** 2 < 36 || (x - exit.x) ** 2 + (y - exit.y) ** 2 < 25) continue;
       if (k === "cable") { // it may never be the only way through
         const next = live.slice(); for (let b = Math.max(0, y - 4); b <= Math.min(h - 1, y + 4); b++) for (let a = Math.max(0, x - 4); a <= Math.min(w - 1, x + 4); a++) if ((a - x) ** 2 + (b - y) ** 2 < liveR * liveR) next[b * w + a] = 1;
-        walk(d.solid, w, h, start.x, start.y, probe, next);
-        let cut = false; for (let i = 0; i < n && !cut; i++) if (field[i] < 65535 && !d.solid[i] && !next[i] && probe[i] === 65535) cut = true;
-        if (cut) continue; live = next;
+        if (!clear(next)) continue; live = next;
       }
-      if (k === "drum" || k === "gas") d.set(x, y, LOW);
+      if (k === "fall") { // it blocks where it lands, so everything must still be in reach with it down
+        const F = FALLS[spec.biome], dirs = g.shuffle([0, 1, 2, 3]); let done = false;
+        for (const o of dirs) { const dx = [1, 0, -1, 0][o], dy = [0, 1, 0, -1][o], cells: number[] = []; let room = true;
+          for (let s = 1; s <= F.len && room; s++) { const a = x + dx * s, b = y + dy * s; if (!inMain(a, b) || d.solid[d.i(a, b)] || d.keep[d.i(a, b)] || d.room[d.i(a, b)] !== d.room[d.i(x, y)] || onRail(d, b) || taken.some((s2) => (s2.x - a) ** 2 + (s2.y - b) ** 2 < 6) || d.hazards.some((z) => z.k !== "wall" && (z.x - a) ** 2 + (z.y - b) ** 2 < 4)) room = false; else cells.push(d.i(a, b)); }
+          if (!room) continue; const next = live.slice(); next[d.i(x, y)] = 1; for (const c of cells) next[c] = 1; if (!clear(next)) continue;
+          live = next; d.set(x, y, LOW); d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r: o * (Math.PI / 2), cells }); taken.push({ x: x + dx * 2, y: y + dy * 2, r: 3 }); done = true; break; }
+        if (done) return true; continue;
+      }
+      if (k === "drum" || k === "gas" || k === "hydrant") d.set(x, y, LOW);
       const r = g.int(0, 3) * (Math.PI / 2);
       if (k === "cable") { d.set(x, y, LOW); }
       d.hazards.push({ k, x: x + 0.5, y: y + 0.5, r });
@@ -185,12 +205,17 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
     }
     return false;
   };
-  const menu: Record<BiomeId, [("drum" | "cable" | "oil" | "crane" | "gas"), number][]> = {
-    oldtown: [["drum", 5], ["cable", 2], ["gas", 2], ["oil", 1.4]], rows: [["drum", 5], ["cable", 2.4], ["gas", 1.6], ["oil", 1]], port: [["drum", 4], ["crane", 3], ["oil", 2]],
-    switchyard: [["drum", 5], ["oil", 2], ["cable", 1.6]], pinewood: [["drum", 5], ["oil", 1.6], ["cable", 1.6]], galleria: [["drum", 4], ["cable", 2.6], ["gas", 2.2]],
+  const menu: Record<BiomeId, [Made, number][]> = {
+    oldtown: [["drum", 5], ["cable", 2], ["gas", 2], ["oil", 1.4], ["hydrant", 2], ["fall", 1.6]], rows: [["drum", 5], ["cable", 2.4], ["gas", 1.6], ["oil", 1], ["hydrant", 1.8], ["fall", 2.4]], port: [["drum", 4], ["crane", 3], ["oil", 2], ["fall", 2], ["hydrant", 1]],
+    switchyard: [["drum", 5], ["oil", 2], ["cable", 1.6], ["fall", 2], ["hydrant", 1]], pinewood: [["drum", 4.5], ["oil", 1.6], ["cable", 1.6], ["fall", 3.4]], galleria: [["drum", 4], ["cable", 2.6], ["gas", 2.2], ["hydrant", 1.8], ["fall", 1.4]],
   };
+  // most cracked walls have a drum beside them. The others need one rolled over
+  cracks.forEach((q, i) => { if (i % 3 !== 2) addHaz("drum", { x: q.x + (q.r ? 0 : (g.chance(0.5) ? 1 : -1) * 2.6), y: q.y + (q.r ? (g.chance(0.5) ? 1 : -1) * 2.6 : 0) }, 1.6, true); });
   const want = (spec.job === "gather" ? 16 : 10) + Math.min(4, spec.line >> 2);
-  for (let k = 0, made = 0; k < want * 3 && made < want && gathers.length; k++) if (addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], gathers[k % gathers.length])) made++;
+  for (let k = 0, made = 0; k < want * 3 && made < want && gathers.length; k++) if (addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], gathers[k % gathers.length], 3.4, spec.biome === "galleria")) made++;
+  // then the empty corners: no street should be far from something to use
+  { const most = spec.job === "gather" ? 34 : 28, bare: { x: number; y: number }[] = []; for (let y = 3; y < h - 3; y += 3) for (let x = 3; x < w - 3; x += 3) if (field[d.i(x, y)] < 65535) bare.push({ x, y });
+    for (let k = 0; k < 40 && d.hazards.length < most; k++) { let far = bare[0], fv = 0; for (const q of bare) { let v = 1e9; for (const z of d.hazards) if (z.k !== "wall") v = Math.min(v, (z.x - q.x) ** 2 + (z.y - q.y) ** 2); if (v > fv) { fv = v; far = q; } } if (fv < (d.hazards.length < 20 ? 50 : 110)) break; if (!addHaz(g.weighted(menu[spec.biome], (m) => m[1])[0], far, 3.4, true)) bare.splice(bare.indexOf(far), 1); } }
 
   // caches, mostly indoors
   const caches: Zone["caches"] = [];
@@ -246,6 +271,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const narrow = alt[d.i(exit.x, exit.y)] === 65535;
   let nearHazards = 0; for (const z of d.hazards) if (gathers.some((q) => (q.x - z.x) ** 2 + (q.y - z.y) ** 2 < 144)) nearHazards++;
   if (nearHazards + d.rails.length * 2 < 3) why = "too few hazards";
+  if (!cracks.length) why = "no wall to open";
   const deadEnds = countDeadEnds(d);
   if (deadEnds > 6) why = "dead ends";
   if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 144)) why = "crowded start";

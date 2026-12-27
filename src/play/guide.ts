@@ -6,7 +6,7 @@ export const ACT_NONE: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 
 export function target(s: Sim): { x: number; y: number; d: number; a: number } | null {
   let t: { x: number; y: number } | null = null; const D = (q: { x: number; y: number }) => s.playerField[s.cell(q.x, q.y)] === 65535 ? 1e6 + (q.x - s.x) ** 2 + (q.y - s.y) ** 2 : s.playerField[s.cell(q.x, q.y)];
   if (s.exitOpen || s.carry) t = s.zone.exit;
-  else if (s.job === "gather") { if (s.hint && s.hint.n) return null; let bd = 1e9; for (const h of s.haz) if (h.k !== "cable" && h.st === 0) { const d = D(h); if (d < bd) { bd = d; t = h; } } }
+  else if (s.job === "gather") { if (s.hint && s.hint.n) return null; let bd = 1e9; for (const h of s.haz) if (h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && h.st === 0) { const d = D(h); if (d < bd) { bd = d; t = h; } } }
   else if (s.job === "escort") { const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.dead && !q.safe && !q.found).sort((p, q) => D(p) - D(q))[0]; t = a ?? s.zone.exit; }
   else if (s.job !== "endless") t = s.sites.filter((q) => !q.done && !q.side).sort((p, q) => D(p) - D(q))[0] ?? null;
   if (!t && s.marker) t = s.marker; if (!t) return null;

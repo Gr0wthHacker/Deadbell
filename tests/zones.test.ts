@@ -42,6 +42,14 @@ function faults(z: Zone): string[] {
 
 /** Lets the test runner answer between long stretches of work. */
 const breathe = () => new Promise((r) => setTimeout(r));
+describe("things to use in the street", () => {
+  it("every map has plenty of them, spread out, with walls to open, and nothing is cut off once all of them are down", () => {
+    for (const b of BIOMES) for (let k = 0; k < 12; k++) {
+      const z = buildZone({ seed: 5000 + k * 31, biome: b.id, job: ALL_JOBS[k % ALL_JOBS.length], rules: [], line: 1 + k, mix: 0, time: 0 }), use = z.hazards.filter((h) => h.k !== "wall"), name = `${b.id} ${k}`; expect(use.length + z.rails.length * 2, name).toBeGreaterThanOrEqual(10); expect(z.hazards.filter((h) => h.k === "wall").length, name).toBeGreaterThan(0);
+      const down = z.solid.slice(); for (const h of z.hazards) if (h.k === "fall") for (const c of h.cells!) down[c] = 2; const f = walk(z.solid, z.w, z.h, Math.floor(z.start.x), Math.floor(z.start.y)), g = walk(down, z.w, z.h, Math.floor(z.start.x), Math.floor(z.start.y)); let cut = 0; for (let i = 0; i < f.length; i++) if (f[i] < 65535 && !down[i] && g[i] === 65535) cut++; expect(cut, name).toBe(0);
+    }
+  });
+});
 describe("zones", () => {
   it.each(BIOMES.map((b) => b.id))("%s: every job and rule gives a playable zone", async (biome) => {
     await breathe();

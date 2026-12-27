@@ -32,7 +32,7 @@ describe("a record plays back to exactly what happened", () => {
   it("every job, played to its end", async () => {
     let drafts = 0, cleared = 0; const over = new Set<string>();
     for (const [k, job] of ALL_JOBS.entries()) {
-      await breathe(); const cfg = setup(300 + k, job, k % 2 ? [RULE_IDS[k]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : {}, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
+      await breathe(); const cfg = setup(340 + k, job, k % 2 ? [RULE_IDS[k]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : {}, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
       expect(replayRun({ configs: [cfg], inputs: [live.inputs] })[0], job).toEqual(live.result);
       drafts += live.drafts; over.add(live.over); if (live.result.cleared) cleared++;
       expect(live.inputs.length).toBeLessThan(200_000); // what the server accepts
@@ -98,6 +98,22 @@ describe("shooting by hand", () => {
   it("hits a sleeper on the line, and helps a shot that is a little off", () => { for (const aim of [0, 3]) { const r = still(50, { b: B.hold | B.fire, aim }, [3.2, 0, 0]); expect(r.fired).toBeGreaterThan(0); expect(r.f!.hp).toBeLessThan(r.f!.max); } });
   it("does not turn toward someone well off the line", () => { const r = still(12, { b: B.hold | B.fire, aim: 128 }, [3.2, 0, 0]); expect(Math.cos(r.a)).toBeCloseTo(-1, 1); });
   it("reloads when asked", () => { const r = still(30, { b: B.hold | B.fire, aim: 64 }); const was = r.s.ammo[r.s.wi]; r.s.step({ ...NO_INPUT, b: B.hold, pick: 6 }); expect(r.s.reload).toBeGreaterThan(0); for (let k = 0; k < 120; k++) r.s.step({ ...NO_INPUT, b: B.hold }); expect(r.s.ammo[r.s.wi]).toBeGreaterThan(was); });
+});
+
+describe("a street that can be changed", () => {
+  const find = (k: string, biome: string, from = 1) => { for (let q = from; q < from + 200; q++) { const c = setup(q, "power", []); c.spec.biome = biome as never; const s = new Sim(c), h = s.haz.find((z) => z.k === k); if (h) { quiet(s); s.street.list = []; s.events = []; return { s, h }; } } throw new Error("none of " + k); };
+  const run = (s: Sim, n: number, b: number = B.hold) => { const seen: string[] = []; for (let k = 0; k < n; k++) { s.hp = s.maxHp; s.step({ ...NO_INPUT, b, pick: s.draft ? 5 : 0 }); for (const e of s.ev) seen.push(e.t); } return seen; };
+  it("opens a cracked wall for good, and it is a real shortcut", () => {
+    for (const biome of ["oldtown", "rows", "galleria", "pinewood"]) { const { s, h } = find("wall", biome); expect(h.cells.every((c) => s.solid[c] === 1)).toBe(true); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; s.blast(h.x, h.y, 4.5, 170, "drum"); expect(h.cells.every((c) => s.solid[c] === 0)).toBe(true); run(s, 20); expect(h.cells.every((c) => s.playerField[c] < 65535)).toBe(true); }
+  });
+  it("leaves a sound wall alone", () => { const { s } = find("wall", "oldtown"), i = s.zone.buildings.findIndex((b) => !b.open), b = s.zone.buildings[i], c = s.cell(b.x + 1, b.y + b.h - 1); s.blast(b.x + 1, b.y + b.h + 0.5, 4.5, 170, "drum"); expect(s.solid[c]).toBe(1); });
+  it("brings something tall down on a crowd, and it stays as cover without cutting anything off", () => {
+    for (const biome of ["rows", "pinewood", "port"]) { const { s, h } = find("fall", biome); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; const f = s.addFoe("drifter", h.x + Math.cos(h.r) * 2, h.y + Math.sin(h.r) * 2, 0)!; s.hurtHaz(h, 999, 0); run(s, 40); expect(f.dead).toBe(true); expect(h.st).toBe(2); expect(h.cells.every((c) => s.solid[c] > 0)).toBe(true); for (const q of [...s.sites, ...s.caches, s.zone.exit]) { let ok = false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (s.playerField[s.cell(q.x + x, q.y + y)] < 65535) ok = true; expect(ok).toBe(true); } }
+  });
+  it("sends a drum rolling from a dash, and it can be shot where it stops", () => {
+    let moved = 0; for (let from = 1; from < 90 && !moved; from += 10) { const { s, h } = find("drum", "port", from), o = s.landing(h.x - 1.2, h.y), was = { x: h.x, y: h.y }; if (Math.abs(o.y - h.y) > 0.3 || h.x - o.x < 0.8) continue; s.x = s.px = o.x; s.y = s.py = o.y; s.face = 0; const seen = run(s, 1, B.hold | B.dash).concat(run(s, 90)); if (!seen.includes("kick")) continue; expect(h.vx).toBe(0); moved = Math.hypot(h.x - was.x, h.y - was.y); expect(s.solid[s.cell(h.x, h.y)]).toBe(2); expect(s.solid[s.cell(was.x, was.y)]).toBe(0); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; s.hurtHaz(h, 999, 0); expect(run(s, 5)).toContain("blast"); } expect(moved).toBeGreaterThan(2);
+  });
+  it("floods the ground around a hydrant, slows them there, and dries out", () => { const { s, h } = find("hydrant", "oldtown"); s.x = s.px = s.zone.start.x; s.y = s.py = s.zone.start.y; expect(s.wet(h.x + 2, h.y)).toBe(false); s.hurtHaz(h, 999, 0); run(s, 120); expect(s.wet(h.x + 2, h.y)).toBe(true); const o = s.landing(h.x + 1.8, h.y), f = s.addFoe("drifter", o.x, o.y, 0)!; run(s, 8); expect(f.slow).toBeGreaterThan(0); run(s, 30 * 42); expect(s.wet(h.x + 2, h.y)).toBe(false); });
 });
 
 describe("bad records are turned away", () => {

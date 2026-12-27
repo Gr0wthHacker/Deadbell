@@ -29,7 +29,7 @@ export class Bot {
     const js = s.sites.filter((q) => !q.side && !q.done);
     if (s.job === "escort") { const a = s.allies.find((q) => q.k.startsWith("survivor") && !q.found && !q.dead); if (a) return { x: a.x, y: a.y, k: "a" + a.id, stay: 0.5 }; return { ...e, k: "exit", stay: 1 }; }
     if (js.length) { js.sort((a, b) => d(a) - d(b)); const q = js[0], far = q.k === "marked" || q.k === "boss" ? 6 : q.k === "nest" ? 5 : 1.4; return { x: q.x, y: q.y, k: "j" + q.k + q.foe + Math.round(q.x / 4) + Math.round(q.y / 4), stay: far }; }
-    if (s.job === "gather" || s.job === "endless") { const h = s.haz.filter((q) => (q.k === "drum" && !q.st) || (q.k === "car" && q.st < 3) || (q.k === "cable" && q.charge > 10) || (q.k === "crane" && !q.st) || (q.k === "oil" && !q.st) || (q.k === "gas" && !q.st)).sort((a, b) => d(a) - d(b))[0]; if (h && s.t % 30 < 22) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 9 : 7.5 }; }
+    if (s.job === "gather" || s.job === "endless") { const h = s.haz.filter((q) => (q.k === "drum" && !q.st) || (q.k === "car" && q.st < 3) || (q.k === "cable" && q.charge > 10) || (q.k === "crane" && !q.st) || (q.k === "oil" && !q.st) || ((q.k === "gas" || q.k === "fall") && !q.st)).sort((a, b) => d(a) - d(b))[0]; if (h && s.t % 30 < 22) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 9 : 7.5 }; }
     if (caches[0]) return { ...caches[0], k: "c" + caches[0].x, stay: 0.3 };
     const g = s.zone.gathers; const q = g[Math.floor(s.t / 14) % Math.max(1, g.length)] ?? e; return { x: q.x, y: q.y, k: "g" + q.x, stay: 2 };
   }
@@ -56,7 +56,7 @@ export class Bot {
     // tools
     if (sk && s.bellCharges > 0 && (n >= 5 || (n >= 3 && s.hp < s.maxHp * 0.6) || (close >= 2) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1)) || ((s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10.5 && gd > 6 && crowd >= 4) || (g.k === "exit" && s.tramAt > 0 && n >= 3) || s.foes.some((f) => f.k === "choir" && f.vuln <= 0 && f.st !== St.sleep && Math.abs(f.x - s.x) < 13) || s.foes.some((f) => f.d.boss && f.st !== St.sleep && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < 80))) b |= B.bell;
     if (sk && s.gadget && s.gadgets > 0 && ((s.gadget === "medkit" && s.hp < s.maxHp * 0.5) || (s.gadget !== "medkit" && n >= 5 && nd > 1.6))) b |= B.gadget;
-    if (sk && s.hint && s.hint.n >= (s.job === "gather" ? 3 : 4)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2); if (hd > (h.k === "car" ? 6.2 : h.k === "gas" ? 1.5 : 5) || s.hint.label === "alarm") b |= B.trigger; }
+    if (sk && s.hint && s.hint.n >= (s.job === "gather" ? 3 : 4)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2); if (hd > (h.k === "car" ? 6.2 : h.k === "gas" || h.k === "fall" || h.k === "hydrant" ? 1.5 : 5) || s.hint.label === "alarm") b |= B.trigger; }
     if (wind && sk && s.dashCd <= 0 && !s.carry) b |= B.dash;
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && n > 0 && s.ammo[s.wi ^ 1] > 0 && this.f() < 0.5) b |= B.swap;
     // moving
@@ -169,7 +169,7 @@ export class HumanBot {
     const reach = Math.min(8, s.weapon.range * 0.72); if (js && js.k === "cell" && hunted > 2) return { x: js.x, y: js.y, k: "jcell", stay: 4 };
     if (js) return { x: js.x, y: js.y, k: "j" + js.k + js.foe + Math.round(js.x / 3) + "," + Math.round(js.y / 3), stay: js.k === "marked" || js.k === "boss" ? reach : js.k === "nest" ? Math.min(6, reach) : js.k === "vault" && js.on ? 4 : js.k === "cell" ? 0.6 : 1.2 };
     if (s.job === "gather" || s.job === "endless") {
-      let h: (typeof s.haz)[number] | null = null, hd = 1e9; for (const q of s.haz) if (((q.k === "car" ? q.st < 3 : q.k === "cable" ? q.charge > 12 : !q.st)) && ok("h" + q.i)) { const v = d(q); if (v < hd) { hd = v; h = q; } }
+      let h: (typeof s.haz)[number] | null = null, hd = 1e9; for (const q of s.haz) if (q.k !== "wall" && q.k !== "hydrant" && ((q.k === "car" ? q.st < 3 : q.k === "cable" ? q.charge > 12 : !q.st)) && ok("h" + q.i)) { const v = d(q); if (v < hd) { hd = v; h = q; } }
       if (h && (s.job === "gather" || s.t % 40 < 24)) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 8.5 : 7 };
     }
     if (cache) return { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 };
@@ -274,7 +274,7 @@ export class HumanBot {
     const lure = (s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10 && gd > 5 && calm + hunted >= 5;
     if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= st.bellAt || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));
-    if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" ? 1.2 : 4.9) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
+    if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 4.9) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;
     this.out.dir = Math.round((this.a / TAU) * 64) & 63; this.out.mag = mag; this.out.pick = 0;
   }
