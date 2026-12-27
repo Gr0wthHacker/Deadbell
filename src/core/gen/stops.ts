@@ -57,7 +57,7 @@ function lay(d: Draft, side: 0 | 1, biome: BiomeId): Strip {
     const i = d.i(x, at(k)), end = x === 0 || x === w - 1; if (k === DEEP && (d.solid[i] === VOID || end)) continue;
     d.solid[i] = k === 0 || (end && k > 3) ? WALL : OPEN; d.surf[i] = k < 1 ? L.floor : k < 4 ? L.bed : L.floor; d.lane[i] = k < 4 ? 2 : 1; d.room[i] = 0; d.tall[i] = 0; d.keep[i] = k < 4 ? 1 : 0;
   }
-  if (L.back) for (let x = 0; x < w; x += L.gap) d.prop(L.back, x + 0.5, side ? H - 0.5 : 0.5, g.f() * 6.28, 1, g.int(0, 3)); if (L.back) for (const x of [0.5, w - 0.5]) d.prop(L.back, x, at(6) + 0.5, g.f() * 6.28, 1, g.int(0, 3));
+  const back = side && biome === "rows" ? "hedge" : side && biome === "pinewood" ? "bush" : L.back, gap = back === L.back ? L.gap : 1; /* nothing tall between you and the tram */ if (back) for (let x = 0; x < w; x += gap) d.prop(back, x + 0.5, side ? H - 0.5 : 0.5, g.f() * 6.28, 1, g.int(0, 3)); if (L.back) for (const x of [0.5, w - 0.5]) d.prop(L.back, x, at(6) + 0.5, g.f() * 6.28, 1, g.int(0, 3));
   const ry = at(2) + 0.5; for (let x = 2; x <= w; x += 4) d.prop("rail", x, ry, 0);
   d.rails.push({ y: ry, first: 1e9, every: 1e9, dir: 1, live: false });
   for (let x = g.int(4, 7); x < w - 4; x += g.int(9, 12)) if (d.block(biome === "galleria" ? "plant_pot" : "lamp_street", x, at(7), side ? Math.PI / 2 : -Math.PI / 2)) d.lamps.push({ x: x + 0.5, y: at(7) + 0.5, c: biome === "galleria" ? 2 : 0, on: g.chance(0.8), ht: biome === "galleria" ? 2.6 : 3.4 });

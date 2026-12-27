@@ -17,11 +17,11 @@ export interface ParTable {
 }
 // table: start
 export const PAR: ParTable = {
-  job: {power: {score: 10200, noise: 950}, cell: {score: 5200, noise: 3040}, gather: {score: 7500, noise: 1020}, escort: {score: 8900, noise: 1560}, nest: {score: 17300, noise: 3930}, vault: {score: 13300, noise: 1300}, still: {score: 7200, noise: 1140}, hunt: {score: 11300, noise: 2000}, boss: {score: 15000, noise: 4130}},
-  daily: [2.08, 1, 0.68],
-  weekly: [1.49, 1.02, 0.31],
-  hush: [0.68, 1.16, 2.14],
-  night: {tin: [400, 210, 160], copper: [380, 200, 150], iron: [390, 210, 150], bronze: [300, 190, 130], silver: [560, 220, 170], gold: [470, 260, 190]},
+  job: {power: {score: 9900, noise: 1210}, cell: {score: 6000, noise: 1640}, gather: {score: 8300, noise: 1320}, escort: {score: 12600, noise: 3400}, nest: {score: 9300, noise: 1530}, vault: {score: 13200, noise: 900}, still: {score: 5800, noise: 2050}, hunt: {score: 7200, noise: 2090}, boss: {score: 10400, noise: 2240}, hold: {score: 12400, noise: 1180}, lamps: {score: 23800, noise: 3220}, cart: {score: 8200, noise: 1070}, pit: {score: 7900, noise: 900}, quiet: {score: 17200, noise: 2570}},
+  daily: [2.61, 1, 0.68],
+  weekly: [1.65, 1.15, 0.86],
+  hush: [0.52, 1, 2.17],
+  night: {tin: [1090, 480, 330], copper: [1050, 420, 240], iron: [990, 410, 330], bronze: [1470, 370, 260], silver: [1500, 460, 350], gold: [1220, 460, 340]},
   deep: [9, 4, 1],
 };
 // table: end

@@ -61,7 +61,7 @@ describe("on-device boards and practice guilds", () => {
   });
   it("one ranked daily try, scores kept, hush ranks low noise first", async () => {
     const p = new LocalProvider(mem()), s = newSave(1, "Me"), r = startRun(s, { mode: "daily", now: MON }); expect(await p.begin(r, s, MON)).toBe(""); expect(await p.begin(startRun(s, { mode: "daily", now: MON }), s, MON)).not.toBe(""); expect(await p.begin(startRun(s, { mode: "daily", now: MON + 864e5 }), s, MON + 864e5)).toBe("");
-    applyResult(r, fakeZone(pickOffer(r, 0), "win 20000")); const o = await p.submit(r, s, MON); expect(o.best).toBe(true); expect(o.rank).toBe(1); const h = await p.board("hush", s, MON); expect(h.you!.value).toBe(100); expect(h.rows[0].you).toBe(true); expect(h.left).toBe(0);
+    applyResult(r, fakeZone(pickOffer(r, 0), "win 60000")); const o = await p.submit(r, s, MON); expect(o.best).toBe(true); expect(o.rank).toBe(1); const h = await p.board("hush", s, MON); expect(h.you!.value).toBe(100); expect(h.rows[0].you).toBe(true); expect(h.left).toBe(0);
   });
   it("a whole guild week works alone on the phone", async () => {
     const kv = mem(), p = new LocalProvider(kv), s = newSave(1, "Me"); s.lineOpen = 5; s.marks = 400;

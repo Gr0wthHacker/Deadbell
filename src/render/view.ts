@@ -472,7 +472,7 @@ export class View {
   }
   /** puts the camera on the player at once */
   /** a tram with its lamps lit. dir 1 runs to the right */
-  private home(x: number, y: number, dir: number, k: number) { this.d("tram", 2).add(x, 0, y, dir > 0 ? 0 : Math.PI, 1); const G = this.glows; G.add(x + 7 * dir, 1.2, y, 2.4, 0xfff0c0, k); G.add(x, 0.1, y + 1.8, 5, 0xffd890, 0.5 * k, true); G.add(x, 0.1, y - 1.8, 5, 0xffd890, 0.5 * k, true); if (this.on(4)) this.fx.burst(x - 5 * dir, 0.2, y, 2, 2, 0xffc070, { s0: 0.05, up: 1.2, life: 0.3 }); }
+  private home(x: number, y: number, dir: number, k: number) { this.d("tram", 2).add(x, 0, y, dir > 0 ? 0 : Math.PI, 1); const G = this.glows; G.add(x + 7 * dir, 1.2, y, 2.4, 0xfff0c0, k); for (const q of [-4, 4]) for (const v of [-2, 2]) G.add(x + q, 0.1, y + v, 2.6, 0xffd890, 0.2 * k, true); if (this.on(4)) this.fx.burst(x - 5 * dir, 0.2, y, 2, 2, 0xffc070, { s0: 0.05, up: 1.2, life: 0.3 }); }
   snap(s: Sim) { this.leanX = this.leanZ = 0; this.cx = s.x; this.cz = s.y - (this.cam.aspect < 0.8 ? -1.3 : 0.5); }
   /** ground point under a screen point */
   pick(cx: number, cy: number): { x: number; y: number } { const v = this.v3.set((cx / this.width) * 2 - 1, 1 - (cy / this.height) * 2, 0.5).unproject(this.cam).sub(this.cam.position), k = -this.cam.position.y / v.y; return { x: this.cam.position.x + v.x * k, y: this.cam.position.z + v.z * k }; }
