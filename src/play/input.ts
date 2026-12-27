@@ -102,7 +102,7 @@ export class Controls {
   // ---------------------------------------------------------------- keys and mouse
   private key(e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.closest?.("input,textarea,select") || e.metaKey || e.ctrlKey) return;
-    const k = e.code; if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.keys.add(k); this.onFirst?.();
+    const k = e.code; if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.pads = false; this.keys.add(k); this.onFirst?.();
     if (k === "Escape" && this.aim) { this.aim = null; this.press = null; return; }
     if (k === "Escape" || k === "KeyP") this.onPause?.();
     const n = "Digit1 Digit2 Digit3 KeyR Digit0".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1);
@@ -110,7 +110,7 @@ export class Controls {
     if (k === "Space") this.tap(B.dash); if (k === "KeyE") this.ready("bell", "keys", k); if (k === "KeyQ" || k === "KeyF") this.ready("gadget", "keys", k);
     if (k === "KeyX") this.tap(B.swap); if (k === "KeyG") this.tap(B.trigger); if (k === "KeyC") this.setAuto(!this.auto); if (k === "KeyR") this.reload(); if (k === "KeyH") this.onHelp?.(); if (k === "Enter") this.late = 8;
   }
-  private mouseShoot(on: boolean) { if (on) { this.mouse.used = true; this.late = 8; } this.mouseFire = on; }
+  private mouseShoot(on: boolean) { if (on) { this.pads = false; this.mouse.used = true; this.late = 8; } this.mouseFire = on; }
   reload() { if (this.enabled && !this.pick) this.pick = 6; }
   setAuto(on: boolean) { if (this.auto === on) return; this.auto = on; this.onAuto?.(on); }
 
