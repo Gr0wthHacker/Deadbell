@@ -99,7 +99,7 @@ export const HELPERS: { id: string; name: string; line: string; at: number }[] =
 ];
 
 // ------------------------------------------------------------------ save
-export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number }[]; seen: Record<string, number> }
+export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number; layout?: string; mood?: import("./levels").MoodId }[]; seen: Record<string, number> }
 export interface Contract { id: string; n: number }
 export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string }
 export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }

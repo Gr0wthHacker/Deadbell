@@ -2,21 +2,21 @@
 import { dcos, dsin, TAU } from "../dmath";
 import { clutter, doorAt, Draft, enterable, furnish, lockup, LOW, mass, OPEN, rim, S, VOID, WALL, type Building } from "./zone";
 
-const Q = Math.PI / 2;
+export const Q = Math.PI / 2;
 /** Rough prop sizes in cells, for things bigger than one cell. */
-function bigProp(d: Draft, k: string, x: number, y: number, w: number, h: number, r: number, solid = LOW, pad = 1, v = 0, lanes = true): boolean {
+export function bigProp(d: Draft, k: string, x: number, y: number, w: number, h: number, r: number, solid = LOW, pad = 1, v = 0, lanes = true): boolean {
   if (!d.free(x - pad, y - pad, w + pad * 2, h + pad * 2, lanes)) return false;
   d.rectSolid(x, y, w, h, solid);
   d.prop(k, x + w / 2, y + h / 2, r, 1, v);
   return true;
 }
-const HOME = ["bed", "sofa", "wardrobe", "tv", "table", "stove", "fridge", "bookshelf", "desk", "chair", "bathtub"];
-const SHOP = ["shelf", "shelf", "counter", "crate", "clothes_rack", "plant_pot"];
-const WORK = ["locker", "crate", "desk", "shelf", "barrel", "table"];
-const CABIN = ["bed", "stove", "table", "crate", "bookshelf", "woodpile", "chair"];
+export const HOME = ["bed", "sofa", "wardrobe", "tv", "table", "stove", "fridge", "bookshelf", "desk", "chair", "bathtub"];
+export const SHOP = ["shelf", "shelf", "counter", "crate", "clothes_rack", "plant_pot"];
+export const WORK = ["locker", "crate", "desk", "shelf", "barrel", "table"];
+export const CABIN = ["bed", "stove", "table", "crate", "bookshelf", "woodpile", "chair"];
 
 /** Fill the space between streets with buildings, some you can enter. */
-function fillLots(d: Draft, tries: number, min: number, max: number, openShare: number, styles: number[], floor: number, kinds: string[][], gap: () => number, htRange: [number, number]) {
+export function fillLots(d: Draft, tries: number, min: number, max: number, openShare: number, styles: number[], floor: number, kinds: string[][], gap: () => number, htRange: [number, number]) {
   const g = d.rng;
   let n = 0;
   for (let t = 0; t < tries && d.buildings.length < 60; t++) {
@@ -35,7 +35,7 @@ function fillLots(d: Draft, tries: number, min: number, max: number, openShare: 
   return n;
 }
 /** Lamps along streets, spaced out. */
-function streetLamps(d: Draft, k: string, step: number, ht: number, c = 0) {
+export function streetLamps(d: Draft, k: string, step: number, ht: number, c = 0) {
   const g = d.rng;
   for (let t = 0; t < 700; t++) {
     const x = g.int(2, d.w - 3), y = g.int(2, d.h - 3), i = d.i(x, y);
@@ -47,7 +47,7 @@ function streetLamps(d: Draft, k: string, step: number, ht: number, c = 0) {
     d.lamps.push({ x: x + 0.5, y: y + 0.5, c, on: g.chance(0.8), ht });
   }
 }
-function firebarrels(d: Draft, n: number, k = "firebarrel") {
+export function firebarrels(d: Draft, n: number, k = "firebarrel") {
   const g = d.rng;
   for (let t = 0, made = 0; t < 200 && made < n; t++) {
     const x = g.int(5, d.w - 6), y = g.int(5, d.h - 6);
@@ -55,7 +55,7 @@ function firebarrels(d: Draft, n: number, k = "firebarrel") {
     d.block(k, x, y); d.lamps.push({ x: x + 0.5, y: y + 0.5, c: 1, on: true, ht: 1.1 }); made++;
   }
 }
-function parkCars(d: Draft, n: number, spots: { x: number; y: number; r: number }[]) {
+export function parkCars(d: Draft, n: number, spots: { x: number; y: number; r: number }[]) {
   const g = d.rng;
   g.shuffle(spots);
   let made = 0;
@@ -69,7 +69,7 @@ function parkCars(d: Draft, n: number, spots: { x: number; y: number; r: number 
     made++;
   }
 }
-const curb = (s: number, l: number) => l === 1 || (l === 0 && s !== S.water);
+export const curb = (s: number, l: number) => l === 1 || (l === 0 && s !== S.water);
 
 // ================================================================== Old Town
 export function oldtown(d: Draft) {
@@ -176,7 +176,7 @@ export function rows(d: Draft) {
   parkCars(d, 9, spots);
   clutter(d, [["mailbox", 3], ["bin", 3], ["trashbags", 2], ["hedge", 3], ["crate", 1.5], ["barrel", 1], ["rubble", 1], ["bench", 1], ["bush", 3], ["sandbags", 1], ["jersey", 1.5]], 380, curb);
 }
-function grassPatch(d: Draft, cx: number, cy: number, r: number) {
+export function grassPatch(d: Draft, cx: number, cy: number, r: number) {
   for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
     if (!d.inb(x, y) || (x - cx) ** 2 + (y - cy) ** 2 > r * r + 1) continue;
     const i = d.i(x, y);
@@ -355,7 +355,7 @@ export function pinewood(d: Draft) {
 }
 
 /** Back rooms open into the shop next door, and some shops share a second way through. */
-function joinShops(d: Draft, shops: Building[]) {
+export function joinShops(d: Draft, shops: Building[]) {
   const g = d.rng, open = (b: Building) => d.props.some((p) => p.k === "doorway" && p.v === b.id);
   const link = (a: Building, b: Building): boolean => {
     const spots: [number, number, boolean, number, number][] = []; // first cell in a's wall, wall runs across, step into b's wall

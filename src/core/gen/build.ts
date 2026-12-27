@@ -2,9 +2,13 @@
 import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
 import { Rng } from "../rng";
 import { galleria, oldtown, pinewood, port, rows, switchyard } from "./places";
+import { PLANS as A } from "./plans_a";
+import { PLANS as B } from "./plans_b";
+import { PLANS as C } from "./plans_c";
 import { Draft, FALLS, LOW, OPEN, S, WALL, type Building, type Site, type Zone, type ZoneSpec } from "./zone";
 
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
+const PLANS: Record<string, (d: Draft) => void> = { ...A, ...B, ...C };
 const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
 
 const RING = 15, ring: number[][] = Array.from({ length: RING }, () => []), fill = new Int32Array(RING); // kept between calls: this runs many times a second
@@ -66,7 +70,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const size = spec.size ?? g.int(64, 76) + long + Math.min(8, Math.floor(spec.line / 4) * 2);
   const w = size + g.int(-4, 6), h = size + g.int(-6, 4);
   const d = new Draft(w, h, g, GROUND[spec.biome]);
-  GEN[spec.biome](d);
+  (PLANS[spec.layout ?? ""] ?? GEN[spec.biome])(d);
   const n = w * h;
   const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, playable: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
 

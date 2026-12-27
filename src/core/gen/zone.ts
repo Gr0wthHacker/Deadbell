@@ -1,3 +1,4 @@
+import type { MoodId } from "../levels";
 import { Rng } from "../rng";
 import type { BiomeId, JobId, RuleId } from "../data";
 
@@ -21,7 +22,7 @@ export interface Site { k: string; x: number; y: number }
 export interface Lamp { x: number; y: number; /** 0 street, 1 fire, 2 cold white, 3 red signal, 4 a small warm one in a sealed room */ c: number; on: boolean; ht: number }
 export interface FoeSpawn { k: string; x: number; y: number; sleep: boolean }
 
-export interface ZoneSpec { seed: number; biome: BiomeId; job: JobId; rules: RuleId[]; line: number; mix: number; time: number; size?: number }
+export interface ZoneSpec { seed: number; biome: BiomeId; job: JobId; rules: RuleId[]; line: number; mix: number; time: number; size?: number; /** which street plan, see levels.ts. The place's first one when missing */ layout?: string; /** what its hazards are like */ mood?: MoodId; /** which stop of the ride, from 0 */ stop?: number }
 
 export interface Zone {
   spec: ZoneSpec; tries: number; narrow: boolean;

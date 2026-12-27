@@ -4,6 +4,7 @@ import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./cont
 import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
 import { noteZone, stampsDue } from "./book";
+import { FIRST, layoutsAt, MOOD_IDS, MOODS, type MoodId } from "./levels";
 import { payRanks, type PowerRank } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
@@ -56,9 +57,9 @@ const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, por
 const mixAt = [1, 1, 2, 2, 3, 2, 3, 5];
 export function emptyMemory(): DirectorMemory { return { last: [], seen: {} }; }
 export function remember(m: DirectorMemory, s: ZoneSpec): void {
-  m.last.push({ biome: s.biome, job: s.job, rules: [...s.rules], mix: s.mix, time: s.time });
+  m.last.push({ biome: s.biome, job: s.job, rules: [...s.rules], mix: s.mix, time: s.time, layout: s.layout, mood: s.mood });
   if (m.last.length > 8) m.last.shift();
-  for (const k of [`b:${s.biome}`, `j:${s.job}`, `m:${s.mix}`, ...s.rules.map((r) => `r:${r}`)]) m.seen[k] = Math.min(999, (m.seen[k] ?? 0) + 1);
+  for (const k of [`b:${s.biome}`, `l:${s.layout ?? FIRST[s.biome]}`, `j:${s.job}`, `m:${s.mix}`, ...s.rules.map((r) => `r:${r}`)]) m.seen[k] = Math.min(999, (m.seen[k] ?? 0) + 1);
 }
 export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSpec[], force?: { job?: JobId; rule?: RuleId | null }): ZoneSpec {
   const last2 = m.last.slice(-2).map((z) => z.biome), last6 = m.last.slice(-6);
@@ -83,8 +84,13 @@ export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSp
   }
   const times = [0, 1, 2, 3];
   const time = rules.includes("blackout") ? 3 : g.weighted(times, (t) => 1 / (1 + 1.5 * recent((z) => z.time === t)));
-  return { seed: g.u32(), biome, job, rules, line: level, mix, time };
+  const plans = layoutsAt(biome, level), layout = plans.length ? g.weighted(plans, (l) => (fresh(`l:${l.id}`) * (l.at >= level - 1 && level > 1 ? 1.6 : 1)) / (1 + 3 * recent((z) => z.layout === l.id))).id : FIRST[biome];
+  const odd = MOOD_IDS.filter((k) => k !== "plain" && MOODS[k].at <= level && !taken.some((t) => t.mood === k) && moodFits(k, biome, job)); // a street with a character of its own, on about a third of the cards
+  const mood = odd.length && g.chance(level < 6 ? 0.25 : 0.38) ? g.weighted(odd, (k) => 1 / (1 + 2 * recent((z) => z.mood === k))) : "plain";
+  return { seed: g.u32(), biome, job, rules, line: level, mix, time, layout, mood };
 }
+/** a big gather needs things to set off, and some places have no pipes or no parked cars */
+const moodFits = (k: MoodId, b: BiomeId, j: JobId) => !(k === "bare" && (j === "gather" || j === "boss")) && !(k === "jam" && (b === "pinewood" || b === "galleria")) && !(k === "pipes" && b === "pinewood") && !(k === "wet" && b === "pinewood");
 function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
   const pair = (a: RuleId, b: RuleId) => (r === a && have.includes(b)) || (r === b && have.includes(a));
   if (pair("downpour", "whiteout") || pair("blackout", "fog") || pair("restless", "lasttram")) return true;
@@ -93,7 +99,8 @@ function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
   return false;
 }
 /** Share of all setups that repeat the one before. Used by the tests. */
-export function makeOffers(run: Run): Offer[] {
+export function makeOffers(run: Run): Offer[] { const out = draw(run); for (const o of out) o.spec.stop = run.stop; return out; }
+function draw(run: Run): Offer[] {
   const g = new Rng(run.seed, `stop${run.stop}.${run.routeRerolls}`);
   const boss = run.stop === run.stops - 1 && (run.mode === "line" || run.mode === "deep" || run.mode === "weekly");
   if (run.mode === "raid" || boss) {
@@ -108,7 +115,7 @@ export function makeOffers(run: Run): Offer[] {
   if (run.mode === "daily") return [{ spec: pickZone(g, run.memory, run.level, []), rec: 0, reward: null }];
   const out: Offer[] = [], slots = g.shuffle([...SLOT_IDS]);
   // the very first stop teaches: breakers, no rule, plain crowds
-  if (run.mode === "line" && run.level === 1 && run.stop === 0 && !run.memory.last.length) { const z = pickZone(g, run.memory, 1, [], { job: "power", rule: null }); z.biome = "oldtown"; z.time = 0; z.mix = 0; return [{ spec: z, rec: recommendedPower(1), reward: slots[0] }]; }
+  if (run.mode === "line" && run.level === 1 && run.stop === 0 && !run.memory.last.length) { const z = pickZone(g, run.memory, 1, [], { job: "power", rule: null }); z.biome = "oldtown"; z.layout = "square"; z.mood = "plain"; z.time = 0; z.mix = 0; return [{ spec: z, rec: recommendedPower(1), reward: slots[0] }]; }
   for (let i = 0; i < run.cards; i++) {
     const z = pickZone(g, run.memory, run.level, out.map((o) => o.spec), run.extraRule && i >= 0 ? { rule: run.extraRule } : undefined);
     out.push({ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : slots[i % slots.length] });
