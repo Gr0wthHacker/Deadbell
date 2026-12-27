@@ -6,7 +6,7 @@ import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
 import { applyResult, bank, dayKey, MODE_NAME, pickOffer, rideHome, runScore, startRun, weekKey, type Run } from "./core/route";
-import { DepotScene } from "./render/depot";
+import { Stage, type StageView } from "./render/stage";
 import { loadPack } from "./render/pack";
 import { loadPeople } from "./render/crowd";
 import { QUALITY, View } from "./render/view";
@@ -36,25 +36,35 @@ async function boot() {
   let r: THREE.WebGLRenderer; try { r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false }); } catch { fail("This browser can't draw 3D. Try another browser, or turn on hardware acceleration."); return; }
   const [kit, people] = await Promise.all([step(loadPack("assets/kit"), 55), step(loadPeople("assets/people"), 30), step(document.fonts?.load("700 20px Bitter").then(() => document.fonts.load("600 16px Barlow")).catch(() => null) ?? Promise.resolve(), 5)]);
   const audio = new GameAudio(); void audio.load("assets/audio");
-  const mk = (w: number, hh: number) => { const c = document.createElement("canvas"); c.width = w; c.height = hh; return c; }, view = new View(r, kit, people, q, { make: mk, tex: (c) => { const t = new THREE.CanvasTexture(c as unknown as HTMLCanvasElement); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; /* once it is on the graphics card the canvas can go: phones allow very little canvas memory */ t.onUpdate = () => { c.width = c.height = 1; }; return t; } }), depot = new DepotScene(r, kit, people, q.low);
+  const mk = (w: number, hh: number) => { const c = document.createElement("canvas"); c.width = w; c.height = hh; return c; }, view = new View(r, kit, people, q, { make: mk, tex: (c) => { const t = new THREE.CanvasTexture(c as unknown as HTMLCanvasElement); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; /* once it is on the graphics card the canvas can go: phones allow very little canvas memory */ t.onUpdate = () => { c.width = c.height = 1; }; return t; } }), stage = new Stage(r, kit, people, q.low);
   ui.hidden = false; view.resizeTo();
   { const fit = () => view.resizeTo(), turned = () => { fit(); setTimeout(() => dispatchEvent(new Event("resize")), 350); }; addEventListener("resize", fit); addEventListener("orientationchange", turned); window.visualViewport?.addEventListener("resize", fit); document.addEventListener("gesturestart", (e) => e.preventDefault()); }
   { let t = 0; const wait = () => { t = window.setTimeout(() => (document.hidden ? wait() : fail("This device stopped drawing the game. Your run is kept from the last stop.")), 9000); }; canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); clearTimeout(t); wait(); }); canvas.addEventListener("webglcontextrestored", () => clearTimeout(t)); }
-  const provider = new LocalProvider(kv); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", showDepot = true, toastT = 0, run: Run | null = null, busy = false, shown = set0;
+  const provider = new LocalProvider(kv); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", clear = false, toastT = 0, run: Run | null = null, busy = false, shown = set0;
   let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ }
+  // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
+  const VIEW: Partial<Record<ScreenId, StageView>> = { home: "home", gear: "gear", item: "gear", ringers: "ringers", depot: "depot", guild: "guild" }, calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = el.getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } };
+  new MutationObserver(see).observe(ui, { childList: true }); addEventListener("resize", see);
+  { // a drag or tap on an empty part of such a screen belongs to the set. Up and down still scrolls
+    let id = -1, x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0, far = false; const SOLID = "button,a,input,select,textarea,label,[role=button],.panel,.rows,.top,.nav,.purse,.base,[class*='fr-'],[data-solid]", empty = (e: Event) => { const el = e.target as Element | null; return clear && !!el?.closest && ui.contains(el) && !el.closest(SOLID); };
+    ui.addEventListener("pointerdown", (e) => { if (e.isPrimary === false || !empty(e)) return; id = e.pointerId; x = x0 = e.clientX; y = y0 = e.clientY; t0 = e.timeStamp; far = false; });
+    addEventListener("pointermove", (e) => { if (e.pointerId !== id) return; if (!far && Math.hypot(e.clientX - x0, e.clientY - y0) > 8) far = true; if (far) stage.spin(e.clientX - x); x = e.clientX; y = e.clientY; });
+    addEventListener("pointerup", (e) => { if (e.pointerId !== id) return; id = -1; if (!far && e.timeStamp - t0 < 600) stage.pick(x, y); }); addEventListener("pointercancel", (e) => { if (e.pointerId === id) id = -1; });
+  }
   const app: App = {
     save, provider, guild: null, hall: NO_HALL, now: () => Date.now(),
-    go(id, arg) { screen = id; showDepot = id === "home"; ui.classList.toggle("clear", showDepot); mount(ui, app, id, arg); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); if (showDepot) depot.set(app.save, !!app.guild); },
-    persist() { kv.set(KEY, JSON.stringify(app.save)); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
-    async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; depot.set(app.save, !!app.guild); },
+    go(id, arg) { screen = id; stage.onPick = null; stage.set(app.save, app.guild); const v = VIEW[id]; if (v) stage.view(v); mount(ui, app, id, arg); see(); ui.scrollTop = 0; audio.play("uitap", { vol: 0.5 }); },
+    persist() { kv.set(KEY, JSON.stringify(app.save)); stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
+    async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; stage.set(app.save, app.guild); },
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
-    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
-    play(o, practice) { void ride(o, practice); }, shop: null,
+    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
+    play(o, practice) { void ride(o, practice); }, stage, shop: null,
   };
   const store = () => kv.set(KEY, JSON.stringify(app.save));
   let kept = ""; const keep = (cur: Run, practice: boolean, starts = 0) => { if (!starts) kept = JSON.stringify(cur); kv.set(RUN, `{"v":1,"who":${JSON.stringify(app.save.id)},"practice":${practice},"starts":${starts},"run":${kept}}`); }, drop = () => { kept = ""; kv.set(RUN, ""); };
   let starts = 0;
-  const show = (f: () => void) => { showDepot = false; screen = "sheet"; ui.classList.remove("clear"); f(); ui.scrollTop = 0; };
+  const show = (f: () => void) => { screen = "sheet"; stage.onPick = null; f(); see(); ui.scrollTop = 0; };
   async function ride(o: Parameters<App["play"]>[0], practice = false) {
     if (at === "zone" || busy || run) return; busy = true; audio.play("uiconfirm");
     try {
@@ -89,8 +99,8 @@ async function boot() {
   }
   app.applySettings!(); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
   if (!kv.ok) app.toast("Storage is off, so progress won't be kept");
-  let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (at === "menu" && showDepot && !document.hidden) depot.render(dt, innerWidth, innerHeight, !app.save.settings.motion); }; requestAnimationFrame(loop);
-  if (import.meta.env.DEV || location.hash === "#debug") Object.assign(window, { app, view, depot, THREE, dbg: () => [at, showDepot, screen] });
+  let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; if (at === "menu" && clear && !document.hidden) stage.render(dt, innerWidth, innerHeight); }; requestAnimationFrame(loop);
+  if (import.meta.env.DEV || location.hash === "#debug") Object.assign(window, { app, view, stage, THREE, dbg: () => [at, clear, screen] });
 }
 addEventListener("error", (e) => { if (!load.hidden) fail(`Something broke while starting: ${e.message}`); });
 boot().catch((e) => { console.error(e); fail("The game files didn't load. Check the connection and try again."); });

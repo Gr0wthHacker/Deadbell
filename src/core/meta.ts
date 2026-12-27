@@ -432,7 +432,7 @@ export function workContracts(s: Save, r: ZoneResult, c: ZoneConfig): ContractDe
 
 // ------------------------------------------------------------------ yields
 export function yieldAt(level: number): number { return ipow(1.072, Math.min(level, 30) - 1) * ipow(1.03, Math.max(0, level - 30)); }
-export function bronzeAt(level: number): number { return 1 + 0.12 * (Math.min(level, 45) - 1); }
+export function bronzeAt(level: number): number { return 1 + 0.075 * (Math.min(level, 45) - 1); }
 export const STOP_XP = 130;
 export function zoneXp(level: number, r: ZoneResult): number {
   const base = STOP_XP * (1 + 0.11 * (level - 1));

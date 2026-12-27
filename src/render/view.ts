@@ -5,7 +5,7 @@ import { St } from "../core/sim";
 import { BELLS, WEAPONS } from "../core/data";
 import type { ClipName } from "./anim";
 import { Crowd, type AddOpts, type PeoplePack } from "./crowd";
-import { Fx, Glows } from "./fx";
+import { Circle, Fx, Glows, Marks } from "./fx";
 import { kitMaterial, kitUniforms, type Pack } from "./pack";
 import { buildWorld, type World } from "./world";
 import type { Canvasish } from "./ground";
@@ -40,7 +40,7 @@ class Dyn {
   mat(m: THREE.Matrix4) { if (this.n >= this.mesh.instanceMatrix.count) return; this.mesh.setMatrixAt(this.n++, m); }
   end() { this.mesh.count = this.n; this.mesh.visible = this.n > 0; if (this.n) { this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; } this.n = 0; }
 }
-interface Vis { ph: number; st: number; at: number; yaw: number; seen: number }
+interface Vis { /** the state before this one */ was?: number; ph: number; st: number; at: number; yaw: number; seen: number }
 interface Body { k: string; x: number; y: number; yaw: number; t: number; tint: number; s: number; burn: boolean; clip: ClipName; low: boolean }
 
 export class View {
@@ -48,7 +48,8 @@ export class View {
   private hemi = new THREE.HemisphereLight(); private sun = new THREE.DirectionalLight(); private rim = new THREE.DirectionalLight(0x86b8d8, 0.7); private lantern = new THREE.PointLight(0xffc890, 8, 11, 1.7); private pool: THREE.PointLight[] = []; private fog = new THREE.Fog(0, 20, 60);
   private dyn = new Map<string, Dyn>(); private mat: THREE.MeshStandardMaterial; private tintMat: THREE.MeshStandardMaterial; private bigMat: THREE.MeshStandardMaterial; private vis = new Map<number, Vis>(); private bodies: Body[] = []; private t = 0; private env = TIMES[0]; private shake = 0; private shakeA = 0; private zoom = 1; private vx = 0; private vz = 0; private cx = 0; private cz = 0; private lightT = 0; private roofA = new Map<number, number>(); private frame = 0;
   private wm = new THREE.Matrix4(); private hm = new THREE.Matrix4(); private pUp = { clip: "" as string, at: -9 }; private pYaw = 0; private rain: THREE.LineSegments | null = null; private trails = 0; private flashT = 0; shakeOn = 1; /** false: no bright flashes, for people they bother */ flashOn = true; private b0 = 0; private b1 = 0; private warmed = false; private aimed = 0; private boom = 0; private pend: { at: number; f: () => void }[] = []; private puddle: THREE.Mesh[] = []; 
-  width = 1; height = 1; private halo: THREE.Mesh; private apron: THREE.Mesh | null = null; private arrow: THREE.Mesh; private reticle: THREE.Mesh; guide: number | null = null; aim: { x: number; y: number; r: number; faint?: boolean } | null = null;
+  private step = 0; width = 1; height = 1; private halo: THREE.Mesh; private apron: THREE.Mesh | null = null; private arrow: THREE.Mesh; private reticle: THREE.Mesh; guide: number | null = null; aim: { x: number; y: number; r: number; faint?: boolean; /** a throw being aimed: how far it is heard or felt, and by whom */ reach?: number; arc?: boolean; heard?: Set<number> | null } | null = null;
+  private marks: Marks; private noise: Circle; private reach: Circle; private loud = 0; private loudA = 0; private flights: { n: string; x: number; y: number; z: number; t: number; s: number }[] = [];
 
   constructor(public r: THREE.WebGLRenderer, private kit: Pack, people: PeoplePack, quality: Quality, private canvas: { make: (w: number, h: number) => Canvasish; tex: (c: Canvasish) => THREE.Texture }) {
     this.q = quality; r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = quality.shadows > 0; r.shadowMap.type = THREE.PCFShadowMap;
@@ -56,7 +57,7 @@ export class View {
     this.sun.castShadow = quality.shadows > 0; const sz = quality.shadows > 1 ? 2048 : 1024; this.sun.shadow.mapSize.set(sz, sz); Object.assign(this.sun.shadow.camera, { left: -15, right: 15, top: 17, bottom: -17, near: 1, far: 50 }); this.sun.shadow.normalBias = 0.035; this.sun.shadow.bias = -0.0004;
     for (let i = 0; i < quality.lights; i++) { const l = new THREE.PointLight(0xffc478, 0, 12, 1.6); this.pool.push(l); this.scene.add(l); }
     this.crowd = new Crowd(this.scene, people, 230, { low: quality.low, flatFar: quality.shadows < 2 }); this.fx = new Fx(this.scene, quality.particles); this.glows = new Glows(this.scene, 420); this.halo = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0.75, depthTest: false, depthWrite: false })); this.halo.renderOrder = 5; this.scene.add(this.halo);
-    { const sh = new THREE.Shape(); sh.moveTo(0.5, 0); sh.lineTo(-0.1, 0.42); sh.lineTo(0.06, 0); sh.lineTo(-0.1, -0.42); sh.closePath(); const flat = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false, transparent: true, opacity: o, depthTest: false, depthWrite: false, side: THREE.DoubleSide }); this.arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), flat(0xffab2e, 1)); this.arrow.renderOrder = 7; this.reticle = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), flat(0xffe2a8, 0.9)); this.reticle.renderOrder = 7; this.arrow.visible = this.reticle.visible = false; this.scene.add(this.arrow, this.reticle); } this.mat = kitMaterial({ key: "dyn", fade: false }); this.tintMat = kitMaterial({ key: "dyn" }); this.bigMat = kitMaterial({ key: "dyn" }); kitUniforms.uFadeR.value = 2.3;
+    { const sh = new THREE.Shape(); sh.moveTo(0.5, 0); sh.lineTo(-0.1, 0.42); sh.lineTo(0.06, 0); sh.lineTo(-0.1, -0.42); sh.closePath(); const flat = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false, transparent: true, opacity: o, depthTest: false, depthWrite: false, side: THREE.DoubleSide }); this.arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), flat(0xffab2e, 1)); this.arrow.renderOrder = 7; this.reticle = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2), flat(0xffe2a8, 0.9)); this.reticle.renderOrder = 7; this.arrow.visible = this.reticle.visible = false; this.scene.add(this.arrow, this.reticle); } this.mat = kitMaterial({ key: "dyn", fade: false }); this.tintMat = kitMaterial({ key: "dyn" }); this.bigMat = kitMaterial({ key: "dyn" }); kitUniforms.uFadeR.value = 2.3; this.marks = new Marks(this.scene, canvas); this.noise = new Circle(this.scene); this.reach = new Circle(this.scene);
   }
   /** true about every n sixtieths of a second, whatever the screen's own rate */
   private on(n: number) { return Math.floor(this.b1 / n) !== Math.floor(this.b0 / n); }
@@ -70,7 +71,7 @@ export class View {
   /** how far back the camera sits: at least 12.4 m across in portrait, 13 m deep in landscape */
   private dist() { const t = Math.tan((this.cam.fov * Math.PI) / 360); return Math.max(11.3 / (2 * t * this.cam.aspect), 12.6 / (2 * t)) * this.zoom; }
   setZone(s: Sim) {
-    this.vis.clear(); this.bodies = []; this.fx.clear(); this.roofA.clear(); this.pend = []; for (const p of this.puddle) { p.removeFromParent(); p.geometry.dispose(); (p.material as THREE.Material).dispose(); } this.puddle = []; if (this.rain) { this.rain.removeFromParent(); this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose(); this.rain = null; } this.aim = null; this.guide = null; this.flashT = this.boom = this.shake = 0; this.trails = 0; for (const l of this.pool) { l.intensity = 0; l.userData.k = ""; l.userData.i = 0; } this.fx.at(this.t);
+    this.vis.clear(); this.bodies = []; this.fx.clear(); this.roofA.clear(); this.pend = []; this.flights = []; this.loud = this.loudA = 0; for (const p of this.puddle) { p.removeFromParent(); p.geometry.dispose(); (p.material as THREE.Material).dispose(); } this.puddle = []; if (this.rain) { this.rain.removeFromParent(); this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose(); this.rain = null; } this.aim = null; this.guide = null; this.flashT = this.boom = this.shake = 0; this.trails = 0; for (const l of this.pool) { l.intensity = 0; l.userData.k = ""; l.userData.i = 0; } this.fx.at(this.t);
     this.build(s);
     const e = (this.env = TIMES[s.zone.spec.biome === "galleria" ? (s.zone.spec.time === 2 ? 0 : 1) : s.zone.spec.time]); this.hemi.color.setHex(e.hemi[0]); this.hemi.groundColor.setHex(e.hemi[1]); this.hemi.intensity = e.hemi[2]; this.sun.color.setHex(e.sun[0]); this.sun.intensity = e.sun[1] * (s.zone.spec.biome === "galleria" ? 0.75 : 1); this.r.toneMappingExposure = e.exp; kitUniforms.uGlow.value = e.glow; this.lantern.intensity = e.lan;
     if (s.on("blackout")) { this.hemi.intensity *= 0.42; this.sun.intensity *= 0.3; this.lantern.intensity = 26; this.lantern.distance = 14; } else this.lantern.distance = 11;
@@ -114,11 +115,11 @@ export class View {
           const a = e.a ?? 0, dx = Math.cos(a), dz = Math.sin(a), mx = x + dx * 0.95, mz = z + dz * 0.95; this.pUp = { clip: "aim", at: this.t }; this.flashT = this.flashOn ? 0.07 : 0;
           if (e.k === "burner") { for (let i = 0; i < 3; i++) fx.p(mx, 0.95, mz, dx * 11 + (Math.random() - 0.5) * 3, 0.5, dz * 11 + (Math.random() - 0.5) * 3, -1.5, i ? 0xff8a2a : 0xffd070, 0.9, 0.16, 0.7, 0.42, 2, 1.2); break; }
           fx.burst(mx, 1, mz, e.k === "scattergun" ? 12 : 5, e.k === "scattergun" ? 9 : 5, 0xffd48a, { ang: a, cone: e.k === "scattergun" ? 0.9 : 0.5, up: 0.4, g: 2, s0: 0.09, life: 0.14 }); fx.p(mx, 1, mz, dx, 0, dz, 0, 0xffe0a0, 1, e.k === "scattergun" ? 0.55 : 0.32, 0.1, 0.07); fx.p(mx, 1, mz, dx * 1.4, 0.7, dz * 1.4, 0, 0xb0b0b0, 0.22, 0.1, 0.42, 0.6, 0);
-          if (e.r) fx.ring(x, z, 0.4, e.r, 0xf2c27a, 0.55, e.r > 12 ? 0.34 : 0.22); this.addShake(e.k === "scattergun" ? 0.2 : e.k === "thumper" ? 0.16 : e.k === "nailer" ? 0.02 : 0.05); break;
+          if (e.r) { fx.ring(x, z, 0.4, e.r, 0xf2c27a, 0.55, e.r > 12 ? 0.34 : 0.22); this.hearMe(e.r); } this.addShake(e.k === "scattergun" ? 0.2 : e.k === "thumper" ? 0.16 : e.k === "nailer" ? 0.02 : 0.05); break;
         }
         case "allyfire": { const a = e.a!, r = e.r!; fx.beam(x + Math.cos(a) * 0.7, 1, z + Math.sin(a) * 0.7, x + Math.cos(a) * r, 0.9, z + Math.sin(a) * r, 0.05, 0xffe0a0, 0.12); break; }
-        case "step": if (e.n === 2) { fx.ring(x, z, 0.3, e.r!, 0xb8d0d0, 0.5, 0.12); fx.p(x, 0.08, z, 0, 0.5, 0, 0, 0xa09888, 0.22, 0.1, 0.34, 0.5, 0); } break;
-        case "dash": fx.ring(x, z, 0.4, 3, 0xe8f0f0, 0.35, 0.4); fx.burst(x, 0.2, z, 9, 4, 0xb0a898, { add: 0, a: 0.3, s0: 0.14, s1: 0.5, life: 0.5, up: 0.4, g: 0 }); break;
+        case "step": this.hearMe(e.r ?? 2); if (e.n === 2) { fx.p(x, 0.08, z, 0, 0.5, 0, 0, 0xa09888, 0.22, 0.1, 0.34, 0.5, 0); } break;
+        case "dash": this.hearMe(9); fx.ring(x, z, 0.4, 3, 0xe8f0f0, 0.35, 0.4); fx.burst(x, 0.2, z, 9, 4, 0xb0a898, { add: 0, a: 0.3, s0: 0.14, s1: 0.5, life: 0.5, up: 0.4, g: 0 }); break;
         case "ring": { const c = e.k === "siren" ? 0xff6a4a : e.k === "musicbox" ? 0x8fd8c8 : 0xffc46a; fx.ring(x, z, 0.5, e.r!, c, 1.1, 0.9); this.later(0.25, () => fx.ring(x, z, 0.5, e.r!, c, 1.1, 0.5)); fx.burst(x, 0.4, z, 12, 5, c, { life: 0.5 }); break; }
         case "bellend": fx.burst(x, 0.3, z, 8, 3, 0xc89a5a, { add: 0, a: 0.8, s0: 0.06, s1: 0.05 }); break;
         case "clang": fx.ring(x, z, 0.4, e.r!, 0xffe6b0, 0.4, 1); this.addShake(0.12); break;
@@ -152,7 +153,7 @@ export class View {
         case "spit": break;
         case "wall": if (e.k === "shot") fx.burst(x, 1, z, 3, 2, 0xffe0b0, { s0: 0.05, life: 0.16 }); break;
         case "bounce": fx.burst(x, 0.9, z, 6, 4, 0xffe0a0, { s0: 0.06, life: 0.25 }); break;
-        case "cache": case "pickup": fx.burst(x, 0.6, z, e.t === "cache" ? 14 : 5, 2, e.k === "meds" ? 0xff9a90 : e.k === "find" ? 0x9fe0d0 : 0xffd890, { up: 2.4, g: 3, s0: 0.08, life: 0.7 }); break;
+        case "cache": case "pickup": if (e.t === "pickup" && this.flights.length < 12) this.flights.push({ n: e.k === "scrap" ? "cache_scrap" : e.k === "bronze" ? "bell_hand" : e.k === "meds" ? "g_medkit" : "cache_find", x, y: 0.4, z, t: 0, s: e.k === "bronze" ? 1.1 : e.k === "scrap" ? 0.42 : 0.7 }); fx.burst(x, 0.6, z, e.t === "cache" ? 14 : 5, 2, e.k === "meds" ? 0xff9a90 : e.k === "find" ? 0x9fe0d0 : 0xffd890, { up: 2.4, g: 3, s0: 0.08, life: 0.7 }); break;
         case "breaker": case "radio": case "poweron": fx.burst(x, 1.4, z, 16, 3, 0xaee0ff, { s0: 0.08, up: 2 }); break;
         case "gadget": if (e.k === "smoke") for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = Math.random() * 3.2; fx.p(x + Math.cos(a) * r * 0.3, 0.4, z + Math.sin(a) * r * 0.3, Math.cos(a) * r * 0.8, 0.25, Math.sin(a) * r * 0.8, 0, 0xc2ccd0, 0.34, 0.9, 2, 7 + Math.random() * 2, 0, 1.4, Math.random() * 1.2); } else if (e.k === "firebomb") fx.burst(x, 0.3, z, 24, 5, 0xff8a30, { add: 2, a: 0.9, s0: 0.35, s1: 0.9, up: 2, g: 0, life: 0.6 }); break;
         case "jobdone": case "chime": case "laststand": case "secondwind": fx.ring(s.x, s.y, 0.5, 7, 0xffdf9a, 0.8, 1); fx.burst(s.x, 0.6, s.y, 26, 5, 0xffd48a, { up: 3, s0: 0.1, life: 0.9 }); break;
@@ -164,6 +165,8 @@ export class View {
       }
     }
   }
+  /** the player made a sound that carries r meters */
+  private hearMe(r: number) { this.loud = Math.max(this.loud * 0.8, r); this.loudA = 1; }
   private onKill(e: Ev, s: Sim) {
     const x = e.x!, z = e.y!, fx = this.fx, k = e.k!, id = e.id!; if (k === "nest") { fx.burst(x, 0.7, z, 40, 6, 0x86a83a, { add: 0, a: 0.9, s0: 0.25, s1: 0.1, up: 4, g: 10, life: 0.9 }); fx.stain(x, z, 2.2, 0x4a5c22, 0.7); this.addShake(0.4); return; }
     const v = this.vis.get(id); this.bodies.push({ k: this.meshOf(k, id), x, y: z, yaw: v?.yaw ?? yaw(e.a ?? 0), t: this.t, tint: FTINT[id % FTINT.length], s: 0.95 + ((id * 37) % 13) / 100, burn: !!e.n, clip: (id & 1 ? "fall" : "fallf") as ClipName, low: k === "low" }); if (this.bodies.length > 70) this.bodies.shift();
@@ -173,7 +176,7 @@ export class View {
 
   // ================================================================ one frame
   render(s: Sim, al: number, dt: number) {
-    this.t += dt; this.frame++; this.b0 = this.b1; this.b1 += dt * 60; kitUniforms.uFade.value = 1; kitUniforms.uGlow.value = this.env.glow; this.r.toneMappingExposure = this.env.exp;  const L = (a: number, b: number) => a + (b - a) * al, x = L(s.px, s.x), z = L(s.py, s.y), fx = this.fx, T = this.t;
+    this.t += dt; this.step = dt; this.frame++; this.b0 = this.b1; this.b1 += dt * 60; kitUniforms.uFade.value = 1; kitUniforms.uGlow.value = this.env.glow; this.r.toneMappingExposure = this.env.exp;  const L = (a: number, b: number) => a + (b - a) * al, x = L(s.px, s.x), z = L(s.py, s.y), fx = this.fx, T = this.t;
     for (let i = this.pend.length - 1; i >= 0; i--) if (T >= this.pend[i].at) { this.pend[i].f(); this.pend.splice(i, 1); }
     // camera: leans toward where the player is heading, eases out as the crowd grows
     const lean = this.aim && !this.aim.faint ? 0.38 : 0, ax = lean * ((this.aim?.x ?? x) - x), az = lean * ((this.aim?.y ?? z) - z); // a long throw lands off the side of a narrow screen, so look toward it
@@ -191,7 +194,11 @@ export class View {
 
     this.drawPeople(s, al, dt, x, z); this.drawThings(s, al, x, z); this.drawLights(s, x, z, dt);
     if (this.rain) { const p = this.rain.geometry.attributes.position as THREE.BufferAttribute, a = p.array as Float32Array, snow = s.on("whiteout"), v = snow ? 2.6 : 17; for (let i = 0; i < a.length; i += 6) { let d = v * dt; a[i + 1] -= d; a[i + 4] -= d; if (snow) { d = Math.sin(T * 1.3 + i) * dt * 0.8 + dt * 2.2; a[i] += d; a[i + 3] += d; if (a[i] > 13) { a[i] -= 26; a[i + 3] -= 26; } } if (a[i + 1] < 0) { a[i + 1] += 13; a[i + 4] += 13; } } p.needsUpdate = true; this.rain.position.set(this.cx, 0, this.cz); }
-    this.arrow.visible = this.guide !== null && s.over === ""; if (this.guide !== null) { let da = this.guide - this.aimed; da -= Math.PI * 2 * Math.round(da / (Math.PI * 2)); this.aimed += da * (1 - Math.exp(-dt * 14)); const r = 1.35 + Math.sin(T * 5) * 0.1; this.arrow.scale.setScalar(1.25); this.arrow.position.set(x + Math.cos(this.aimed) * r, 0.06, z + Math.sin(this.aimed) * r); this.arrow.rotation.y = -this.aimed; } this.reticle.visible = !!this.aim && s.over === ""; if (this.aim) { this.reticle.position.set(this.aim.x, 0.07, this.aim.y); this.reticle.scale.setScalar(this.aim.r); if (!this.aim.faint) fx.beam(x, 0.12, z, this.aim.x, 0.12, this.aim.y, 0.07, 0xffd890, 0.05, 0.6); (this.reticle.material as THREE.MeshBasicMaterial).opacity = this.aim.faint ? 0.32 : 0.95; }
+    this.arrow.visible = this.guide !== null && s.over === ""; if (this.guide !== null) { let da = this.guide - this.aimed; da -= Math.PI * 2 * Math.round(da / (Math.PI * 2)); this.aimed += da * (1 - Math.exp(-dt * 14)); const r = 1.35 + Math.sin(T * 5) * 0.1; this.arrow.scale.setScalar(1.25); this.arrow.position.set(x + Math.cos(this.aimed) * r, 0.06, z + Math.sin(this.aimed) * r); this.arrow.rotation.y = -this.aimed; } this.reticle.visible = !!this.aim && s.over === ""; if (this.aim) { this.reticle.position.set(this.aim.x, 0.07, this.aim.y); this.reticle.scale.setScalar(this.aim.r);  (this.reticle.material as THREE.MeshBasicMaterial).opacity = this.aim.faint ? 0.32 : 0.95; }
+    { // how far you can be heard right now, and how far the throw in your hand would be
+      this.loudA = Math.max(0, this.loudA - dt * 1.7); this.loud = Math.max(2, this.loud - dt * 2.5); const l = this.loud, col = l < 4.5 ? 0x8fe6d2 : l < 10 ? 0xffd27a : 0xff8a4a; this.noise.set(x, z, l, col, s.over ? 0 : 0.14 + 0.42 * this.loudA, T, false);
+      const q = this.aim; if (q?.arc && !s.over) this.reach.set(q.x, q.y, q.reach!, q.faint ? 0x93a59f : 0xffd27a, 0.9, T, true); else this.reach.hide();
+    }
     this.halo.position.set(x, 0.05, z); (this.halo.material as THREE.MeshBasicMaterial).color.setHex(s.hurtT < 0.2 ? 0xff5a3a : s.mag < 0.62 ? 0x9fd8d0 : 0xffe2a8); this.halo.visible = s.over !== "down";
     fx.tick(T); this.r.render(this.scene, this.cam);
   }
@@ -208,13 +215,13 @@ export class View {
     this.sun.target.position.set(tx, ty, tz); this.sun.position.set(tx + zx * 34, ty + zy * 34, tz + zz * 34);
   }
   private drawPeople(s: Sim, al: number, dt: number, x: number, z: number) {
-    const c = this.crowd, T = this.t, L = (a: number, b: number) => a + (b - a) * al; c.begin(T); c.focusX = x; c.focusZ = z;
+    const c = this.crowd, T = this.t, L = (a: number, b: number) => a + (b - a) * al; c.begin(T); c.focusX = x; c.focusZ = z; this.marks.begin();
     // in a thick crowd only the closest few get the full model
     { let k = 0; const r = c.lodDist * c.lodDist; for (const f of s.foes) if ((f.x - x) ** 2 + (f.y - z) ** 2 < r) k++; c.lodDist = k > 14 ? Math.max(2.2, c.lodDist * 0.93) : k < 10 ? Math.min(this.q.near, Math.max(0.1, c.lodDist) * 1.03) : Math.min(c.lodDist, this.q.near); if (!this.q.near) c.lodDist = 0; }
     const seeX = 12 * this.zoom, seeZ = 17 * this.zoom;
     for (const f of s.foes) {
       if (f.k === "nest") continue; const fx = L(f.px, f.x), fz = L(f.py, f.y); let v = this.vis.get(f.id); if (!v) this.vis.set(f.id, (v = { ph: Math.random() * 3, st: f.st, at: T, yaw: yaw(f.face), seen: 0 })); v.seen = this.frame;
-      if (v.st !== f.st) { v.st = f.st; v.at = T; } let dy = yaw(f.face) - v.yaw; dy -= Math.PI * 2 * Math.round(dy / (Math.PI * 2)); v.yaw += dy * Math.min(1, dt * 14);
+      if (v.st !== f.st) { v.was = v.st; v.st = f.st; v.at = T; } let dy = yaw(f.face) - v.yaw; dy -= Math.PI * 2 * Math.round(dy / (Math.PI * 2)); v.yaw += dy * Math.min(1, dt * 14);
       if (Math.abs(fx - this.cx) > seeX || fz - this.cz > seeZ * 0.75 || this.cz - fz > seeZ * 1.4) continue;
       const m = this.meshOf(f.k, f.id), sp = Math.sqrt(f.vx * f.vx + f.vy * f.vy); let clip: ClipName = "idle", t = v.ph; const o: AddOpts = { tint: FTINT[f.id % FTINT.length], scale: (f.k === "marked" ? 1.12 : f.d.boss ? 1.1 : 0.95) + ((f.id * 37) % 13) / 100 };
       if (f.stun > 0) { clip = f.d.boss ? "stagger" : "sway"; t = f.d.boss ? Math.min(0.5, T - v.at) : T * 2.4 + f.id; }
@@ -224,7 +231,7 @@ export class View {
       else if (sp > 0.25) { clip = f.k === "low" ? "crawl" : sp > 2.5 ? "rush" : "walk"; v.ph += (dt * sp) / (clip === "rush" ? 3.6 : clip === "crawl" ? 2.4 : 1.35); t = v.ph; }
       else if (f.st === St.lure && f.prio >= 2.9) { clip = this.attrSlow(s, f) ? "sway" : f.id % 3 === 0 ? "sway" : "idle"; v.ph += dt * 1.3; t = v.ph; } else { v.ph += dt * (f.st === St.sleep ? 0.35 : 1); t = v.ph; if (f.k === "low") { clip = "crawl"; t = 0.2; } }
       if (this.env.glow > 1.3 && f.st !== St.sleep) o.flash = f.st === St.wind ? 0.36 : 0.18; if (f.hitT < 0.1) o.flash = Math.max(o.flash ?? 0, (!this.flashOn ? 0.18 : f.d.boss ? 0.3 : 0.55) * (1 - f.hitT * 10)); if (f.burn > 0) o.burn = Math.min(1, f.burn); if (f.k === "choir" && f.vuln <= 0) o.tint = 0x8090c0;
-      c.add(m, fx, 0, fz, v.yaw, clip, t, o);
+      c.add(m, fx, 0, fz, v.yaw, clip, t, o); this.mark(s, f, v, fx, fz, x, z);
     }
     if (this.frame % 120 === 0) for (const [id, v] of this.vis) if (v.seen < this.frame - 60) this.vis.delete(id);
     for (let i = this.bodies.length - 1; i >= 0; i--) { const b = this.bodies[i], a = T - b.t; if (a > 5) { this.bodies.splice(i, 1); continue; } if (Math.abs(b.x - this.cx) > seeX) continue; const d = c.dur(b.k, b.clip) - 0.02; c.add(b.k, b.x, a > 3.5 ? -(a - 3.5) * 0.12 : 0, b.y, b.yaw, b.clip, Math.min(d, a * 1.25), { tint: b.tint, scale: b.s, far: a > 0.5, fade: a > 3.6 ? Math.min(1, (a - 3.6) / 1.3) : 0, burn: b.burn ? Math.max(0, 1 - a / 3) : 0, flash: a < 0.06 ? (this.flashOn ? 0.5 : 0.15) : 0 }); }
@@ -239,7 +246,15 @@ export class View {
     if (s.hurtT < 0.12) o.flash = this.flashOn ? 0.36 : 0.22; else if (s.iT > 0 && s.over === "" && s.dashT <= 0) o.flash = this.flashOn ? 0.18 + 0.16 * Math.sin(T * 38) : 0.2; c.add(me, x, 0, z, this.pYaw, clip, pv.ph, o);
     if (!s.carry && s.over !== "down") { const uc = (o.upper ?? clip) as ClipName, ut = o.upper ? o.timeU! : pv.ph; c.handMatrix(me, uc, ut, 10, this.hm, o.twist ?? 0); this.wm.makeRotationY(this.pYaw).setPosition(x, 0, z).multiply(this.hm); const rec = s.lastShot < 0.1 ? -0.09 * (1 - s.lastShot * 10) : 0; this.wm.multiply(new THREE.Matrix4().makeScale(1.35, 1.35, 1.35).setPosition(0, 0, rec)); if (uc !== "throw") this.d(s.weapon.id, 4).mat(this.wm); }
     else if (s.carry) this.d("cell", 3).add(x + Math.sin(this.pYaw) * 0.45, 0.85, z + Math.cos(this.pYaw) * 0.45, this.pYaw, 0.9);
-    c.end();
+    c.end(); this.marks.end();
+  }
+  /** what a foe is up to, over its head: asleep, heard something, on its way to a sound, after you, about to strike */
+  private mark(s: Sim, f: FoeE, v: Vis, fx: number, fz: number, x: number, z: number) {
+    if (s.over) return; const T = this.t, a = T - v.at, d2 = (fx - x) ** 2 + (fz - z) ** 2, h = (HEAD[f.k] ?? 1.52) * (f.k === "marked" ? 1.12 : 1) + 0.42, M = this.marks, pop = a < 0.16 ? 0.4 + a * 5 : 1.2 - Math.min(0.2, (a - 0.16) * 1.4);
+    if (this.aim?.heard?.has(f.id)) { M.add(1, fx, h + 0.1, fz, 0.36, 1); return; } if (f.stun > 0) return;
+    if (f.st === St.wind) M.add(2, fx, h + 0.12, fz, 0.5 * pop, 1); else if (f.st === St.sleep) { if (d2 < 150) { const k = (T * 0.45 + f.id * 0.37) % 1; M.add(0, fx + 0.16 + k * 0.16, h - 0.22 + k * 0.34, fz, 0.17 + k * 0.13, Math.sin(k * Math.PI) * 0.95); } }
+    else if (f.st === St.lure && d2 < 260) { if (a < 1.1 && v.was !== St.lure) M.add(1, fx, h + 0.06, fz, 0.34 * pop, Math.min(1, (1.1 - a) * 4)); else if (f.prio >= 2.9 && f.id % 3 === 0) M.add(3, fx, h - 0.04, fz, 0.2, 0.9); }
+    else if (f.st === St.hunt && a < 0.75 && v.was !== St.wind && v.was !== undefined) M.add(2, fx, h + 0.06, fz, 0.36 * pop, Math.min(1, (0.75 - a) * 5));
   }
   private readable(s: Sim, al: number, x: number, z: number) {
     const G = this.glows, near = 17 * 17, lod = this.crowd.lodDist ** 2, flat = this.q.shadows < 2; let n = 0; if (!this.q.shadows && s.over !== "down") G.shade(x, z, 0.62, 0.5); for (const f of s.foes) { if (f.k === "nest") continue; const fx = f.px + (f.x - f.px) * al, fz = f.py + (f.y - f.py) * al; const dd = (fx - x) ** 2 + (fz - z) ** 2; if (dd > near || n++ > 110) continue; if (flat && (dd >= lod || !this.q.shadows)) G.shade(fx, fz, f.d.r * 0.8 + 0.3, 0.46); const h = (HEAD[f.k] ?? 1.52) * 0.97, r = f.d.r * 0.55 + 0.1, col = f.st === St.wind ? 0xff4a2a : f.st === St.lure ? 0xffd27a : f.st === St.hunt ? 0xff7a48 : 0x9fc8b8; G.add(fx + Math.cos(f.face) * r * 0.7, h * 0.97, fz + Math.sin(f.face) * r * 0.7, f.st === St.wind ? 0.4 : 0.17, col, f.st === St.sleep ? 0.18 : f.st === St.wind ? 0.95 : 0.55); }
@@ -263,6 +278,8 @@ export class View {
     for (const q of s.traps) { if (q.k === "smoke") { if (this.some(0.2)) { const a = Math.random() * 6.28, r = Math.random() * q.r; fx.p(q.x + Math.cos(a) * r, 0.5, q.y + Math.sin(a) * r, 0, 0.15, 0, 0, 0xc2ccd0, 0.26, 1, 1.7, 2, 0, 0.5); } } else this.d("g_" + q.k, 8).add(q.x, 0, q.y, q.k === "barricade" && q.r ? Math.PI / 2 : 0, q.k === "caltrops" ? 2.6 : q.k === "mine" ? 1.5 : 1.3); if (q.k === "mine") G.add(q.x, 0.25, q.y, 0.4, 0xff4a3a, Math.floor(T * 3) % 2 ? 0.9 : 0.1); }
     for (const p of s.shots) { const px = L(p.px, p.x), pz = L(p.py, p.y); if (p.k === "shot") { const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy) || 1, len = p.w === "crossbow" ? 0.9 : 1.1; fx.beam(px - (p.vx / v) * len, 0.98, pz - (p.vy / v) * len, px, 0.98, pz, p.w === "crossbow" ? 0.045 : 0.06, p.crit ? 0xff9a5a : p.w === "nailer" ? 0xd8e8f0 : 0xffdf9a, 0.06, 0.9); } else if (p.k === "saw") { this.d("sawblade", 8).add(px, 0.8, pz, T * 30, 1.5); G.add(px, 0.8, pz, 0.7, 0xffd8a0, 0.35); } else if (p.k === "lob") { const k = p.age / p.T; this.d("g_smoke", 8).add(px, 1 + Math.sin(k * Math.PI) * 2.4 - k, pz, T * 8, 0.9, T * 6); if (this.on(2)) fx.p(px, 1 + Math.sin(k * Math.PI) * 2.4 - k, pz, 0, 0.2, 0, 0, 0xffb870, 0.7, 0.13, 0.03, 0.3); } else if (p.k === "spit") { G.add(px, 0.95, pz, 0.6, 0xb8e84a, 1); if (this.on(2)) fx.p(px, 0.95, pz, 0, 0, 0, 4, 0x9ac83a, 0.8, 0.12, 0.03, 0.35, 0); } }
     for (const q of s.picks) { const n = q.k === "scrap" ? "cache_scrap" : q.k === "bronze" ? "bell_hand" : q.k === "meds" ? "g_medkit" : "cache_find"; this.d(n, 30).add(q.x, 0.18 + Math.abs(Math.sin(T * 3 + q.id)) * 0.12, q.y, T * 1.6 + q.id, q.k === "bronze" ? 1.1 : q.k === "scrap" ? 0.42 : 0.7); G.add(q.x, 0.3, q.y, 0.7, q.k === "bronze" ? 0xffb04a : 0xe8dcc0, 0.4); }
+    for (let i = this.flights.length - 1; i >= 0; i--) { const q = this.flights[i]; q.t += this.step; const k = q.t / 0.3; if (k >= 1) { this.flights.splice(i, 1); continue; } const e = k * k; this.d(q.n, 30).add(q.x + (x - q.x) * e, q.y + (1.1 - q.y) * e + Math.sin(k * Math.PI) * 0.9, q.z + (z - q.z) * e, T * 9, q.s * (1 - e * 0.5)); }
+    if (this.aim?.arc) { const A = this.aim, D = Math.hypot(A.x - x, A.y - z), N = Math.max(5, Math.min(18, Math.round(D * 1.7))), top = 0.8 + D * 0.2; for (let i = 1; i < N; i++) { const k = (i + (T * 1.6) % 1) / N; if (k >= 1) continue; G.add(x + (A.x - x) * k, 1.1 * (1 - k) + 0.1 + Math.sin(k * Math.PI) * top, z + (A.y - z) * k, 0.2, A.faint ? 0x9aa8a4 : 0xffd27a, 1); } G.add(A.x, 0.08, A.y, 1.6, A.faint ? 0x7a8884 : 0xffb84a, 0.7, true); }
     for (const c of s.caches) { const n = c.k === "meds" ? "cache_meds" : c.k === "find" ? "cache_find" : "cache_scrap"; if (!c.open) { this.d(n, 12).add(c.x, 0, c.y, c.x * 3, 1.15); const dd = (c.x - x) ** 2 + (c.y - z) ** 2; if (dd < 60 || s.revealed) G.add(c.x, 0.6, c.y, 1.1, c.k === "meds" ? 0xff7a6a : c.k === "find" ? 0x7fe0cc : 0xffd08a, 0.4 + Math.sin(T * 4) * 0.18); } }
     for (const q of s.sites) {
       const act = !q.done; if (q.k === "breaker") { this.d("breaker", 4).add(q.x, 0, q.y); G.add(q.x, 1.5, q.y + 0.4, q.done ? 1 : 0.8, q.done ? 0x6fe08a : 0xffb03a, act ? 0.5 + Math.sin(T * 5) * 0.3 : 0.7); if (q.done && s.t < q.on && this.on(26)) fx.ring(q.x, q.y, 0.6, 8, 0xffd070, 0.8, 0.6); }

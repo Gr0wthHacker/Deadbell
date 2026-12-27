@@ -24,3 +24,9 @@ export function target(s: Sim): { x: number; y: number; d: number; a: number } |
 function clear(s: Sim, x: number, y: number): boolean {
   const dx = x - s.x, dy = y - s.y, n = Math.ceil(Math.hypot(dx, dy) / 0.3); for (let i = 1; i < n; i++) { const c = s.cell(s.x + (dx * i) / n, s.y + (dy * i) / n); if (s.solid[c]) return false; } return true;
 }
+/** Everyone who would hear a sound made at a point, by the same rule the simulation uses. */
+export function hearers(s: Sim, x: number, y: number, r: number): Set<number> {
+  const out = new Set<number>(), thin = s.on("thinwalls");
+  for (const f of s.foes) { if (f.dead || f.k === "nest" || f.stun > 0) continue; const R = r * (f.st === 0 ? 0.6 : 1) * (f.d.hear > 1 ? Math.min(1.7, 0.7 + f.d.hear * 0.3) : f.d.hear), d2 = (f.x - x) ** 2 + (f.y - y) ** 2; if (d2 > R * R || (d2 > R * R * 0.4225 && !thin && !s.los(x, y, f.x, f.y))) continue; out.add(f.id); }
+  return out;
+}

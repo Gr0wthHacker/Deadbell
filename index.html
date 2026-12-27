@@ -11,7 +11,9 @@
 html,body{margin:0;height:100%;background:#0e1718;color:#f2e8d8;overflow:hidden;overscroll-behavior:none}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #ui{position:fixed;inset:0;overflow:auto;background:#0e1718;-webkit-overflow-scrolling:touch}
-#ui.clear{background:none}
+#ui.clear{background:none;touch-action:pan-y}
+#ui.clear .scr:not(.home)::before{display:none}
+#ui.clear .scr{-webkit-user-select:none;user-select:none}
 #play{position:fixed;inset:0;overflow:hidden;touch-action:none}
 #play .pad{position:absolute;inset:0;touch-action:none}
 [hidden]{display:none!important}

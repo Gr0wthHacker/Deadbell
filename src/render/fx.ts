@@ -1,5 +1,6 @@
 /** Sparks, smoke, rings, beams and stains. Each kind is one draw call; the GPU moves them, the CPU only writes births. */
 import * as THREE from "three";
+import type { Canvasish } from "./ground";
 
 class Pool {
   mesh: THREE.Mesh; private i = 0; private attrs: Record<string, THREE.InstancedBufferAttribute> = {}; private lo = 1e9; private hi = -1; 
@@ -77,4 +78,32 @@ export class Glows {
   /** floor: lies flat as a pool of light */
   add(x: number, y: number, z: number, r: number, col: number, a: number, floor = false) { if (this.n >= this.max) return; const c = this.col.setHex(col); this.p.setXYZW(this.n, x, y, z, r); this.c.setXYZW(this.n, c.r, c.g, c.b, floor ? -a : a); this.n++; }
   end() { this.g.instanceCount = this.n; this.mesh.visible = this.n > 0; if (!this.n) return; for (const a of [this.p, this.c]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = true; } }
+}
+/** One steady circle on the floor with a line of even width, whatever its size. */
+export class Circle {
+  private mesh: THREE.Mesh; private u = { uR: { value: 1 }, uC: { value: new THREE.Color() }, uA: { value: 0 }, uT: { value: 0 }, uD: { value: 0 } };
+  constructor(scene: THREE.Object3D) {
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ ...PRE, depthTest: false, uniforms: this.u, vertexShader: `varying vec2 vP; uniform float uR; void main(){ vP=position.xz*(uR+.3); gl_Position=projectionMatrix*viewMatrix*vec4(modelMatrix[3].x+vP.x,.06,modelMatrix[3].z+vP.y,1.); }`,
+      fragmentShader: `varying vec2 vP; uniform float uR; uniform vec3 uC; uniform float uA; uniform float uT; uniform float uD; void main(){ float d=length(vP), w=.075, a=smoothstep(w,w*.35,abs(d-uR)); if(uD>.5){ float n=floor(uR*3.)*2.; a*=smoothstep(.42,.5,abs(fract(atan(vP.y,vP.x)/6.2832*n+uT*.4)-.5)+.12); } a+=(uD>.5?.07:.035)*smoothstep(uR+.02,uR-.02,d)*smoothstep(uR*.2,uR,d); a*=uA; if(a<.004)discard; gl_FragColor=vec4(uC*a,a*.5);\n#include <colorspace_fragment>\n}` }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 6; this.mesh.visible = false; scene.add(this.mesh);
+  }
+  set(x: number, z: number, r: number, col: number, a: number, t: number, dash: boolean) { this.mesh.visible = a > 0.01; this.mesh.position.set(x, 0, z); this.u.uR.value = r; this.u.uC.value.setHex(col); this.u.uA.value = a; this.u.uT.value = t; this.u.uD.value = dash ? 1 : 0; }
+  hide() { this.mesh.visible = false; }
+}
+type Paper = { make: (w: number, h: number) => Canvasish; tex: (c: Canvasish) => THREE.Texture };
+/** Small signs over heads, from one painted strip: 0 asleep, 1 ear, 2 after you, 3 drawn to a bell. */
+export class Marks {
+  private n = 0; private g: THREE.InstancedBufferGeometry; private p: THREE.InstancedBufferAttribute; private k: THREE.InstancedBufferAttribute; private mesh: THREE.Mesh; private max = 70;
+  constructor(scene: THREE.Object3D, paper: Paper) {
+    const S = 96, cv = paper.make(S * 4, S), c = cv.getContext("2d")!; c.lineCap = c.lineJoin = "round"; const cell = (i: number, f: () => void) => { c.save(); c.translate(i * S, 0); f(); c.restore(); }, line = (w: number, col: string, f: () => void) => { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); f(); c.stroke(); };
+    cell(0, () => { const z = () => { c.moveTo(28, 26); c.lineTo(68, 26); c.lineTo(28, 70); c.lineTo(68, 70); }; line(24, "#0b1517", z); line(12, "#bfe4ec", z); });
+    cell(1, () => { c.beginPath(); c.arc(48, 48, 42, 0, 7); c.fillStyle = "#2a1702"; c.fill(); c.beginPath(); c.arc(48, 48, 36, 0, 7); c.fillStyle = "#f3b03c"; c.fill(); const e = () => { c.moveTo(34, 44); c.bezierCurveTo(32, 22, 64, 20, 63, 42); c.bezierCurveTo(62, 54, 52, 54, 51, 64); c.bezierCurveTo(50, 74, 38, 74, 37, 64); }; line(8, "#2a1702", e); line(6, "#2a1702", () => { c.moveTo(43, 43); c.bezierCurveTo(43, 34, 54, 34, 53, 43); c.lineTo(48, 50); }); });
+    cell(2, () => { const t = () => { c.moveTo(48, 10); c.lineTo(86, 80); c.lineTo(10, 80); c.closePath(); }; c.beginPath(); t(); c.fillStyle = "#e8391c"; line(14, "#2a0601", t); c.fill(); line(4, "#ff9a78", t); line(10, "#fff3dc", () => { c.moveTo(48, 36); c.lineTo(48, 54); }); c.beginPath(); c.arc(48, 69, 5.500, 0, 7); c.fillStyle = "#fff3dc"; c.fill(); });
+    cell(3, () => { const b = () => { c.moveTo(18, 70); c.bezierCurveTo(32, 60, 24, 22, 48, 20); c.bezierCurveTo(72, 22, 64, 60, 78, 70); c.closePath(); }; line(12, "#2a1702", b); c.beginPath(); b(); c.fillStyle = "#f3b03c"; c.fill(); c.beginPath(); c.arc(48, 78, 8, 0, 7); c.fillStyle = "#c27a1c"; c.fill(); });
+    const map = paper.tex(cv), b = quad(); map.colorSpace = THREE.NoColorSpace; /* painted in screen colors, so they go out untouched */ this.g = new THREE.InstancedBufferGeometry(); this.g.index = b.index; this.g.setAttribute("position", b.attributes.position); this.p = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4); this.k = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 2), 2); for (const a of [this.p, this.k]) a.setUsage(THREE.DynamicDrawUsage); this.g.setAttribute("aP", this.p); this.g.setAttribute("aK", this.k);
+    this.mesh = new THREE.Mesh(this.g, new THREE.ShaderMaterial({ ...PRE, depthTest: false, uniforms: { map: { value: map } }, vertexShader: `attribute vec4 aP; attribute vec2 aK; varying vec2 vUv; varying float vA; void main(){ vUv=vec2((position.x*.5+.5+aK.x)*.25,position.y*.5+.5); vA=aK.y; vec4 m=viewMatrix*vec4(aP.xyz,1.); m.xy+=position.xy*aP.w; gl_Position=projectionMatrix*m; }`, fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vA; void main(){ vec4 t=texture2D(map,vUv); float a=t.a*vA; if(a<.02)discard; gl_FragColor=vec4(t.rgb*a,a); }` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 14; scene.add(this.mesh);
+  }
+  begin() { this.n = 0; }
+  add(cell: number, x: number, y: number, z: number, r: number, a: number) { if (this.n >= this.max) return; this.p.setXYZW(this.n, x, y, z, r); this.k.setXY(this.n, cell, a); this.n++; }
+  end() { this.g.instanceCount = this.n; this.mesh.visible = this.n > 0; if (!this.n) return; for (const a of [this.p, this.k]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; } }
 }

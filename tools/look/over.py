@@ -9,14 +9,21 @@ root = os.path.join(os.path.dirname(__file__), "../..")
 css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild")) + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-V = {m[1]: m[2].strip() for m in re.finditer(r"--([\w-]+):\s*([^;}]+)[;}]", css)}
+V = {m[1]: m[2].strip() for r in re.finditer(r":root\s*\{([^}]*)\}|\.hud \{([^}]*)\}", css) for m in re.finditer(r"--([\w-]+):\s*([^;}]+)(?:;|$)", (r[1] or r[2]).strip())}
+OWN = ("fam", "tier", "p", "ink", "muted", "print2")  # set again further down the page: left to the cascade
 V["t"] = "1"; V["b"] = "1"; V["k"] = "1"
-land = W > H
-if land:
-    m = re.search(r"@media \(min-aspect-ratio: 1/1\) \{(.*?\})\s*\}", css, re.S); css = css.replace(m[0], m[1])
-css = re.sub(r"@media[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+V["t"] = os.environ.get("TEXT", "1"); V["b"] = os.environ.get("BTN", "1"); KEYS = bool(os.environ.get("MOUSE"))
+def yes(q):
+    """does this window match a media query"""
+    for part in q.split(" and "):
+        m = re.search(r"\((min|max)-(aspect-ratio|width|height):\s*([\d./]+)", part)
+        if not m: return False
+        v = eval(m[3]); have = {"aspect-ratio": W / H, "width": W, "height": H}[m[2]]
+        if (have < v) if m[1] == "min" else (have > v): return False
+    return True
+css = re.sub(r"@media\s*([^{]+)\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", lambda m: m[2] if yes(m[1]) else "", css)
 css = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
-css = re.sub(r"animation[^;:]*:[^;}]+", "", css)
+css = re.sub(r"animation[^;:{}]*:[^;}]+", "", css)
 css = css.replace('url("/assets', f'url("file://{os.path.abspath(root)}/public/assets')
 def px(v):
     v = v.strip(); m = re.fullmatch(r"(-?[\d.]+)(px|vw|vh|dvh|)", v)
@@ -25,7 +32,7 @@ def px(v):
 def ev(c):
     for _ in range(12):
         n = re.sub(r"env\([^(),]+,\s*([^()]+)\)", r"\1", c)
-        n = re.sub(r"var\(--([\w-]+)(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)", lambda m: V.get(m[1], m[2] or "0") if m[1] not in ("fam", "tier", "p") else (m[2] or "0"), n)
+        n = re.sub(r"var\(--([\w-]+)(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)", lambda m: m[0] if m[1] in OWN else V.get(m[1], m[2] or "0"), n)
         def f(m):
             a = [px(x) for x in m[2].split(",")]
             return m[0] if None in a else f"{(min if m[1]=='min' else max)(a):.1f}px"
@@ -49,10 +56,11 @@ for name in names:
     h = open(f"{d}/{name}.html").read()
     h = re.sub(r"<canvas[^>]*></canvas>", "", h)
     for t in ("hp", "xp"): pass
+    h = re.sub(r'<span class="th"><img src="assets/pic/([a-z_]+)\.webp"', lambda m: m[0] if os.path.exists(f"{root}/public/assets/pic/{m[1]}.webp") else m[0].replace('class="th"', 'class="th nopic"'), h)
+    h = re.sub(r'<img src="assets/pic/([a-z_]+)\.webp"[^>]*>', lambda m: m[0] if os.path.exists(f"{root}/public/assets/pic/{m[1]}.webp") else '', h)
     h = h.replace("<button", "<xb").replace("</button>", "</xb>").replace("currentColor", "#f2e8d8").replace('class="a"', 'stroke="#d99a4e"')
     h = ev(h).replace('src="assets', f'src="file://{os.path.abspath(root)}/public/assets')
-    h = re.sub(r'class="cd">', 'class="cd" fill="none" stroke-width="5">', h).replace('class="tr" cx', 'stroke="#4b5a5a" cx').replace('class="fg" cx', 'stroke="#d99a4e" cx')
-    doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{css}{page}</style><body>{h}</body>").write_pdf())
+    doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{css}{page}</style><body><div class='{"keys" if KEYS else ""}'>{h}</div></body>").write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
     ui = Image.frombytes("RGBA", (p.width, p.height), p.samples)
     bg = Image.open(f"{d}/{name}.png").convert("RGBA").resize(ui.size)

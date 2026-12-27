@@ -1,21 +1,26 @@
-import { BRACKETS, bracketOf, GUILD_LINE } from "../../core/guild";
-import { BOARDS, parFor, parKey, showValue, type BoardId, type BoardView } from "../../core/boards";
+import { BRACKETS, bracketOf, GUILD_LINE, RAID_TRIES, WAR_TRIES, type Banner } from "../../core/guild";
+import { BOARDS, LOWER_WINS, parFor, parKey, showValue, type BoardId, type BoardView, type Row } from "../../core/boards";
 import { eventsNow, TITLES, type GameEvent, type SoloEvent } from "../../core/events";
 import { power } from "../../core/meta";
+import { hashStr } from "../../core/rng";
+import { pic } from "../pics";
 import type { App } from "./app";
 import { h, ic, n, screen, trouble, until } from "./dom";
-import { fightRaid, owedPanel } from "./guild";
+import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
 
 /** Starts a ranked solo event, or practice when the tries are used. */
 async function startSolo(app: App, id: SoloEvent): Promise<void> { const left = id === "night" ? null : await app.provider.triesLeft(id, app.save, app.now()); app.play({ mode: id }, left === 0); }
-const tries = (x: number, what = "") => `${x} ${what}${x === 1 ? "try" : "tries"} left`;
+const MODE: Record<string, string> = { daily: "mode_daily", hush: "job_still", weekly: "mode_weekly", night: "mode_night", deep: "mode_deep", ladder: "mode_war", war: "mode_war", raid: "mode_raid", season: "room_trophies" };
+const TRIES: Partial<Record<string, number>> = { daily: 1, hush: 1, weekly: 3, war: WAR_TRIES, raid: RAID_TRIES };
+const kit = (same: boolean) => h("span.g-kit", { class: same ? "same" : "own" }, same ? "Same kit for all" : "Your gear counts");
 
 // ------------------------------------------------------------------ everything that is on, in one place
 export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Record<SoloEvent, BoardView>>): Promise<void> {
   const s = app.save, now = app.now(), g = app.guild, br = bracketOf(power(s, app.hall)), par = (b: SoloEvent) => parFor(b, parKey(b, now, br)), again = () => void mountEvents(root, app), v = seen ?? {};
   const list = eventsNow(now, g, s.id, { daily: v.daily?.left ?? null, weekly: v.weekly?.left ?? null }, { daily: par("daily"), weekly: par("weekly"), night: par("night") }, (b, x) => showValue(b, x)), solo = (e: GameEvent) => (e.id === "daily" || e.id === "weekly" || e.id === "night" ? e.id : null);
+  const first = list.find((e) => e.open && e.id !== "season" && e.left !== 0 && (solo(e) || (g && s.lineOpen >= GUILD_LINE)))?.id;
   const button = (e: GameEvent): HTMLElement => {
-    const b = (t: string, go: () => void, off = false) => h("button.side", { disabled: off, "aria-label": `${t}: ${e.name}`, onclick: go }, t), id = solo(e);
+    const b = (t: string, go: () => void, off = false) => h("button", { class: e.id === first ? "main go" : "side", disabled: off, "aria-label": `${t}: ${e.name}`, onclick: go }, t), id = solo(e);
     if (id) return b(e.left === 0 ? "Practice" : "Play", () => void startSolo(app, id));
     if (s.lineOpen < GUILD_LINE) return b(`Opens at line ${GUILD_LINE}`, () => {}, true);
     if (!g) return b("Join a guild", () => app.go("guild"));
@@ -25,13 +30,13 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
   };
   const card = (e: GameEvent) => {
     const id = solo(e), you = id ? v[id]?.you ?? null : null, best = you ? you.value : -1, steps = id ? par(id).map((p) => p.value).sort((a, b) => a - b) : [];
-    const trial = e.left === null ? (id === "night" ? "No limit on tries" : "") : e.left > 0 ? tries(e.left, id ? "ranked " : "") : id ? "Ranked tries used" : e.id === "raid" ? "Both tries used today" : "All tries used";
-    return h("section.panel.event", { "aria-label": e.name }, h("div.line.fold", null, h("div.plate", null, ic(e.icon)), h("div.grow", null, h("h2", { style: "margin:0" }, e.name), h("p.small.gold", null, e.open ? `Ends in ${until(e.ms)}` : `Opens in ${until(e.ms)}`)), button(e)),
-      h("p", { style: "margin-top:10px" }, `${e.what}.`), h("p.small.muted", null, [e.kit, trial, you && `Your best is ${you.show}`].filter(Boolean).join(". ")), e.state && h("p.small", null, e.state + (e.id === "war" && g?.war?.rival.bot ? ", run by the game" : "")),
-      h("ul.prizes", null, e.prizes.map((p, i) => { const won = id !== null && best >= steps[i]; return h("li", { class: won ? "won" : "" }, h("span", null, p.need), h("b", null, won ? ic("check", 16, "Won") : null, `${n(p.marks)} marks`, p.title && h("span.gold", null, `, title ${TITLES[p.title].name}`))); })));
+    const trial = e.left === null ? (id === "night" ? h("span.g-chip", null, "No limit on tries") : null) : e.open ? pips(e.left, TRIES[e.id] ?? e.left, `${id ? "ranked " : ""}${e.left === 1 ? "try" : "tries"} left${e.id === "raid" ? " today" : ""}`) : null;
+    return h("section.g-card.g-event", { class: `fr-plate ${e.id === "raid" ? "fr-red" : e.open ? "" : "fr-dark"}`, "aria-label": e.name }, h("div.g-art", null, pic(MODE[e.id], 112)), h("div.g-words", null, h("h2", null, e.name), clockChip(e.open ? `${until(e.ms)} left` : `Opens in ${until(e.ms)}`), kit(e.kit.startsWith("Same"))),
+      h("div.g-all", null, h("p", null, `${e.what}.`), e.state && h("p.gold", null, e.state + (e.id === "war" && g?.war?.rival.bot ? ", run by the game" : "")), (trial || you) && h("div.g-chips", null, trial, you && h("span.g-chip", null, `Your best: ${you.show}`)),
+        h("ul.g-prizes", null, e.prizes.map((p, i) => { const won = id !== null && best >= steps[i]; return h("li.g-prize", { class: won ? "fr-ticket-used" : p.title ? "fr-ticket-gold" : "fr-ticket" }, h("span", null, p.need), h("b", null, won ? ic("check", 20, "Won") : pic("marks", 24), n(p.marks), h("span.sr", null, " marks")), p.title && h("span.gold", null, `${TITLES[p.title].name} title`)); })), button(e)));
   };
   const on = list.filter((e) => e.open), later = list.filter((e) => !e.open);
-  screen(root, app, { title: "Contests", sub: "What is on now, and what you can win", back: "boards", tab: "boards" },
+  screen(root, app, { title: "Contests", sub: "What is on now, and what you can win", back: "boards", tab: "boards", cls: `g ${seen ? "g-calm" : ""}` },
     owedPanel(root, app, again), on.map(card), later.length > 0 && [h("h2", null, "Later"), later.map(card)],
     h("p.note", null, "Prizes are marks for the guild hall, titles, and a trim on the guild's banner for a top three season. Gear and Power are never prizes, and nothing here is sold. All times follow UTC."));
   if (seen) return;
@@ -42,23 +47,45 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
 }
 
 // ------------------------------------------------------------------ leaderboards
+const METAL = ["#c9764a", "#d5dde0", "#f0b94a"], METAL_NAME = ["Bronze", "Silver", "Brass"];
+/** A bell to ring by beating a target. Dark until it is rung. */
+function bell(i: number, rung: boolean): HTMLElement { const t = h("span.g-bellpic", { class: rung ? "rung" : "" }), c = rung ? METAL[i] : "#2c3d3c"; t.innerHTML = `<svg viewBox="0 0 48 50" width="58" height="60" aria-hidden="true"><path d="M24 3v5" stroke="${METAL[i]}" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="43" r="5" fill="${c}" stroke="${METAL[i]}" stroke-width="2.5"/><path d="M7 38c5-4 5-9 6-17 1-9 5-13 11-13s10 4 11 13c1 8 1 13 6 17z" fill="${c}" stroke="${METAL[i]}" stroke-width="2.5" stroke-linejoin="round"/><path d="M17 20c.6-4.500 2-6.500 4.500-7.500" stroke="#fff" stroke-opacity="${rung ? 0.7 : 0.15}" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`; return t; }
+/** A guild's banner on a board. Guilds start with this one, so it is right unless they changed it and the row does not say. */
+const flagOf = (r: Row, app: App, size: number) => { const x = hashStr(r.id), b: Banner = r.id === app.guild?.id ? app.guild.banner : r.banner ?? { shape: x % 6, ink: (x >>> 4) % 6, ground: (x >>> 8) % 6, mark: (x >>> 12) % 8 }; return banner({ banner: b, trophies: r.id === app.guild?.id ? app.guild.trophies : undefined }, size); };
+/** How far the next place is, in words. */
+function gap(id: BoardId, me: Row, next: Row | undefined, name: string): string {
+  if (!next) return "";
+  const d = Math.abs(next.value - me.value), low = LOWER_WINS[id];
+  if (id === "night") return `${n(Math.max(1, d))} ${Math.round(d) === 1 ? "second" : "seconds"} behind ${name}`;
+  if (id === "deep") { const deep = Math.floor(next.value / 1e6) - Math.floor(me.value / 1e6); return deep > 0 ? `${deep} deeper to pass ${name}` : `${n(d)} points behind ${name}`; }
+  if (id === "raid") { const tier = Math.floor(next.value / 1e9) - Math.floor(me.value / 1e9); return tier > 0 ? `${tier} ${tier === 1 ? "tier" : "tiers"} behind ${name}` : `${n(d)} damage behind ${name}`; }
+  return d === 0 ? `Level with ${name}` : low ? `${n(d)} too loud to pass ${name}` : `${n(d)} behind ${name}`;
+}
 export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "daily", back: 0 | 1 = 0): Promise<void> {
-  const d = BOARDS.find((b) => b.id === id)!, group = d.kind, now = app.now(), list = h("div.rows", null, h("div", null, "Loading scores")), foot = h("p.note"), mine = h("div"), daily = id === "daily" || id === "hush", past = daily || id === "weekly" || id === "night";
+  const d = BOARDS.find((b) => b.id === id)!, group = d.kind, guilds = group === "guild", now = app.now(), body = h("div.g-board", null, h("p.note", null, "Loading scores")), foot = h("p.note"), mine = h("div.g-chips"), daily = id === "daily" || id === "hush", past = daily || id === "weekly" || id === "night";
   const groups = [["equal", "Same kit"], ["power", "Your gear"], ["guild", "Guilds"]] as const;
   const start = () => (id === "deep" ? app.go("lines") : void startSolo(app, id === "hush" ? "daily" : (id as SoloEvent)));
-  screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "You are ranked with players of similar Power" : "Guilds of similar Power", tab: "boards" },
-    h("button.panel.line.wideb", { onclick: () => app.go("events") }, ic("trophy"), h("div.grow", null, h("h3", null, "Contests"), h("p.small.muted", null, "What is on now, and what you can win")), ic("next", 18)),
-    h("div.tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),
-    h("div.pair", { style: "margin-bottom:12px" }, BOARDS.filter((b) => b.kind === group).map((b) => h("button.side.tight", { "aria-pressed": b.id === id, class: b.id === id ? "chosen" : "quiet", onclick: () => mountBoards(root, app, b.id) }, b.name))),
-    h("div.panel", null, h("p", null, `${d.line}.`), h("p.small.muted", null, `Ranked by ${d.by.toLowerCase()}. ${d.tries}`), mine, group !== "guild" && !back && h("button.main", { style: "margin-top:12px", onclick: start }, id === "deep" ? "Go to the Deep Line" : `Play the ${id === "hush" ? "Daily Bell" : d.name}`)),
-    past && h("div.pair", { style: "margin-bottom:10px" }, ([0, 1] as const).map((b) => h("button.side.tight", { "aria-pressed": b === back, class: b === back ? "chosen" : "quiet", onclick: () => mountBoards(root, app, id, b) }, daily ? (b ? "Yesterday" : "Today") : b ? "Last week" : "This week"))),
-    list, foot);
+  const play = h("button.main.go", { onclick: start }, id === "deep" ? "Go to the Deep Line" : `Play the ${id === "hush" ? "Daily Bell" : d.name}`);
+  screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Prizes")) },
+    h("div.tabs.g-tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),
+    h("div.g-picks", { role: "group", "aria-label": "Boards" }, BOARDS.filter((b) => b.kind === group).map((b) => h("button", { "aria-pressed": b.id === id, class: b.id === id ? "sel" : "", onclick: () => mountBoards(root, app, b.id) }, pic(MODE[b.id], 52), h("span", null, b.name.replace(/^Guild (.)/, (_, c: string) => c.toUpperCase()))))),
+    h("section.g-head.fr-plate", null, h("p", null, `${d.line}.`), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && play),
+    past && h("div.g-blinds", { role: "group", "aria-label": "Which board" }, ([0, 1] as const).map((b) => h("button", { "aria-pressed": b === back, class: b === back ? "sel" : "", onclick: () => mountBoards(root, app, id, b) }, daily ? (b ? "Yesterday" : "Today") : b ? "Last week" : "This week"))),
+    body, foot);
   let v: BoardView;
-  try { v = await app.provider.board(id, app.save, now, back); } catch (e) { list.replaceChildren(trouble((e as Error).message, () => void mountBoards(root, app, id, back))); return; }
-  if (v.left !== null) mine.replaceChildren(h("p.small.gold", { style: "margin-top:6px" }, v.left > 0 ? tries(v.left, "ranked ") : "Ranked tries used. You can still practice"));
-  const real = v.rows.some((r) => !r.par);
-  list.replaceChildren(...(back && !real ? [h("div", null, "Nobody was ranked")] : v.rows.length ? v.rows.map((r) => h("div", { class: `${r.you ? "you" : ""} ${app.watch && r.replay ? "fold" : ""}`, style: "--w:80px" }, h("span.rank", null, r.par ? "" : r.rank), h("div.grow", null, h("h3", { class: r.par ? "muted" : "" }, r.name), r.you ? h("p.small.muted", null, group === "guild" ? "Your guild" : "You") : r.par ? h("p.small.muted", null, "A target to beat") : r.bot && h("p.small.muted", null, "Practice guild, run by the game")),
-    h("b.num", { class: r.par ? "muted" : "" }, r.show), app.watch && r.replay && h("button.side.watch", { "aria-label": `Watch ${r.you ? "your run" : r.name}`, onclick: () => app.watch!(id, v.key, r.id) }, ic("replay", 20), "Watch"))) : [h("div", null, "No scores yet. Yours could be the first")]));
-  foot.textContent = [v.note, v.bracket && `Your bracket is ${BRACKETS[v.bracket].name}`, app.watch && app.provider.online && past && !back && "Other players' runs can be watched once the board closes"].filter(Boolean).join(". ") + ".";
+  try { v = await app.provider.board(id, app.save, now, back); } catch (e) { const t = trouble((e as Error).message, () => void mountBoards(root, app, id, back)); t.classList.add("panel"); body.replaceChildren(t); return; }
+  const lim = TRIES[id]; mine.replaceChildren(...(v.left !== null && lim ? [pips(v.left, lim, v.left === 1 ? "ranked try left" : "ranked tries left")] : !guilds && !back ? [h("span.g-chip", null, "No limit on tries")] : []));
+  if (v.left === 0) play.textContent = "Practice this one";
+  const low = LOWER_WINS[id], pars = v.rows.filter((r) => r.par).sort((a, b) => (low ? b.value - a.value : a.value - b.value)), real = v.rows.filter((r) => !r.par).map((r, i) => (pars.length ? { ...r, rank: i + 1 } : r)), you = real.find((r) => r.you) ?? v.you, beat = (r: Row) => !!you && (low ? you.value <= r.value : you.value >= r.value);
+  const kind = (r: Row) => (r.you ? (guilds ? "Your guild" : "You") : r.bot ? "Practice guild, run by the game" : ""), face1 = (r: Row, size: number) => (guilds ? flagOf(r, app, size) : face(r.id, app, size)), short = (r: Row) => (r.bot ? bare(r.name) : r.name);
+  const watch = (r: Row, small = false) => app.watch && r.replay && h("button", { class: small ? "iconbtn" : "side watch", "aria-label": `Watch ${r.you ? "your run" : r.name}`, onclick: () => app.watch!(id, v.key, r.id) }, ic("replay", small ? 24 : 20), !small && "Watch");
+  const top = real.length > 1 ? real.slice(0, 3) : [], rest = real.slice(top.length).filter((r) => top.length || !r.you), next = pars.find((r) => !beat(r)), at = you ? real.findIndex((r) => r.id === you.id) : -1, above = at > 0 && real[at - 1].rank === you!.rank - 1 ? real[at - 1] : undefined;
+  const chase = you ? (above ? gap(id, you, above, short(above)) : at === 0 && real.length > 1 ? `Ahead of ${short(real[1])}` : next && !back ? `${METAL_NAME[pars.indexOf(next)]} bell next: ${next.show}` : pars.length ? "Every bell is rung" : "") : "";
+  const podium = top.length > 1 && h("ol.g-podium", { "aria-label": "Top three" }, [1, 0, 2].filter((i) => top[i]).map((i) => { const r = top[i]; return h("li", { class: `p${i + 1} ${r.you ? "you" : ""}` }, face1(r, guilds ? (i ? 60 : 80) : i ? 58 : 76), h("b.g-name", null, short(r)), h("b.num", null, r.show), r.bot ? h("span.small", null, "Practice guild") : r.you && h("span.small.gold", null, kind(r)), h("div.g-step", null, i + 1), !r.you && watch(r)); }));
+  const bells = pars.length > 0 && h("section.g-bells.fr-plate.fr-dark", { "aria-label": "Bells to ring" }, h("div", null, pars.map((r, i) => h("div", { class: beat(r) ? "rung" : "" }, bell(i, beat(r)), h("b.num", null, r.show), h("span", null, beat(r) ? "Rung" : METAL_NAME[i])))), h("p.small.muted", null, back ? "Targets set by the game" : low ? "A target to beat on each bell, set by the game. Lower is better" : "A target to beat on each bell, set by the game"));
+  const pinned = you && h("section.g-mine.fr-plate.fr-lit", { "aria-label": guilds ? "Your guild" : "You" }, real.length > 1 && h("b.g-rank", null, you.rank), face1(you, 48), h("div.grow", null, h("h3", null, guilds ? you.name : "You"), chase && h("p.small", null, chase)), h("b.num", null, you.show), watch(you));
+  const nobody = back ? h("p.note", null, "Nobody was ranked.") : pars.length ? h("p.note", null, `No score yet. Ring the ${METAL_NAME[0].toLowerCase()} bell first: ${pars[0].show}.`) : h("p.note", null, "No scores yet. Yours could be the first.");
+  body.replaceChildren(...[podium, bells, rest.length > 0 && h("div.rows", null, rest.map((r) => h("div", { class: `${r.you ? "you" : ""} ${app.watch && r.replay && !r.you ? "fold" : ""}`, style: "--w:80px" }, h("span.rank", null, r.rank), face1(r, 44), h("div.grow", null, h("h3", null, short(r)), kind(r) && h("p.small.muted", null, kind(r))), h("b.num", null, r.show), !r.you && watch(r, true)))), !real.length && nobody, pinned].filter((x): x is HTMLElement => !!x));
+  foot.textContent = [guilds && v.note, v.bracket && `Your bracket is ${BRACKETS[v.bracket].name}`, app.watch && app.provider.online && past && !back && "Other players' runs can be watched once the board closes"].filter(Boolean).join(". ") + ".";
   if (foot.textContent === ".") foot.remove();
 }

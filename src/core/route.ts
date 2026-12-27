@@ -220,7 +220,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   const topXp = Math.max(...Object.values(save.ringerXp));
   const catchUp = !run.equal && save.ringerXp[run.ringer] < topXp * 0.9 ? 2 : 1;
   run.played.forEach((p, i) => {
-    const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.5;
+    const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.8;
     h.xp += zoneXp(level, r) * xpMul;
     h.scrap += r.scrap * yieldAt(level) * keep * lootMul; h.bronze += r.bronze * bronzeAt(level) * keep * lootMul; h.meds += r.meds * keep;
     h.rescued += r.cleared ? r.rescued : 0;

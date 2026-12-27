@@ -1,12 +1,13 @@
 /** One interface for boards and guilds. LocalProvider works now, on the device, with Par scores and practice guilds.
  *  HttpProvider talks to the server in /server and is a drop-in replacement. */
-import { hashStr, Rng } from "./rng";
+import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
 import { Act, capStats, computeStats, levelFromXp, power, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
 import { award, collect, hasTitle, isSolo, titleOf, type Prize } from "./events";
+import { parScores } from "./par";
 import { replayZone } from "./replay";
-import { accept, addProgress, botDay, botWarScores, botWeek, BRACKETS, bracketOf, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, practiceCaller, practiceGuild, practicePoints, raidHit, remove, seasonAt, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warSubmit, type BracketId, type Guild, type GuildPatch, type Member, type Role, type RoomId } from "./guild";
+import { accept, addProgress, botDay, botWarScores, botWeek, BRACKETS, bracketOf, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, practiceCaller, practiceGuild, practicePoints, raidHit, remove, seasonAt, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warSubmit, type Banner, type BracketId, type Guild, type GuildPatch, type Member, type Role, type RoomId } from "./guild";
 import { checkName } from "./names";
 
 export type BoardId = "daily" | "hush" | "weekly" | "night" | "deep" | "ladder" | "raid" | "season";
@@ -23,7 +24,7 @@ export const BOARDS: BoardDef[] = [
 ];
 /** par: a target the game sets. bot: a practice guild. you: this player or their guild. None of them is ever shown as another person.
  *  replay: Watch works on this row. */
-export interface Row { rank: number; id: string; name: string; value: number; show: string; you: boolean; par: boolean; bot: boolean; replay: boolean }
+export interface Row { rank: number; id: string; name: string; value: number; show: string; you: boolean; par: boolean; bot: boolean; replay: boolean; /** a guild's own banner, when known */ banner?: Banner }
 export interface BoardView { board: BoardId; key: string; bracket: BracketId | null; rows: Row[]; you: Row | null; total: number; left: number | null; note: string }
 export interface Submitted { ok: boolean; why: string; best: boolean; rank: number | null;
   /** marks and titles won on this board just now. Already in the save. */
@@ -107,12 +108,8 @@ export function boardValue(b: BoardId, run: Run): number | null {
   if (b === "deep") return cleared ? (run.level - 30) * 1e6 + Math.min(999999, runScore(run)) : null;
   return null;
 }
-/** Targets shown on boards before real scores exist. main.ts can replace this with scores measured by the bots. */
-export let parFor: (b: BoardId, key: string) => { name: string; value: number }[] = (b, key) => {
-  const g = new Rng(hashStr(`par|${b}|${key}`), "par"), j = g.range(0.9, 1.12);
-  const t: Partial<Record<BoardId, number[]>> = { daily: [9800, 6400, 3600], hush: [900, 1700, 3000], weekly: [46000, 29000, 15000], night: [720, 480, 300], deep: [8e6, 4e6, 1e6] };
-  return (t[b] ?? []).map((v, i) => ({ name: ["Par: Full Peal", "Par: Chorus", "Par: Ring"][i], value: b === "deep" ? v : Math.round(v * j) }));
-};
+/** Targets shown on boards, measured with bots on real event days. See par.ts. */
+export let parFor: (b: BoardId, key: string) => { name: string; value: number }[] = parScores;
 /** The key that a solo event's targets are drawn from, the same on the phone and the server. */
 export function parKey(b: BoardId, now: number, bracket: BracketId): string { return b === "night" ? `night|${weekKey(now)}|${bracket}` : `${b}|${b === "weekly" ? weekKey(now) : dayKey(now)}`; }
 export function setPar(f: typeof parFor): void { parFor = f; }
@@ -192,7 +189,7 @@ export class LocalProvider implements Provider {
       const g = await this.guild(save, now), all = [...(g ? [g] : []), ...(await this.guilds(save, now))].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i);
       for (const x of all) {
         const v = b === "ladder" ? x.rating : b === "raid" ? (x.raid?.tier ?? 1) * 1e9 + ((x.raid?.pool ?? 0) - (x.raid?.left ?? 0)) : x.seasonPoints || (x.practice && x.id !== g?.id ? practicePoints(x.id, season.n, season.week) : 0);
-        rows.push({ id: x.id, name: x.name, value: v, show: showValue(b, v), you: x.id === g?.id, par: false, bot: x.practice && x.id !== g?.id, replay: false });
+        rows.push({ id: x.id, name: x.name, value: v, show: showValue(b, v), you: x.id === g?.id, par: false, bot: x.practice && x.id !== g?.id, replay: false, banner: x.banner });
       }
     } else {
       for (const p of parFor(b, key)) rows.push({ id: p.name, name: p.name, value: p.value, show: showValue(b, p.value), you: false, par: true, bot: false, replay: false });

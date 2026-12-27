@@ -41,6 +41,12 @@ export function spend(s: Save, hall = NO_HALL): number {
   for (const h of HELPERS) if (s.rescued >= h.at && !s.helpers.includes(h.id)) { if (s.helpers.length >= helperSlots(s) && helperSlots(s)) s.helpers.shift(); Act.helper(s, h.id); }
   return n;
 }
+/** one line per run in the first 60 days: did it end with an upgrade, and if not, what was the next one waiting for */
+export const trace: { day: number; did: number; why: string; have: number[]; items: string; line: number; result: string }[] = [];
+function waiting(s: Save): string {
+  const worn = SLOT_IDS.map((sl) => s.items.find((i) => i.id === s.equipped[sl])).filter((i): i is Save["items"][number] => !!i), why: string[] = [];
+  if (worn.some((i) => i.lv < levelCap(i.tier))) why.push("scrap"); const t = worn.filter((i) => i.lv >= levelCap(i.tier) && i.tier < 5); if (t.some((i) => s.cores < tierCost(i.tier).cores)) why.push("cores"); if (t.some((i) => s.bronze < tierCost(i.tier).bronze)) why.push("bronze"); if (worn.some((i) => i.lv >= 60)) why.push("refine"); return why.join("+");
+}
 export interface Row { day: number; line: number; power: number; rec: number; lv: number; hall: number; runs: number }
 export function simulate(kind: string, minutes: number, skill: number, guildSize: number, days = 180, seed = 11) {
   const g = new Rng(seed, kind), s = newSave(seed, kind);
@@ -75,7 +81,7 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
       bank(s, run, hall); runs++;
       if (guild) { const d = donate(guild, s.id, s.marks, s.marks, now); s.marks -= d.gave; for (;;) { const r = [...ROOM_IDS].sort((a, b) => guild!.rooms[a] - guild!.rooms[b])[0]; if (guild.fund < roomCost(guild.rooms[r] + 1) || upgradeRoom(guild, s.id, r, now)) break; } }
       const did = spend(s, hall);
-      if (day <= 60) { early++; if (!did) empty++; }
+      if (day <= 60) { early++; if (!did) empty++; trace.push({ day, did, why: did ? "" : waiting(s), have: [s.scrap, s.bronze, s.cores], items: SLOT_IDS.map((sl) => { const i = s.items.find((q) => q.id === s.equipped[sl]); return i ? `${i.tier}/${i.lv}+${i.refine}` : "-"; }).join(" "), line: level, result: `${run.over} ${run.played.length}` }); }
     }
     const at = s.lineOpen > 30 ? 30 + s.deepest : s.lineOpen;
     if (at !== last) { lineSince = day; last = at; } else if (day - lineSince > 9 && day <= 100) { stuck.push(day); lineSince = day; }

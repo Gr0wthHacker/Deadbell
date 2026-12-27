@@ -82,7 +82,7 @@ export class Sim {
     }
     for (const s of z.sides) this.sites.push({ k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: true, need: s.k === "stash" ? 3.2 : 2.4 });
     this.nextTram = z.rails.map((r) => r.first); this.horned = z.rails.map(() => false);
-    if (this.job === "gather") this.gatherGoal = 64 + Math.min(16, cfg.spec.line);
+    if (this.job === "gather") this.gatherGoal = 72 + Math.min(20, cfg.spec.line);
     if (this.on("spores")) for (let i = 0; i < 6; i++) { const a = this.rng.f() * TAU; this.spores.push({ x: this.rng.range(8, this.w - 8), y: this.rng.range(8, this.h - 8), vx: dcos(a) * 0.7, vy: dsin(a) * 0.7 }); }
     if (this.job !== "boss") {
       const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop"]); const n = this.job === "endless" ? 5 : this.rng.int(1, 2);
@@ -93,7 +93,7 @@ export class Sim {
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it softer. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1;
-  private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? r * Math.sqrt(r) : r, 0.75, 1.65); }
+  private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? r * Math.sqrt(Math.sqrt(r)) : r, 0.75, 1.6); }
   get job() { return this.cfg.spec.job; }
   get mult() { return STIR_MULT[Math.min(5, Math.floor(this.stir))]; }
   on(r: RuleId): boolean { return !!this.hasRule[r]; }
@@ -205,7 +205,7 @@ export class Sim {
   press() { return this.cfg.spec.job === "endless" ? 1 + (this.t / 240) * (1 + this.t / 900) : 1; }
   addFoe(k: FoeId, x: number, y: number, st: St): FoeE | null {
     if (this.foes.length >= MAX_FOES && !FOES[k].boss && k !== "marked" && k !== "nest") return null;
-    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * this.press() * (d.boss ? 1 + this.cfg.spec.line * 0.012 : 1));
+    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * this.press() * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
     const f: FoeE = { id: this.nid++, k, d, x, y, px: x, py: y, vx: 0, vy: 0, face: g.f() * TAU, hp: max, max, st, t: g.f() * 3, cd: 0, attr: 0, prio: 0, lost: 0, sp: d.speed * g.range(0.88, 1.14), burn: 0, burnDps: 0, slow: 0, stun: 0, hitT: 9, tgt: 0, kx: 0, ky: 0, dead: false, hazard: false, env: 0, ai: 0, aiT: g.range(2, 5), mark: 0, ring: 0, plated: k === "haulback", vuln: 0, sepx: 0, sepy: 0, wa: g.f() * TAU };
     this.foes.push(f); return f;
   }
@@ -980,7 +980,7 @@ export class Sim {
     return this.rng.weighted(es, (e) => { const d = Math.sqrt((e.x - this.x) ** 2 + (e.y - this.y) ** 2); return d < 24 ? 5 : d < 40 ? 2 : 0.6; });
   }
   /** a push of Hushed when something important happens */
-  private beat(n: number) { const k = n + this.cfg.spec.line * 0.5; this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
+  private beat(n: number) { const k = n + Math.min(7, this.cfg.spec.line * 0.5); this.spawnPack(k * 0.6); this.spawnPack(k * 0.6); }
   private spawnPack(budget: number) {
     const e = this.edge(12.5); if (!e) return; const mix = MIXES[this.cfg.spec.mix] ?? MIXES[0], line = this.cfg.spec.line, b = Math.floor(this.stir);
     const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= line && f !== "low" && (b >= 1 || f === "drifter" || f === "blister"));

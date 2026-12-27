@@ -57,20 +57,22 @@ export function itemName(it: Item): string {
 // ------------------------------------------------------------------ strength
 /** The first few levels do the most: a new player should see Power jump. Climbs from 1 to 1 + size and stays there. */
 export function early(n: number, size: number, left = 0.6): number { return 1 + size * (1 - ipow(left, n)); }
+/** Refining never ends, but each step adds a little less than the one before. 0 to 1; about 0.4 after 25 steps. */
+export function honed(n: number): number { return n / (n + 38); }
 /** Damage value of a tool. A level 1 Tin tool is 1. */
 export function attackValue(it: Item | null): number {
   if (!it) return 0.9;
-  return early(it.lv - 1, 0.32) * ipow(1.0172, it.lv - 1) * ipow(1.055, it.tier) * (1 + 0.015 * it.refine);
+  return early(it.lv - 1, 0.32, 0.36) * ipow(1.0172, it.lv - 1) * ipow(1.055, it.tier) * (1 + 0.6 * honed(it.refine));
 }
 /** Health value of a coat or boots. */
 export function guardValue(it: Item | null): number {
   if (!it) return 0.97;
-  return early(it.lv - 1, 0.26) * ipow(1.00855, it.lv - 1) * ipow(1.025, it.tier) * (1 + 0.012 * it.refine);
+  return early(it.lv - 1, 0.26, 0.36) * ipow(1.00855, it.lv - 1) * ipow(1.025, it.tier) * (1 + 0.5 * honed(it.refine));
 }
 /** 0 to about 1 for the slots that give flat bonuses. */
 export function fineValue(it: Item | null): number {
   if (!it) return 0;
-  return (it.lv + it.tier * 4) / 80 + 0.004 * it.refine;
+  return (it.lv + it.tier * 4) / 80 + 0.16 * honed(it.refine);
 }
 export function setCounts(items: (Item | null)[]): Partial<Record<SetId, number>> {
   const c: Partial<Record<SetId, number>> = {};
@@ -81,13 +83,13 @@ export function setCounts(items: (Item | null)[]): Partial<Record<SetId, number>
 // ------------------------------------------------------------------ costs (all fixed, all certain)
 export const levelCap = (t: Tier) => TIERS[t].cap;
 export function levelCost(lv: number, discount = 0): number {
-  return Math.max(1, Math.round((12 + 0.38 * lv * lv * ipow(1.012, lv)) * (1 - discount)));
+  return Math.max(1, Math.round((12 + 0.38 * lv * lv * ipow(1.006, lv)) * (1 - discount)));
 }
 export function tierCost(t: Tier, discount = 0): { bronze: number; cores: number } {
   return { bronze: Math.round([30, 100, 240, 440, 800, 0][t] * (1 - discount)), cores: [1, 1, 2, 3, 4, 0][t] };
 }
 export function refineCost(n: number, discount = 0): { scrap: number; bronze: number } {
-  return { scrap: Math.round(1900 * ipow(1.1, n) * (1 - discount)), bronze: Math.round((60 + 15 * n) * (1 - discount)) };
+  return { scrap: Math.round((1100 + 90 * n) * (1 - discount)), bronze: Math.round((50 + 2.5 * n) * (1 - discount)) };
 }
 export function salvageValue(it: Item): number {
   return Math.floor(it.spent * 0.8) + 8 + it.tier * 8;

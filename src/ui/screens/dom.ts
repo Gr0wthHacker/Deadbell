@@ -1,7 +1,7 @@
 import type { Change, ChangeArg } from "../../core/boards";
 import { canDo } from "../../core/guild";
 import { icon } from "../icons";
-import { pic } from "../pics";
+import { hasPic, pic } from "../pics";
 import type { App, ScreenId } from "./app";
 
 type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -37,29 +37,59 @@ const TABS: [ScreenId, string, string][] = [["home", "Ride", "ride"], ["gear", "
 export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: string; back?: ScreenId; tab?: ScreenId; purse?: boolean; extra?: Kid; lead?: Kid; line?: string; cls?: string }, ...kids: Kid[]): HTMLElement {
   const s = app.save;
   const shut = s.lineOpen < 3;
-  const el = h("div.scr", { class: o.cls },
+  const el = h("div.scr", { class: `${o.cls ?? ""}${app.stage && /\bsee\b/.test(o.cls ?? "") ? " over3d" : ""}` },
     o.title && h("header.top", null, o.back && h("button.iconbtn", { onclick: () => app.go(o.back!), "aria-label": "Back" }, ic("back", 22)), o.lead, h("div.grow", null, h("h1", null, o.title), o.sub && h("p.sub", null, o.sub), o.line && h("p.sub", null, o.line)), o.extra),
     o.purse && purse(app), kids,
-    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, pic("tab_" + i, 46), name, (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
+    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, h("span.tabpic", null, art("tab_" + i, 46, i)), h("span.tabname", null, name), (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
   root.replaceChildren(el);
   return el;
 }
 /** Someone is waiting for an answer, or a prize is waiting. */
 export function guildNews(app: App): boolean { const g = app.guild, m = g?.members.find((x) => x.id === app.save.id); return !!g && (!!g.owed?.[app.save.id] || (g.requests.length > 0 && canDo(m, "invite"))); }
+const STUFF: [string, string, string][] = [["scrap", "scrap", "scrap"], ["bronze", "bronze", "bronze"], ["meds", "meds", "medicine"], ["core", "cores", "boss cores"]];
+/** What you own, as a strip of pictures and numbers. */
 export function purse(app: App): HTMLElement {
-  const s = app.save;
-  return h("div.purse", { "aria-label": "Materials" }, [["scrap", s.scrap, "scrap"], ["bronze", s.bronze, "bronze"], ["meds", s.meds, "medicine"], ["core", s.cores, "cores"]].map(([i, v, w]) => h("div", null, ic(i as string, 20), h("div", null, h("b", null, n(v as number)), h("span.w", null, w as string)))));
+  return h("div.purse", { role: "group", "aria-label": "Materials" }, STUFF.map(([i, k, w]) => { const v = app.save[k as "scrap" | "bronze" | "meds" | "cores"]; return h("div", { role: "img", "aria-label": `${n(v)} ${w}`, title: `${w[0].toUpperCase()}${w.slice(1)}` }, art(i, 34, i), h("b", null, v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e5 ? `${Math.floor(v / 1e3)}K` : n(v))); }));
+}
+/** A picture of a thing. While the picture is missing, the line icon stands in for it. */
+export function art(name: string, size: number, glyph = name, alt = ""): HTMLElement {
+  if (!hasPic(name)) return ic(glyph, Math.round(size * 0.6), alt);
+  const p = pic(name, size, alt); p.onerror = () => p.replaceWith(ic(glyph, Math.round(size * 0.6), alt)); return p;
+}
+/** What something costs, as pictures with what you have over what it takes. Red when short. */
+export function costs(app: App, c: { scrap?: number; bronze?: number; meds?: number; cores?: number }): HTMLElement {
+  return h("div.costs", null, STUFF.filter(([, k]) => (c as Record<string, number>)[k]).map(([i, k, w]) => { const take = (c as Record<string, number>)[k], have = app.save[k as "scrap"]; return h("span", { class: have < take ? "short" : "", role: "img", "aria-label": `${n(take)} ${w}, you have ${n(have)}` }, art(i, 30, i), have < take ? h("b", null, h("em", null, `${n(have)}/`), n(take)) : h("b", null, n(take))); }));
+}
+/** True when menus may move: the setting is on, the phone does not ask for less motion, and there are frames to draw. */
+export function lively(app: App): boolean { return app.save.settings.motion && typeof requestAnimationFrame === "function" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches); }
+/** Counts a number up or down in place. Without motion it is simply set. */
+export function count(app: App, el: HTMLElement, from: number, to: number, ms = 550): void {
+  el.textContent = n(to); if (from === to || !lively(app)) return;
+  const t0 = performance.now(), go = (t: number) => { const k = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - k) ** 3; el.textContent = n(from + (to - from) * e); if (k < 1 && el.isConnected) requestAnimationFrame(go); };
+  el.textContent = n(from); requestAnimationFrame(go); el.classList.add(to > from ? "rose" : "fell");
+}
+/** Plays a short CSS movement on an element again. */
+export function kick(app: App, el: Element | null, cls: string): void { if (!el || !lively(app)) return; el.classList.remove(cls); void (el as HTMLElement).offsetWidth; el.classList.add(cls); }
+/** Follows a finger on an element: every move, and how far it went in all. */
+export function drag(el: HTMLElement, move: (dx: number) => void, end?: (total: number) => void): HTMLElement {
+  let x = 0, start = 0, on = false;
+  el.addEventListener("pointerdown", (e) => { on = true; x = start = e.clientX; });
+  el.addEventListener("pointermove", (e) => { if (!on) return; move(e.clientX - x); x = e.clientX; });
+  const stop = (e: PointerEvent) => { if (!on) return; on = false; end?.(e.clientX - start); };
+  el.addEventListener("pointerup", stop); el.addEventListener("pointerleave", stop); el.addEventListener("pointercancel", () => { on = false; });
+  return el;
 }
 export function until(ms: number): string { const m = Math.max(1, Math.floor(ms / 6e4)), hr = Math.floor(m / 60), d = Math.floor(hr / 24); return d > 1 ? `${d} days` : hr > 0 ? `${hr} h ${m % 60} min` : `${m} min`; }
 /** True while root still shows what it shows now, so a slow answer never pulls someone back to a screen they left. */
 export function still(root: HTMLElement): () => boolean { const at = root.firstChild; return () => root.firstChild === at; }
 let busy = false;
-/** Makes one gear, depot or looks change through the provider, says how it went and draws the screen again. */
-export async function change(root: HTMLElement, app: App, good: string, redo: () => void, name: Change, ...args: ChangeArg[]): Promise<void> {
-  if (busy) return;
+/** Makes one gear, depot or looks change through the provider, says how it went (an empty good says nothing) and draws the screen again. */
+export async function change(root: HTMLElement, app: App, good: string, redo: () => void, name: Change, ...args: ChangeArg[]): Promise<boolean> {
+  if (busy) return false;
   busy = true; const here = still(root); let why = "";
   try { why = await app.provider.change(app.save, app.hall, name, ...args); } catch (e) { why = (e as Error).message; } finally { busy = false; }
-  app.toast(why || good); if (!why) app.persist(); if (here()) redo();
+  if (why || good) app.toast(why || good); if (!why) app.persist(); if (here()) redo();
+  return !why;
 }
 /** A message with one way forward, for when something could not load. */
 export function trouble(why: string, again: () => void): HTMLElement { return h("div", { style: "display:block" }, h("p", null, why), h("button.side", { style: "margin-top:10px", onclick: again }, "Try again")); }

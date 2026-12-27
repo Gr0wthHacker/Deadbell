@@ -1,0 +1,44 @@
+/** First-ride teaching: one short hint at a time, with a hand or key that points at the real control. It never stops play. */
+import type { Sim } from "../core/sim";
+import { St } from "../core/sim";
+import { h } from "../ui/screens/dom";
+import { hand, key, mouse } from "./art";
+
+export interface Memo { walked: number; crept: number; bells: number; dashes: number; sets: number; hurts: number; time: number }
+interface Lesson { id: string; touch: string; keys: string; k: string[]; /** which part of the screen the hand points at */ at: string; move?: "drag" | "nudge"; /** seconds after which it comes up even if its moment never did */ by: number; when(s: Sim, m: Memo): boolean; done(s: Sim, m: Memo): boolean }
+const count = (s: Sim, r: number, ok: (st: St) => boolean) => { let n = 0; for (const f of s.foes) if (ok(f.st) && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < r * r) n++; return n; };
+const awake = (st: St) => st === St.hunt || st === St.wind || st === St.lure;
+export const LESSONS: Lesson[] = [
+  { id: "walk", touch: "Drag here to walk", keys: "Walk", k: ["W", "A", "S", "D"], at: "stick", move: "drag", by: 0, when: () => true, done: (_s, m) => m.walked > 4 },
+  { id: "shoot", touch: "You shoot on your own. Loud guns bring more of them", keys: "You shoot on your own. Loud guns bring more of them", k: [], at: "swap", by: 14, when: (s) => count(s, 8, awake) > 0, done: (s) => s.kills > 0 },
+  { id: "bell", touch: "Tap the bell. The crowd walks to it", keys: "Throw the bell. The crowd walks to it", k: ["E"], at: "bell", by: 24, when: (s) => s.bellCharges > 0 && count(s, 13, awake) >= 4, done: (_s, m) => m.bells > 0 },
+  { id: "dash", touch: "Dash away before they grab you", keys: "Dash away before they grab you", k: ["Space"], at: "dash", by: 48, when: (s, m) => m.hurts > 0 || count(s, 2, (q) => q === St.wind) > 0, done: (_s, m) => m.dashes > 0 },
+  { id: "drum", touch: "Set it off. Stand back first", keys: "Set it off. Stand back first", k: ["G"], at: "trig", by: 999, when: (s, m) => !!s.hint && s.hint.n >= 1 && (s.hint.label !== "alarm" || m.time > 40), done: (_s, m) => m.sets > 0 },
+  { id: "job", touch: "Follow the arrow. Stand beside the job to do it", keys: "Follow the arrow. Stand beside the job to do it", k: [], at: "job", by: 34, when: (s, m) => m.time > 9 && count(s, 9, awake) === 0, done: (s) => !s.sites.length || s.sites.some((q) => !q.side && (q.done || q.p > 0.3 || q.on > 0)) },
+  { id: "creep", touch: "Push the stick only a little to creep. They won't hear you", keys: "Hold to creep. They won't hear you", k: ["Shift"], at: "stick", move: "nudge", by: 40, when: (s, m) => m.walked > 12 && count(s, 10, (q) => q === St.sleep || q === St.idle) > 1 && count(s, 9, awake) === 0, done: (_s, m) => m.crept > 1.2 },
+];
+export class Teacher {
+  el: HTMLElement; private text: HTMLElement; private keys: HTMLElement; private hand: HTMLElement; private left: { l: Lesson; shown: number }[]; private cur: { l: Lesson; shown: number } | null = null; private at = 0; private gap = 0.6; private target: HTMLElement | null = null; onDone: () => void = () => {};
+  constructor(on: boolean, private touch: () => boolean, private spot: (id: string) => HTMLElement | null) {
+    this.left = on ? LESSONS.map((l) => ({ l, shown: 0 })) : [];
+    this.el = h("div.teach", null, h("div.tp", null, (this.keys = h("span.tk")), (this.text = h("span.tt")), h("button.skip", { onclick: () => this.end(), "aria-label": "Skip the hints" }, "Skip")), (this.hand = h("i.tapper", { "aria-hidden": "true" }, h("i.pulse"), hand())));
+  }
+  get busy() { return !!this.cur; }
+  get on() { return this.left.length > 0; }
+  private end() { this.left = []; this.hide(); this.onDone(); }
+  private hide() { this.cur = null; this.target?.classList.remove("taught"); this.target = null; this.el.classList.remove("show"); }
+  frame(s: Sim, m: Memo, dt: number, quiet: boolean) {
+    if (!this.left.length) return; this.at += dt;
+    if (this.cur) {
+      const c = this.cur, ok = c.l.done(s, m); if (quiet) { this.el.classList.remove("show"); return; } this.el.classList.add("show");
+      if ((ok && this.at > 1.3) || this.at > 11 || (this.at > 3 && c.l.id === "drum" && !s.hint)) { if (ok || ++c.shown >= 2) this.left.splice(this.left.indexOf(c), 1); this.hide(); this.gap = ok ? 0.9 : 5; this.at = 0; if (!this.left.length) this.onDone(); }
+      return;
+    }
+    // things done without being told are not taught
+    this.left = this.left.filter((q) => !q.l.done(s, m)); if (!this.left.length) { this.onDone(); return; } if (quiet || this.at < this.gap) return;
+    const q = this.left.find((v) => v.l.when(s, m)) ?? this.left.find((v) => m.time > v.l.by * (1 + v.shown)); if (!q) return; this.cur = q; this.at = 0;
+    const t = this.touch(), l = q.l; this.text.textContent = t ? l.touch : l.keys; this.keys.replaceChildren(...(t ? [] : l.k.map(key)), ...(!t && l.id === "bell" ? [mouse()] : [])); this.el.classList.add("show");
+    this.target = this.spot(l.at); this.target?.classList.add("taught"); const r = this.target?.getBoundingClientRect(), on = t && !!r && (r.width > 0 || l.at === "stick"); this.hand.className = `tapper${on ? " on" : ""} ${l.move ?? "tap"}`;
+    if (on) { this.hand.style.left = `${r!.left + r!.width / 2}px`; this.hand.style.top = `${r!.top + r!.height / 2}px`; }
+  }
+}

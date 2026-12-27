@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Act, bestUpgrade, capStats, computeStats, CONTRACTS, exportSave, foeDmg, foeHp, importSave, levelFromXp, loadSave, newSave, NO_HALL, payFactor, power, powerOf, powerSources, recommendedPower, xpForLevel } from "../src/core/meta";
-import { attackValue, levelCap, makeDrop, PITY, SLOT_IDS, type Item } from "../src/core/gear";
+import { attackValue, honed, levelCap, makeDrop, PITY, SLOT_IDS, type Item } from "../src/core/gear";
 import { applyResult, bank, dayKey, deepRules, pickOffer, pickZone, remember, rideHome, startRun, weekKey, emptyMemory } from "../src/core/route";
+import { eventZones, parScores } from "../src/core/par";
 import { FLAT_STATS } from "../src/core/contract";
 import { Rng } from "../src/core/rng";
 import { simulate } from "../tools/power_sim";
@@ -91,10 +92,20 @@ describe("contracts and names", () => {
   it("has 60 contracts, three open, and pays", () => { expect(CONTRACTS.length).toBe(60); const s = newSave(4, "a"); s.contracts = [{ id: "peal18", n: 0 }, { id: "rescue9", n: 0 }, { id: "sexton", n: 0 }]; const r = startRun(s, { mode: "single", now: NOW }); applyResult(r, fakeZone(pickOffer(r, 0))); const h = bank(s, r); expect(h.contracts.map((c) => c.id)).toEqual(["peal18"]); expect(s.contracts.length).toBe(3); expect(s.contracts.find((c) => c.id === "rescue9")!.n).toBe(1); });
   it("filters names", () => { for (const n of ["Jack", "Peacock", "Class Act", "Zoë 9", "Copper Raven 9"]) expect(checkName(n).ok, n).toBe(true); for (const n of ["ab", "F u c k", "sh1thead", "visit x.com", "Bot 4", "<b>hi</b>", "x".repeat(40), "555-123-4567"]) expect(checkName(n).ok, n).toBe(false); for (let i = 0; i < 3000; i++) expect(checkName(generatedName(i), 20).ok).toBe(true); });
 });
+describe("board targets", () => {
+  it("come from the day's zones, in order, and never fail on an odd key", () => {
+    for (const b of ["daily", "weekly"] as const) for (let i = 0; i < 40; i++) { const now = NOW + i * 864e5 * 7, key = `${b}|${b === "daily" ? dayKey(now) : weekKey(now)}`, p = parScores(b, key).map((x) => x.value); expect(p[0]).toBeGreaterThan(p[1]); expect(p[1]).toBeGreaterThan(p[2]); expect(p[2]).toBeGreaterThan(500);
+      const run = startRun(newSave(1, "a"), { mode: b, now }), seen: string[] = []; while (!run.over) { const c = pickOffer(run, 0); seen.push(JSON.stringify(c.spec)); applyResult(run, fakeZone(c)); } expect(eventZones(b, key).map((z) => JSON.stringify(z))).toEqual(seen); }
+    const h = parScores("hush", "hush|2026-12-28").map((x) => x.value); expect(h[0]).toBeLessThan(h[1]); expect(h[1]).toBeLessThan(h[2]);
+    for (const b of ["tin", "gold"]) { const n = parScores("night", `night|2026-W53|${b}`).map((x) => x.value); expect(n[0]).toBeGreaterThan(n[2]); } expect(parScores("night", "x").length).toBe(3); expect(parScores("ladder", "x")).toEqual([]);
+  });
+  it("first upgrades are worth pressing", () => { const s = rich(); for (const id of [1, 3, 4]) { const p = power(s); Act.levelItem(s, id); expect(power(s) - p).toBeGreaterThanOrEqual(4); } });
+  it("refining always helps, a little less each time", () => { let g = 1; for (let n = 0; n < 200; n++) { const d = honed(n + 1) - honed(n); expect(d).toBeGreaterThan(0); expect(d).toBeLessThan(g); g = d; } });
+});
 describe("the climb", () => {
   it("is on target for a regular player and never leaves them stuck", () => {
     const r = simulate("regular", 45, 0, 18, 100, 7), at = (d: number) => r.rows.find((x) => x.day === d)!;
     expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(25); expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
-    expect(r.upgradeShare).toBeGreaterThan(0.7); expect(SLOT_IDS.every((s) => r.save.equipped[s] !== null)).toBe(true); expect(bestUpgrade(r.save) === null || bestUpgrade(r.save)!.gain >= 0).toBe(true);
+    expect(r.upgradeShare).toBeGreaterThan(0.78); expect(SLOT_IDS.every((s) => r.save.equipped[s] !== null)).toBe(true); expect(bestUpgrade(r.save) === null || bestUpgrade(r.save)!.gain >= 0).toBe(true);
   });
 });
