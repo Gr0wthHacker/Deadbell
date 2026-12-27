@@ -26,6 +26,7 @@ function benchwork(s: Sim, care: number, f: () => number): Input | null {
   }
   if (s.draft || s.carry) return null; let n = 0, near = 0; for (const q of s.foes) if (q.st === St.hunt || q.st === St.wind) { const d = (q.x - s.x) ** 2 + (q.y - s.y) ** 2; if (d < 81) n++; if (d < 160) near++; }
   if (s.toll >= 1 && (n >= 9 || (n >= 4 && s.hp < s.maxHp * 0.4)) && f() < 0.05 + 0.2 * care) return o(7);
+  if (s.floor && s.tick % 15 === 0) { if (k.guns.length < 2) return o(7, 255); if (s.floor.gun!.b && !k.builds[s.wi].b && f() < care) return o(7, 254); }
   if (!near && s.tick % 90 === 0 && f() < care && (k.parts.length >= 2 || k.guns.length)) { const j = k.parts.length ? 6 : 4; if (k.builds[s.wi].parts.length < 3 || !k.bell || (s.gadget && !k.gadget) || k.parts.length >= 3 || k.guns.some((g) => !g.b)) { void j; return o(7, 1); } }
   return null;
 }

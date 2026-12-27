@@ -159,3 +159,12 @@
 /* the trader's table */
 .hud .table .cash { margin: 0; color: #f3ead2; font: 600 calc(20px * var(--t))/1.1 var(--cond); } .hud .table .cash strong { color: #ffd17c; } .hud .table .dc { min-height: 92px; } .hud .table .dc.poor, .hud .table .dc.sold { filter: grayscale(.7) brightness(.72); } .hud .table .dt small { display: flex; align-items: center; gap: 6px; }
 @media (orientation: landscape) and (min-width: 860px) { .hud .table .dc { min-height: 200px; } }
+
+/* the gun on the ground */
+.hud .floorgun { text-align: left; position: absolute; left: 0; top: 0; z-index: 4; width: 252px; padding: 9px 10px 10px; border-radius: 14px; background: rgba(16, 44, 42, .94); border: 2px solid #c58330; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); display: none; pointer-events: none; color: #f3ead2; } .hud .floorgun.show { display: block; }
+.floorgun .ft { display: flex; align-items: center; gap: 9px; } .floorgun .fp { flex: none; display: flex; } .floorgun .ft b { display: block; font: 700 21px/1.05 var(--cond); } .floorgun .fgl { display: block; font: 500 14px/1.2 var(--body, inherit); color: #c9d2c4; }
+.floorgun .vs { display: flex; flex-wrap: wrap; gap: 3px 11px; margin: 6px 0 8px; font: 700 15px/1.2 var(--cond); } .floorgun .vs em { flex: 1 0 100%; font: 500 13px/1.2 var(--body, inherit); color: #9fb0a6; } .floorgun .vs i { font-style: normal; color: #c9d2c4; } .floorgun .vs .up { color: #8fe39a; } .floorgun .vs .dn { color: #ff9a80; }
+.floorgun .fbs { display: flex; gap: 8px; } .floorgun .fb { pointer-events: auto; touch-action: none; flex: 1; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 11px; border: 2px solid #7a5a2c; background: #23443f; color: #f3ead2; font: 700 19px/1 var(--cond); } .floorgun .fb.main { background: #d9912f; border-color: #ffd58a; color: #1c1206; } .floorgun .fb.off { opacity: .5; } .floorgun .fb:active { transform: scale(.96); }
+.floorgun kbd { display: none; } .keys .floorgun kbd:not(.pb) { display: inline-flex; } .keys .floorgun .fb { min-height: 38px; } .floorgun.pads kbd:not(.pb) { display: none; } .floorgun.pads kbd.pb { display: inline-flex; }
+/* with someone close, only what is needed to press */
+.hud .floorgun.brief { width: 212px; background: rgba(16, 44, 42, .8); } .floorgun.brief .vs, .floorgun.brief .fgl { display: none; } .floorgun.brief .fbs { margin-top: 7px; }

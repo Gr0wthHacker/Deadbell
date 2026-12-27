@@ -51,7 +51,7 @@ export class Sim {
   x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false; /** shooting by hand this tick, toward fireA */ firing = false; private fireA = 0; private fireD = 0;
   dashT = 0; dashCd = 0; dashA = 0; hurtT = 9; iT = 0; stillT = 0; carry = false; lockT = 0; tdCd = 0; quietT = 0; lastShot = 9; windUsed = 0; standUsed = false;
   /** guns with what is welded to them, and the bag */ kit: Kit; private guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = [];
-  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
+  /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; /** a gun on the ground within reach, while both hands are full */ floor: Pick | null = null; private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
   /** hordes: 0 trickle, 1 on their way, 2 here, 3 beaten and quiet */ horde = { st: 0 as 0 | 1 | 2 | 3, t: 0, x: 0, y: 0, n: 0, size: 0, ids: [] as number[] }; hordes = 0; private hordeB = 0;
   wi = 0; ammo: number[]; fireCd = 0; reload = 0; hitN = 0;
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
@@ -445,7 +445,7 @@ export class Sim {
     if ((inp.b & B.bell) && this.bellCharges > 0) this.throwBell(inp);
     if ((inp.b & B.gadget) && this.gadget && this.gadgets > 0 && !this.carry) this.useGadget(inp);
     if (inp.b & B.trigger) this.pullTrigger();
-    if (inp.pick === 7) { if (inp.aim > 1) this.pullTrigger(inp.aim - 2); else if (inp.aim === 1) { if (!this.carry) { this.bench = true; this.emit({ t: "bench" }); } } else this.ring(); }
+    if (inp.pick === 7) { if (inp.aim > 253) this.grab(inp.aim === 255); else if (inp.aim > 1) this.pullTrigger(inp.aim - 2); else if (inp.aim === 1) { if (!this.carry) { this.bench = true; this.emit({ t: "bench" }); } } else this.ring(); }
     if (this.tollT > 0) { this.tollT -= DT; if (this.tollT <= 0) this.emit({ t: "tollend", x: this.x, y: this.y }); }
     if (inp.pick === 6 && !this.carry && this.ammo[this.wi] < this.weapon.mag) this.startReload();
     if (!this.carry) { this.takedown(); this.stepGun(); } else if (this.tick % 12 === 0) this.noiseSum += 1;
@@ -1301,14 +1301,20 @@ export class Sim {
     const R = PLAYER.pickup;
     for (let i = this.picks.length - 1; i >= 0; i--) {
       const q = this.picks[i]; q.t += DT; const dx = this.x - q.x, dy = this.y - q.y, d2 = dx * dx + dy * dy; if (q.t < 0.35 || d2 > R * R) continue;
-      if (q.k === "gun" && this.kit.builds.length > 1 && this.kit.guns.length >= BAG_GUNS) { if (d2 < 1.2 && this.tick % 60 === 0) this.emit({ t: "bagfull", x: q.x, y: q.y }); continue; }
+      if (q.k === "gun" && this.kit.builds.length > 1) continue; // with both hands full it stays on the ground until the player says what to do with it
       const d = Math.sqrt(d2) || 0.01; if (d > 0.5) { const s = Math.min(d, 9 * DT); q.x += (dx / d) * s; q.y += (dy / d) * s; continue; }
       this.picks.splice(i, 1); if (q.k === "scrap") this.scrap += q.n; else if (q.k === "bronze") this.bronze += q.n; else if (q.k === "meds") this.meds += q.n;
       else if (q.k === "part") { if (this.kit.parts.length < BAG_PARTS) { this.kit.parts.push(q.part!); this.emit({ t: "junk", x: q.x, y: q.y, k: q.part, n: this.kit.parts.length }); } else { this.scrap += 3; this.emit({ t: "pickup", x: q.x, y: q.y, k: "scrap", n: 3 }); } continue; }
       else if (q.k === "gun") { this.takeGun(copyBuild(q.gun!)); this.emit({ t: "gotgun", x: q.x, y: q.y, k: gunOf(q.gun!).name }); continue; }
       this.emit({ t: "pickup", x: q.x, y: q.y, k: q.k, n: q.n });
     }
-    void PKEYS;
+    void PKEYS; this.floor = null; let fd = 1.9 * 1.9; if (this.kit.builds.length > 1 && !this.carry) for (const q of this.picks) if (q.k === "gun" && q.t > 0.35) { const d2 = (q.x - this.x) ** 2 + (q.y - this.y) ** 2; if (d2 < fd) { fd = d2; this.floor = q; } }
+  }
+  /** the gun on the ground: into the hand, with the one held left in its place, or into the bag for the bench */
+  private grab(bag: boolean) {
+    const q = this.floor; if (!q || this.carry) return; const name = gunOf(q.gun!).name; if (bag) { if (this.kit.guns.length >= BAG_GUNS) { this.emit({ t: "bagfull", x: q.x, y: q.y }); return; } this.kit.guns.push(copyBuild(q.gun!)); this.picks.splice(this.picks.indexOf(q), 1); this.emit({ t: "gotgun", x: q.x, y: q.y, k: name }); }
+    else { const old = this.kit.builds[this.wi]; this.kit.builds[this.wi] = copyBuild(q.gun!); q.gun = copyBuild(old); q.t = 0; this.ammo[this.wi] = gunOf(this.kit.builds[this.wi]).mag; this.reload = 0; this.fireCd = 0.18; this.sync(); this.emit({ t: "took", x: q.x, y: q.y, k: name }); }
+    this.floor = null; this.sync();
   }
   private stepPeal() {
     if (!this.peal) return; this.pealT -= DT;

@@ -123,7 +123,7 @@ async function boot() {
   const bring = (practice: boolean) => { if (!run) return; if (!run.played.length) return putOff(); run.over = "home"; void home(practice); };
   async function zone(i: number, practice: boolean) {
     if (at === "zone" || !run || run.over) return; const cur = run; if (cur.played.length || cur.board) { if (!kept) keep(cur, practice); keep(cur, practice, ++starts); }
-    const cfg = pickOffer(cur, i); at = "zone"; arm(); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
+    const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); };
     try {
       const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met, onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;

@@ -7,6 +7,7 @@ import { galleria, oldtown, parkCars, pinewood, port, rows, switchyard } from ".
 import { PLANS as A } from "./plans_a";
 import { PLANS as B } from "./plans_b";
 import { PLANS as C } from "./plans_c";
+import { tramLine } from "./stops";
 import { Draft, FALLS, LOW, OPEN, S, WALL, type Building, type HazardDef, type Site, type Zone, type ZoneSpec } from "./zone";
 
 const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchyard, pinewood, galleria };
@@ -70,9 +71,10 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const g = new Rng((spec.seed + Math.imul(t, 0x9e3779b1)) | 0, spec.biome);
   const long = spec.job === "endless" ? 4 : 0;
   const size = spec.size ?? g.int(64, 76) + long + Math.min(8, Math.floor(spec.line / 4) * 2);
-  const w = size + g.int(-4, 6), h = size + g.int(-6, 4);
-  const d = new Draft(w, h, g, GROUND[spec.biome]);
+  const w = size + g.int(-4, 6), h0 = Math.max(56, size + g.int(-6, 4) - 10); // the tram line adds eight rows, or twice that
+  const d = new Draft(w, h0, g, GROUND[spec.biome]);
   (PLANS[spec.layout ?? ""] ?? GEN[spec.biome])(d);
+  const line = tramLine(d, spec.biome), h = d.h;
   const n = w * h, play = kindsFor(spec), total = target(spec, n), mood = spec.mood ?? "plain"; keepCars(d, spec, total);
   const bad = (why: string): { zone: Zone; rep: Report } => ({ zone: finish(d, spec, t, { x: w / 2, y: h / 2 }, { x: w / 2, y: h / 2 }, [], [], false, []), rep: { ok: false, playable: false, why, openShare: 0, walkLen: 0, narrow: false, deadEnds: 0, nearHazards: 0 } });
 
@@ -106,20 +108,20 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   const outdoor = (x: number, y: number) => !d.room[d.i(x, y)];
   const cand: { x: number; y: number }[] = [];
   for (let k = 0; k < 2600 && cand.length < 60; k++) { const x = g.int(4, w - 5), y = g.int(4, h - 5); if (inMain(x, y) && outdoor(x, y) && clr[d.i(x, y)] >= 3 && !onRail(d, y)) cand.push({ x, y }); }
-  if (cand.length < 8) return bad("no open ground");
+  if (cand.length < 8) return bad("no open ground"); if (!line && t < 12) return bad("no room for the tram");
   const rimD = (p: { x: number; y: number }) => Math.min(p.x, p.y, w - p.x, h - p.y);
   const starts = [...cand].sort((a, b) => rimD(a) - rimD(b)).slice(0, 12);
   let start = starts[0], field = new Uint16Array(n), exits: typeof cand = [];
   for (let k = 0; k < 5 && !exits.length; k++) {
-    start = g.pick(starts); walk(d.solid, w, h, start.x, start.y, field);
-    exits = cand.filter((c) => { const v = field[d.i(c.x, c.y)]; return v >= 460 && v < 65535; });
+    start = line?.start ? { x: Math.floor(line.start.x), y: Math.floor(line.start.y) } : g.pick(starts); walk(d.solid, w, h, start.x, start.y, field);
+    exits = (line ? [{ x: Math.floor(line.exit.x), y: Math.floor(line.exit.y) }] : cand).filter((c) => { const v = field[d.i(c.x, c.y)]; return v >= 460 && v < 65535; });
   }
   if (!exits.length) return bad("no far tram stop");
   exits.sort((a, b) => field[d.i(b.x, b.y)] - field[d.i(a.x, a.y)]);
   const exit = g.pick(exits.slice(0, Math.max(3, exits.length >> 1)));
   // tram post beside the stop
-  for (const [ox, oy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (!d.sol(exit.x + ox, exit.y + oy)) { d.block("tram_post", exit.x + ox, exit.y + oy); break; }
-  d.lamps.push({ x: exit.x + 0.5, y: exit.y - 1.5, c: 0, on: true, ht: 3 });
+  if (!line) for (const [ox, oy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) if (!d.sol(exit.x + ox, exit.y + oy)) { d.block("tram_post", exit.x + ox, exit.y + oy); break; }
+  if (!line) d.lamps.push({ x: exit.x + 0.5, y: exit.y - 1.5, c: 0, on: true, ht: 3 });
 
   // sites, placed so that the way start, job, tram is a real trip
   const back = walk(d.solid, w, h, exit.x, exit.y);
@@ -376,7 +378,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   for (const s of [...sites, ...caches, ...sides, ...d.hazards, { k: "", ...exit }]) if (reach(s.x, s.y) < 0) { why = "something can't be reached"; playable = false; }
   while (left.length) { const fl = walk(d.solid, w, h, ...near(d, cur)); let bi = 0, bv = 1e9; left.forEach((s, i) => { const v = nearVal(d, fl, s); if (v < bv) { bv = v; bi = i; } }); walkLen += bv / 10; cur = left[bi]; left.splice(bi, 1); }
   { const fl = walk(d.solid, w, h, ...near(d, cur)); walkLen += nearVal(d, fl, exit) / 10; }
-  if (openShare < 0.35 || openShare > 0.79) why = "floor share";
+  if (openShare < 0.35 || openShare > 0.84) why = "floor share";
   if (walkLen > 290) why = "too far";
   if (walkLen < (sites.length ? 68 : 45)) why = "too close";
   // a second way round: block the middle of the shortest way and try again
@@ -393,6 +395,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
   if (deadEnds > 6) why = "dead ends";
   if (foes.some((f) => (f.x - start.x) ** 2 + (f.y - start.y) ** 2 < 144)) why = "crowded start";
   const zone = finish(d, spec, t, { x: start.x + 0.5, y: start.y + 0.5 }, { x: exit.x + 0.5, y: exit.y + 0.5 }, foes, edges, narrow, gathers);
+  if (line) zone.stops = { start: line.start, exit: line.exit };
   zone.sites = sites; zone.sides = sides; zone.caches = [...caches, ...locked]; // the locked ones come last and are never counted on
   return { zone, rep: { ok: !why, playable, why, openShare, walkLen, narrow, deadEnds, nearHazards } };
 }

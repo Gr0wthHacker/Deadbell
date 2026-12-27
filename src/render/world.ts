@@ -188,8 +188,6 @@ export function buildWorld(z: Zone, pack: Pack, opts: { makeCanvas: (w: number, 
   // ---------------- props
   let rimI = 0;
   for (const p of z.props) {
-    // the homebound tram pulls in here, so nothing of the zone's border may stand in its way
-    if (p.y < 1.2 && p.y > z.exit.y - 6.4 && Math.abs(p.x - z.exit.x) < 10) continue;
     let r = -p.r, k = p.k, tint: number | null = null, h = 0, s = p.s, x = p.x, y = p.y;
     if (k === "doorway") { const v = Math.abs(p.r) > 0.1; put("door_frame", x, y + (v ? 0 : 0.5), 0, v ? Q : 0); continue; }
     if (k === "rimhouse") { const L = x < 1 ? Q : x > z.w - 1 ? -Q : y < 1 ? 0 : Math.PI; if (L === Math.PI) { continue; } const n = ["rimhouse_a", "rimhouse_b", "rimhouse_c"][rimI++ % 3]; put(n, x + (L === 0 ? 1.5 : L === Q ? -1.2 : 1.2), y + (L === 0 ? -1.3 : 1.5), 0, L); continue; }

@@ -91,7 +91,7 @@ describe("each one starts, ends, and pays at most once", () => {
   });
   it("rival: gets away if nobody stops them", () => { const { s, e } = stage("rival"); approach(s, e); step(s); step(s); for (let i = 0; i < 30 * 70 && e.st !== 3; i++) { dodge(s, e); step(s); } expect(e.won).toBe(false); expect(e.mode).toBe(2); });
   it("toll: turns the ones awake, not the sleepers", () => {
-    const { s, e } = stage("toll"); const o = s.zone.gathers[0]; crowd(s, o.x, o.y, 10); const g1 = [...s.zone.gathers].sort((a, b) => Math.hypot(b.x - s.x, b.y - s.y) - Math.hypot(a.x - s.x, a.y - s.y))[0], z = s.addFoe("drifter", g1.x, g1.y, St.sleep)!; /* well out of earshot of the gun */ for (let i = 0; i < 30 * 8 && e.st !== 2; i++) step(s); const before = s.foes.filter((f) => f !== z).map((f) => Math.hypot(f.x - e.x, f.y - e.y));
+    const { s, e } = stage("toll"); for (const h of s.haz) h.x = h.y = -50; const o = s.zone.gathers[0]; crowd(s, o.x, o.y, 10); const g1 = [...s.zone.gathers].sort((a, b) => Math.hypot(b.x - s.x, b.y - s.y) - Math.hypot(a.x - s.x, a.y - s.y))[0], z = s.addFoe("drifter", g1.x, g1.y, St.sleep)!; /* well out of earshot of the gun */ for (let i = 0; i < 30 * 8 && e.st !== 2; i++) step(s); const before = s.foes.filter((f) => f !== z).map((f) => Math.hypot(f.x - e.x, f.y - e.y));
     expect(z.st).toBe(St.sleep); expect(s.foes.filter((f) => f !== z).every((f) => f.st === St.lure)).toBe(true); for (let i = 0; i < 120; i++) step(s); const after = s.foes.filter((f) => f !== z).map((f) => Math.hypot(f.x - e.x, f.y - e.y)); if (before[0] > 14) expect(after.filter((v, i) => v < before[i]).length).toBeGreaterThan(6);
   });
 });

@@ -1,4 +1,5 @@
 import type { MoodId } from "../levels";
+import type { Stop } from "./stops";
 import { Rng } from "../rng";
 import type { BiomeId, JobId, RuleId } from "../data";
 
@@ -32,6 +33,7 @@ export interface Zone {
   /** loot rooms to blast open: nothing the job needs is ever in one */ sealed: Sealed[];
   foes: FoeSpawn[]; edges: { x: number; y: number }[]; gathers: { x: number; y: number; c: number }[];
   start: { x: number; y: number }; exit: { x: number; y: number };
+  /** the tram stops they stand at. start is null when you came on foot */ stops?: { start: Stop | null; exit: Stop };
 }
 
 /** Mutable canvas the generators draw on. */

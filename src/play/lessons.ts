@@ -4,7 +4,7 @@ import { St } from "../core/sim";
 import { h } from "../ui/screens/dom";
 import { hand, key, mouse } from "./art";
 
-export interface Memo { walked: number; crept: number; bells: number; dashes: number; sets: number; hurts: number; time: number; /** seconds of shooting by hand */ fired: number; /** times auto-fire was switched */ autos: number; /** times the bench was opened, and big moves made */ benched: number; tolls: number; touch: boolean }
+export interface Memo { walked: number; crept: number; bells: number; dashes: number; sets: number; hurts: number; time: number; /** seconds of shooting by hand */ fired: number; /** times auto-fire was switched */ autos: number; /** times the bench was opened, and big moves made */ benched: number; tolls: number; /** guns traded with the ground */ swaps: number; touch: boolean }
 interface Lesson { id: string; touch: string; keys: string; k: string[]; mouse?: "left" | "right"; /** which part of the screen the hand points at */ at: string; move?: "drag" | "nudge"; /** seconds after which it comes up even if its moment never did */ by: number; when(s: Sim, m: Memo): boolean; done(s: Sim, m: Memo): boolean }
 const count = (s: Sim, r: number, ok: (st: St) => boolean) => { let n = 0; for (const f of s.foes) if (ok(f.st) && (f.x - s.x) ** 2 + (f.y - s.y) ** 2 < r * r) n++; return n; };
 const awake = (st: St) => st === St.hunt || st === St.wind || st === St.lure;
@@ -18,6 +18,7 @@ export const LESSONS: Lesson[] = [
   { id: "creep", touch: "Push the stick only a little to creep. They won't hear you", keys: "Hold to creep. They won't hear you", k: ["Shift"], at: "stick", move: "nudge", by: 40, when: (s, m) => m.walked > 12 && count(s, 10, (q) => q === St.sleep || q === St.idle) > 1 && count(s, 9, awake) === 0, done: (_s, m) => m.crept > 1.2 },
   { id: "quiet", touch: "Turn auto-fire off to stay quiet. You shoot only when you press", keys: "", k: [], at: "autob", by: 75, when: (s, m) => m.crept > 1.2 && count(s, 9, awake) === 0, done: (_s, m) => !m.touch || m.autos > 0 },
   { id: "bench", touch: "Open the bench and join what you found to your gun", keys: "Open the bench and join what you found to your gun", k: ["T"], at: "benchb", by: 9999, when: (s, m) => m.time > 20 && s.kit.parts.length > 0 && count(s, 9, awake) === 0, done: (_s, m) => m.benched > 0 },
+  { id: "swapgun", touch: "Press Swap to trade guns. Yours stays on the ground", keys: "Trade guns. Yours stays on the ground", k: ["F"], at: "floorgun", by: 9999, when: (s) => !!s.floor && count(s, 7, awake) === 0, done: (_s, m) => m.swaps > 0 },
   { id: "big", touch: "The ring is full. Press it for your big move", keys: "The ring is full. Use your big move", k: ["V"], at: "toll", by: 9999, when: (s) => s.toll >= 1 && count(s, 8, awake) >= 4, done: (_s, m) => m.tolls > 0 },
 ];
 export class Teacher {

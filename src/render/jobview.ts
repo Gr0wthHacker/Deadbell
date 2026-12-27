@@ -35,9 +35,10 @@ export function drawJob(o: Bits, s: Sim): void {
     const p = j.pit, q = by("pit")[0], l = by("lever")[0]; if (!q || !l) return;
     // two halves of planks that fall open round their outer edge, and the hole under them
     const k = p.open > 0 ? Math.min(1, (1 - p.open) * 8) : p.shut > 0 ? p.shut / 8 : 0, w = PIT * 0.94, lit = p.on >= 4, col = p.open > 0 || p.shut > 0 ? 0x8a5a3a : lit ? 0xff7a3a : 0xffc46a, n = o.low ? 12 : 18;
+    (G as any).shade?.(q.x, q.y, PIT * 1.12, 0.62); // a dark rim, so the boards stand out from the street
     if (k > 0.03) for (let i = 0; i < 3; i++) (G as any).shade?.(q.x, q.y, PIT * (0.98 - i * 0.12) * Math.sqrt(k), 0.95);
-    const planks = o.d("pallet", 48); for (const side of [-1, 1]) for (let r = -3; r <= 3; r++) for (const c of [0.54, 1.62, 2.7]) { const Z = r * 0.93; if (c * c + Z * Z > PIT * PIT * 0.98) continue; planks.add(q.x + side * (c + k * (w - c) * 0.86), 0.01, q.y + Z, 0, 1, 0, -side * k * 1.3); }
-    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; G.add(q.x + Math.cos(a) * PIT, 0.07, q.y + Math.sin(a) * PIT, 0.36, i / n < p.n / p.goal ? 0xffe0a0 : col, i / n < p.n / p.goal ? 0.95 : 0.4 + (lit ? Math.sin(T * 8) * 0.25 : 0), true); }
+    const planks = o.d("pallet", 48); for (const side of [-1, 1]) for (let r = -3; r <= 3; r++) for (const c of [0.54, 1.62, 2.7]) { const Z = r * 0.93; if (c * c + Z * Z > PIT * PIT * 0.98) continue; planks.add(q.x + side * (c + k * (w - c) * 0.86), 0.09, q.y + Z, 0, 1, 0, -side * k * 1.3); }
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; G.add(q.x + Math.cos(a) * PIT, 0.07, q.y + Math.sin(a) * PIT, 0.42, i / n < p.n / p.goal ? 0xffe0a0 : col, i / n < p.n / p.goal ? 1 : 0.6 + (lit ? Math.sin(T * 8) * 0.25 : 0), true); }
     const pull = p.open > 0 ? 1 : l.p / l.need; o.d("signal", 2).add(l.x, 0, l.y, 0, 0.42, 0, 0.5 - pull * 1); G.add(l.x, 1.3, l.y, 0.8, p.shut > 0 ? 0x8a5a3a : lit ? 0x7fe08a : 0xffb03a, lit ? 0.7 + Math.sin(T * 8) * 0.25 : 0.4);
     if (!s.jobDone && !p.shut && !p.open && now(o, "lever", lit ? 0.5 : 1.1)) fx.ring(l.x, l.y, 0, 1.9, lit ? 0x9af0a4 : 0xffdf9a, 0.8, 0.65, 2);
   } else if (j.quiet) by("keep").forEach((q, i) => {
