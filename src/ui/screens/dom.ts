@@ -1,6 +1,7 @@
 import type { Change, ChangeArg } from "../../core/boards";
 import { canDo } from "../../core/guild";
 import { icon } from "../icons";
+import { pic } from "../pics";
 import type { App, ScreenId } from "./app";
 
 type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -39,7 +40,7 @@ export function screen(root: HTMLElement, app: App, o: { title?: string; sub?: s
   const el = h("div.scr", { class: o.cls },
     o.title && h("header.top", null, o.back && h("button.iconbtn", { onclick: () => app.go(o.back!), "aria-label": "Back" }, ic("back", 22)), o.lead, h("div.grow", null, h("h1", null, o.title), o.sub && h("p.sub", null, o.sub), o.line && h("p.sub", null, o.line)), o.extra),
     o.purse && purse(app), kids,
-    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, ic(i, 25), name, (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
+    o.tab && h("nav.nav", { "aria-label": "Main" }, TABS.filter(([id]) => !(id === "guild" && shut)).map(([id, name, i]) => h("button", { class: o.tab === id ? "sel" : "", "aria-current": o.tab === id ? "page" : undefined, onclick: () => app.go(id) }, pic("tab_" + i, 46), name, (app.badge?.(id) || (id === "guild" && guildNews(app))) && h("span.dot", { "aria-label": "Something new" })))));
   root.replaceChildren(el);
   return el;
 }

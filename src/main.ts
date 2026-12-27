@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import "./ui/kit.css"; import "./ui/look.css"; import "./ui/hud.css";
+import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; import "./ui/look-gear.css"; import "./ui/look-guild.css"; import "./ui/hud.css";
 import { GameAudio } from "./audio/audio";
 import { LocalProvider, type KV } from "./core/boards";
 import { hallBonus } from "./core/guild";
