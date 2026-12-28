@@ -1,6 +1,7 @@
 /** Draws every character. One draw call per character mesh, skinned on the GPU from the bone texture. */
 import { bytes } from "./bytes";
 import * as THREE from "three";
+import { dressOne } from "./dress";
 import { bake, BONES, CLIPS, frameAt, PER_ROW, type Baked, type ClipName } from "./anim";
 
 export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer }
@@ -23,6 +24,8 @@ export interface AddOpts {
   fade?: number;
   /** tips the whole body about its feet, forward is positive, radians */
   pitch?: number;
+  /** the outfit this Ringer wears, from outfits.ts. One that does not exist or is someone else's gives the usual look */
+  wear?: string;
   /** above 0 flattens and widens, below 0 stretches */
   squash?: number;
 }
@@ -79,7 +82,7 @@ float bNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
 
 /** wraps one mesh's instance buffers */
 class Batch {
-  n = 0; lo: Batch | null = null; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; cap: number;
+  n = 0; /** for outfits: when it was last drawn, and the name it was made from */ used = 0; lo: Batch | null = null; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; cap: number;
   pos: Float32Array; anim: Float32Array; upper: Float32Array; fx: Float32Array; tint: Float32Array;
   attrs: THREE.InstancedBufferAttribute[];
   constructor(geo: THREE.InstancedBufferGeometry, mat: THREE.Material, depth: THREE.Material, dist: THREE.Material, cap: number) {
@@ -114,13 +117,13 @@ export class Crowd {
   group = new THREE.Group();
   /** common foes further than this from the focus point use their lighter mesh. 0 = always lighter */
   lodDist = 8; focusX = 0; focusZ = 0;
-  private c = new THREE.Color();
+  private c = new THREE.Color(); private turn = 0; /** meshes of worn outfits, by id. null: there is no such outfit */ private worn = new Map<string, Batch | null>(); private flatFar = false;
 
-  constructor(scene: THREE.Object3D, pack: PeoplePack, max = 220, opts: CrowdOptions = {}) {
+  constructor(scene: THREE.Object3D, private pack: PeoplePack, max = 220, opts: CrowdOptions = {}) {
     const defs: Record<string, { joints: number[][]; lie: number }> = {};
     for (const k in pack.json.meshes) { if (k.endsWith("_lo")) continue; const m = pack.json.meshes[k]; if (m.joints) { this.joints[k] = m.joints; defs[k] = { joints: m.joints, lie: Math.min(0.6, Math.max(0.12, (m.max[2] - m.min[2]) * 0.3)) }; } }
     this.baked = bake(defs, opts.half ?? true);
-    const few = new Set(opts.few ?? FEW);
+    this.flatFar = !!opts.flatFar; const few = new Set(opts.few ?? FEW);
     for (const k in defs) {
       const m = pack.json.meshes[k], warm = WARM.has(k);
       const mats = this.materials(warm, opts);
@@ -176,9 +179,25 @@ export class Crowd {
   /** seconds one pass of a clip takes for this mesh */
   dur(name: string, clip: ClipName) { return this.baked.tracks[name]?.[clip]?.dur ?? CLIPS[clip].dur; }
 
-  begin(time = 0) { this.uTime.value = time; for (const b of this.order) b.n = 0; }
+  /** The mesh of a Ringer in an outfit. Built the first time it is asked for: a few milliseconds, no new shader. Past KEEP of them, those not drawn for a while are let go. */
+  private outfit(name: string, id: string): Batch | null {
+    const hit = this.worn.get(id); if (hit !== undefined) return hit && hit.mesh.name.startsWith(name + "_") ? hit : null;
+    const base = this.batches.get(name); if (!base || !id.startsWith(name + "_")) return null; let b: Batch | null = null;
+    try {
+      const make = (lo: boolean, like: Batch) => { const d = dressOne(this.pack, id, lo); if (!d) return null; const m = like.mesh, q = new Batch(geometry(d.m, d.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
+      b = make(false, base); if (b && base.lo) b.lo = make(true, base.lo);
+    } catch (e) { console.error("outfit", id, e); }
+    this.worn.set(id, b); if (b) { b.used = this.turn; this.tidy(); } return b;
+  }
+  private tidy() { const L = [...this.worn].filter(([, b]) => b && b.used < this.turn - 120).sort((a, b) => a[1]!.used - b[1]!.used); let n = [...this.worn.values()].filter(Boolean).length; for (const [id, b] of L) { if (n-- <= KEEP) break; for (const q of [b!, b!.lo]) if (q) { q.mesh.removeFromParent(); q.geo.dispose(); this.order.splice(this.order.indexOf(q), 1); } this.worn.delete(id); } }
+  /** makes an outfit's mesh ahead of time. True when this Ringer can wear it */
+  ready(name: string, id: string | undefined): boolean { return !!id && !!this.outfit(name, id); }
+  /** how many outfits are held in memory */
+  get outfits(): number { let n = 0; for (const b of this.worn.values()) if (b) n++; return n; }
+
+  begin(time = 0) { this.uTime.value = time; this.turn++; for (const b of this.order) b.n = 0; }
   add(name: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, o?: AddOpts) {
-    let b = this.batches.get(name); if (!b) return;
+    let b = this.batches.get(name); if (!b) return; if (o?.wear) { const w = this.outfit(name, o.wear); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
     const t = this.baked.tracks[name], i = b.n++, k = i * 4;
@@ -218,7 +237,7 @@ export class Crowd {
   }
   dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } this.baked.tex.dispose(); this.group.removeFromParent(); }
 }
-const TW = new THREE.Matrix4();
+const TW = new THREE.Matrix4(), /** outfits kept at once by one crowd */ KEEP = 6;
 
 function geometry(m: PeopleMesh, bin: ArrayBuffer): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry(), n = m.nv;

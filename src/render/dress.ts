@@ -1,6 +1,7 @@
 /** Turns the looks in outfits.ts into meshes, and repaints the tram. */
 import * as THREE from "three";
 import type { PeopleMesh, PeoplePack } from "./crowd";
+import { Shape } from "./bells";
 import { facing, HEAD, noise, OUTFITS, type Dye, type Outfit, type V3 } from "./outfits";
 
 /** The outfits a save is wearing, as ids for dress(). */
@@ -55,12 +56,50 @@ export function dress(pack: PeoplePack, ids: readonly string[]): PeoplePack {
   return { json: { ...pack.json, meshes }, bin };
 }
 
-/** Paint for the player's tram. */
-export const TRAMS: Record<string, Dye[]> = {
+/** Paint for the player's tram. glow: how strongly the painted part shines. */
+export type Paint = Dye & { glow?: number };
+const BODY = 0xb4aa94, PANEL = 0x34746c, PALE = 0x988f78, STEEL = 0x888c88, LIT = 0xf0bb73, GLASS = 0x8fb4c0, TRIM = 0xb0844a, BOX = 0xb44838, LAMP = 0xfcdba5, WOOD = 0x9a7858;
+const body = (upper: number, lower: number, trim: number, o: Partial<Paint> = {}, steel = trim): Paint[] => [{ from: PANEL, to: lower, tol: 0.16, rough: 0.35, ...o }, { from: BODY, to: upper, tol: 0.055, rough: 0.35, ...o }, { from: PALE, to: upper, tol: 0.045, rough: 0.35, ...o }, { from: STEEL, to: steel, tol: 0.05, y: [0.5, 3.4], metal: 0.4, rough: 0.35 }, { from: TRIM, to: trim, tol: 0.13, metal: 0.4, rough: 0.35 }];
+export const TRAMS: Record<string, Paint[]> = {
   tram_night: [{ from: 0x34746c, to: 0x12503a, tol: 0.14, rough: 0.35 }, { from: 0xd4c8b0, to: 0x123a2e, tol: 0.07, rough: 0.35 }, { from: 0xa8a088, to: 0x123a2e, tol: 0.05, rough: 0.35 }, { from: 0x888c88, to: 0xc8923e, tol: 0.05, y: [0.5, 3.4], metal: 0.6, rough: 0.35 }, { from: 0xb44838, to: 0xd8a040, tol: 0.12, metal: 0.5, rough: 0.35 }],
+  tram_sea: [{ from: LIT, to: LIT, tol: 0.1 }, ...body(0xfff0cc, 0x58b0dc, 0xf0c468, {}, 0xf4efe0), { from: BOX, to: 0xf0866a, tol: 0.14 }, { from: WOOD, to: 0xf0866a, tol: 0.1, y: [2.7, 4] }],
+  tram_market: [{ from: LIT, to: LIT, tol: 0.1 }, ...body(0xd0603a, 0x2f7f78, 0xf0c050), { from: BOX, to: 0xe8b040, tol: 0.14 }],
+  tram_ghost: [{ from: LIT, to: 0xd4f4f4, tol: 0.2, glow: 0.95 }, { from: LAMP, to: 0xe4ffff, tol: 0.14, glow: 1 }, { from: 0xfbb74d, to: 0xc8f0f0, tol: 0.2, glow: 0.9, y: [2.4, 2.7] }, ...body(0xeef2e6, 0xb4c4c0, 0xdce6e2, { rough: 0.7 }, 0xa4b4b2), { from: GLASS, to: 0xa8ccd4, tol: 0.12, glow: 0.22 }, { from: BOX, to: 0xc8d2cc, tol: 0.14 }, { from: WOOD, to: 0xb8c0b8, tol: 0.12 }],
+  tram_opera: [{ from: LIT, to: 0xffc05a, tol: 0.1 }, ...body(0x231b20, 0x160f14, 0xf0bc4c, { rough: 0.2 }), { from: BOX, to: 0x9a1f34, tol: 0.14 }, { from: WOOD, to: 0x9a1f34, tol: 0.1, y: [2.7, 4] }],
+  tram_rust: [{ from: LIT, to: 0xe0a050, tol: 0.1 }, ...body(0x8a5a44, 0x74442e, 0x7c6450, { rough: 0.95 }, 0x6a5446), { from: BOX, to: 0x74402a, tol: 0.14 }],
 };
+/** The color of a tram's own lamps and the light from its windows, where it is not the usual warm one. */
+export const TRAM_LIGHT: Record<string, number> = { tram_ghost: 0xbfeef4 };
+/** What a paint job adds along the sides. */
+const EXTRA: Record<string, (s: Shape) => void> = {
+  // striped awnings over every window, with fruit on ledges below
+  tram_market(s) {
+    const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), C = [0xf6ead0, 0xd8402c], D = [0xf6ead0, 0x2f8a80];
+    for (const q of [-1, 1]) for (let b = 0; b < 4; b++) { const x0 = -4.55 + b * 2.42, P = b % 2 ? D : C, N = 8, w = 2.1 / N; for (let i = 0; i < N; i++) { const x = x0 + (i + 0.5) * w; s.add(box(w, 0.035, 0.56), { c: P[i % 2], r: 0.9, at: [x, 2.52, q * 1.46], turn: [q * 0.5, 0, 0], low: 0.1 }); s.add(new THREE.CylinderGeometry(w / 2, w / 2, 0.03, 10, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(-Math.PI / 2), { c: P[i % 2], r: 0.9, at: [x, 2.375, q * 1.715], low: 0.1 }); }
+      s.add(box(2.06, 0.05, 0.3), { c: 0xa8743e, r: 0.9, at: [x0 + 1.05, 1.36, q * 1.36] }); for (let i = 0; i < 9; i++) { const F = [0xf09a2c, 0xc8342c, 0x86b03c, 0xf0cc4c][(b + Math.floor(i / 3)) % 4]; s.add(new THREE.SphereGeometry(0.085, 6, 4), { c: F, r: 0.5, at: [x0 + 0.18 + i * 0.217, 1.455 + (i % 3 === 1 ? 0.03 : 0), q * (1.36 + (i % 2) * 0.05)] }); } }
+    for (const q of [-1, 1]) for (let i = 0; i < 24; i++) s.add(new THREE.ConeGeometry(0.11, 0.2, 3, 1).rotateX(Math.PI), { c: [0xf0c050, 0xd8402c, 0x2f8a80, 0xf6ead0][i % 4], r: 0.9, at: [-5.1 + i * 0.41, 2.9 - Math.sin(((i % 7) / 6) * Math.PI) * 0.07, q * 1.3], size: [1, 1, 0.14] });
+  },
+  // red velvet looped over the windows, and a gold bead under the roof
+  tram_opera(s) {
+    for (const q of [-1, 1]) { for (let i = 0; i < 9; i++) { const x = -4.5 + i * 1.1; for (const [r, c] of [[0.05, 0xb02440], [0.032, 0x8a1830]] as const) s.add(new THREE.TorusGeometry(r > 0.04 ? 0.5 : 0.4, r, 5, 12, Math.PI).rotateX(Math.PI), { c, r: 0.8, at: [x, 2.6, q * 1.285], size: [1, 0.46, 0.8], low: 0.1 }); s.add(new THREE.OctahedronGeometry(0.075), { c: 0xf0c050, r: 0.3, m: 0.4, at: [x - 0.55, 2.6, q * 1.31], size: [1, 1.4, 0.6] }); } for (let i = 0; i < 40; i++) s.add(new THREE.OctahedronGeometry(0.045), { c: 0xf0c050, r: 0.3, m: 0.4, at: [-5.0 + i * 0.255, 2.98, q * 1.28] }); }
+  },
+};
+/** sets one geometry in kit format behind another */
+function join(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const o = new THREE.BufferGeometry(), n = a.getAttribute("position").count; for (const [k, C, s, N] of [["position", Float32Array, 3, false], ["normal", Int8Array, 4, true], ["color", Uint8Array, 4, true], ["mat", Uint8Array, 4, true]] as const) { const A = a.getAttribute(k).array, B = b.getAttribute(k).array, r = new C(A.length + B.length); r.set(A); r.set(B, A.length); o.setAttribute(k, new THREE.BufferAttribute(r, s, N)); }
+  const A = a.index!.array, B = b.index!.array, ix = new Uint16Array(A.length + B.length); ix.set(A); for (let i = 0; i < B.length; i++) ix[A.length + i] = B[i] + n; o.setIndex(new THREE.BufferAttribute(ix, 1)); o.computeBoundingBox(); o.computeBoundingSphere(); return o;
+}
 /** A repainted copy of the kit's tram, for the kit material. Returns the same geometry when the id is unknown. */
 export function skinTram(geo: THREE.BufferGeometry, id: string): THREE.BufferGeometry {
   const d = TRAMS[id]; if (!d) return geo;
-  const g = geo.clone(), p = g.getAttribute("position"); dye(g.getAttribute("color").array as Uint8Array, p.count, d, (i) => p.getY(i), undefined, g.getAttribute("mat").array as Uint8Array); return g;
+  let g = geo.clone(); const p = g.getAttribute("position"), col = g.getAttribute("color").array as Uint8Array, mat = g.getAttribute("mat").array as Uint8Array;
+  if (d.some((q) => q.glow !== undefined)) { const was = col.slice(), D = d.filter((q) => q.glow !== undefined), one = new Uint8Array(4); for (let i = 0; i < p.count; i++) for (const q of D) { one.set(was.subarray(i * 4, i * 4 + 4)); const m = Math.max(one[0], one[1], one[2], 1), f = rgb(q.from), F = Math.max(...f), y = p.getY(i); if (f.every((v, c) => Math.abs(one[c] / m - v / F) <= (q.tol ?? 0.11)) && !(q.y && (y < q.y[0] || y > q.y[1]))) { if (mat[i * 4 + 2] > 60 || q.from === GLASS) mat[i * 4 + 2] = q.glow! * 255; break; } } }
+  dye(col, p.count, d, (i) => p.getY(i), undefined, mat);
+  if (id === "tram_rust") for (let i = 0; i < p.count; i++) { if (mat[i * 4 + 2] > 60) continue; const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = noise(x * 0.13, y * 0.11, z * 0.2), m = noise(z * 0.31 + 4, x * 0.23, y * 0.17), c = n > 0.64 ? [186, 96, 44] : m > 0.7 ? [132, 128, 116] : m < 0.24 ? [66, 40, 30] : null; if (c) { const L = Math.max(col[i * 4], col[i * 4 + 1], col[i * 4 + 2]) / 150; for (let j = 0; j < 3; j++) col[i * 4 + j] = Math.min(255, col[i * 4 + j] * 0.3 + c[j] * Math.min(1.1, L) * 0.7); } }
+  const add = EXTRA[id]; if (add) { const s = new Shape(); add(s); const e = s.build(), j = join(g, e); g.dispose(); e.dispose(); g = j; } g.name = id; return g;
+}
+/** One Ringer's mesh wearing an outfit, with its own small buffer, or null when the outfit or the mesh does not exist. lo: the lighter mesh. */
+export function dressOne(pack: PeoplePack, id: string, lo = false): { m: PeopleMesh; bin: ArrayBuffer } | null {
+  const o = OUTFITS[id], base = o && pack.json.meshes[o.ringer], m = o && pack.json.meshes[o.ringer + (lo ? "_lo" : "")]; if (!base?.joints || !m) return null;
+  const r = dressMesh(m, pack.bin, o, base.joints), i = (r.vert.byteLength + 3) & ~3, bin = new ArrayBuffer(i + r.index.byteLength); new Uint8Array(bin).set(r.vert); new Uint16Array(bin, i, r.index.length).set(r.index); return { m: { ...r.head, v: 0, i }, bin };
 }

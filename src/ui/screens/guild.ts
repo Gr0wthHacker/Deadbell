@@ -9,6 +9,8 @@ import { turnsAt } from "../explain";
 import { pic } from "../pics";
 import { mark } from "../tips";
 import type { App } from "./app";
+import { myName } from "./store";
+import { roomLook } from "./wardrobe";
 import { bar, h, ic, moodOf, n, planOf, screen, still, sure, ticks, trouble, until } from "./dom";
 
 const ROOM_ICON: Record<RoomId, string> = { armory: "armory", infirmary: "infirmary", belltower: "belltower", foundry: "hallfoundry", library: "library", kitchen: "kitchen", maproom: "maproom", trophies: "trophies" };
@@ -134,7 +136,8 @@ function roomSheet(root: HTMLElement, app: App, g: Guild, at: RoomId, close: () 
     full ? h("p.good", null, "This room is complete") : [
       h("div.g-week", null, bar(g.fund / cost, "b", `${n(Math.min(g.fund, cost))} of ${n(cost)} marks`), h("span", null, g.fund >= cost ? `Costs ${n(cost)} marks. The hall has ${n(g.fund)}` : `${n(g.fund)} of ${n(cost)} marks. ${n(cost - g.fund)} to go`)),
       lead ? h("button.main", { disabled: g.fund < cost, onclick: build }, g.fund < cost ? `Needs ${n(cost - g.fund)} more marks` : `${lv ? "Raise" : "Build"} the ${d.name}`) : h("button.main", { "aria-pressed": mine, disabled: mine, onclick: () => doIt(root, app, { a: "vote", room: at }, `You voted for the ${d.name}`, redo) }, mine ? "This room has your vote" : "Vote for this room"),
-      h("p.small.muted.g-mid", null, votes ? `${count(votes, "vote")} to build this next` : lead ? "No votes for this room yet" : "The Keeper and Wardens build what gets votes")]);
+      h("p.small.muted.g-mid", null, votes ? `${count(votes, "vote")} to build this next` : lead ? "No votes for this room yet" : "The Keeper and Wardens build what gets votes")],
+    roomLook(root, app, at, redo));
 }
 /** A guild contest as a big picture card. */
 function poster(o: { key: string; pic: string; name: string; chip: string; line: string; cls?: string; body?: Parameters<typeof h>[2]; go: string; on: () => void; main?: boolean }): HTMLElement {
@@ -228,7 +231,7 @@ export function mountMembers(root: HTMLElement, app: App, open = "", ask: Ask = 
     guildTabs(root, app, "members"),
     lead && g.requests.map((x) => h("section.fr-ticket.g-asks", { "aria-label": `${x.name} asks to join` }, h("div.line", null, face(x.id, app, 54), h("div.grow", null, h("h3", null, `${x.name} asks to join`), h("p.small.muted", null, `${n(x.power)} Power${x.id.startsWith("bot-") ? ". Practice player" : ""}`))), h("div.g-two", null, h("button.side", { onclick: () => act({ a: "accept", id: x.id }, `${x.name} joined`) }, "Accept"), h("button.side.danger", { onclick: () => act({ a: "decline", id: x.id }, `${x.name} was turned down`) }, "Decline")))),
     h("p.g-count", null, h("b", null, `${g.members.length} of ${GUILD_MAX}`), " members", h("span", null, "Bars: marks this week")),
-    h("div.rows.g-members", null, list.map((x, i) => h("button", { class: x === m ? "you" : "", onclick: () => show(x.id) }, h("span.rank", null, i + 1), face(x.id, app, 50), h("div.grow", null, h("h3", null, x.name), h("div.g-tagline", null, badge(x), x === m && h("span", null, "You"), x.bot && h("span", null, "Practice")), h("div.g-week", null, bar(x.marksWeek / WEEKLY_MARKS, "b", `${n(x.marksWeek)} of ${WEEKLY_MARKS} marks this week`), h("span", null, n(x.marksWeek)))), h("div.g-pow", null, h("b", null, n(x.power)), h("span", null, "Power"))))),
+    h("div.rows.g-members", null, list.map((x, i) => h("button", { class: x === m ? "you" : "", onclick: () => show(x.id) }, h("span.rank", null, i + 1), face(x.id, app, 50), h("div.grow", null, h("h3", null, x === m ? myName(app, x.name) : x.name), h("div.g-tagline", null, badge(x), x === m && h("span", null, "You"), x.bot && h("span", null, "Practice")), h("div.g-week", null, bar(x.marksWeek / WEEKLY_MARKS, "b", `${n(x.marksWeek)} of ${WEEKLY_MARKS} marks this week`), h("span", null, n(x.marksWeek)))), h("div.g-pow", null, h("b", null, n(x.power)), h("span", null, "Power"))))),
     lead && online && g.code && h("section.fr-ticket.g-asks", { "aria-label": "Invite code" }, h("div.line", null, h("div.grow", null, h("p.small.muted", null, "Invite code. Lets anyone in at once"), h("p.code", null, `${g.code.slice(0, 4)} ${g.code.slice(4)}`)), h("button.side", { onclick: async () => { try { await navigator.clipboard.writeText(g.code!); app.toast("Copied"); } catch { app.toast(`The code is ${g.code}`); } } }, "Copy")), h("button.text", { onclick: () => act({ a: "newCode" }, "New code made. The old one is dead") }, "Make a new code")),
     lead && !online && h("p.note", null, g.join === "closed" ? "The door is closed, so nobody new will come." : g.join === "request" ? "Practice players ask to join, up to two a day." : "Practice players join by themselves, up to two a day."),
     h("button.text.g-leave", { onclick: () => show("", "leave") }, "Leave this guild"),

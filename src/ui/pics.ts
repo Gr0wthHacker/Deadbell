@@ -12,7 +12,10 @@ export const PIC_NAMES = [
   "job_power", "job_escort", "job_vault", "job_cell", "job_nest", "job_still", "job_gather", "job_hunt", "job_boss", "job_endless",
   "find_softsoles", "find_keenedge", "find_longreach", "find_firstword", "find_wrapped", "find_lightstep", "find_lullaby", "find_fortissimo", "find_bigbore", "find_throughline", "find_blastcap", "find_powder", "find_encore", "find_quickhands", "find_oiled", "find_longnote", "find_sharptongue", "find_bigbronze", "find_spare", "find_goodarm", "find_lastring", "find_tracers", "find_slowburn", "find_whitehot", "find_popping", "find_asbestos", "find_firewatch", "find_spares", "find_copper", "find_static", "find_grounded", "find_seize", "find_forked", "find_overclock", "find_gather", "find_thickcoat", "find_rooted", "find_secondwind", "find_scartissue", "find_restless", "find_cornered", "find_applause",
   "rule_blackout", "rule_downpour", "rule_whiteout", "rule_spores", "rule_thinwalls", "rule_restless", "rule_fog", "rule_runners", "rule_scarce", "rule_lasttram",
-  "ringer_mara_harbor", "ringer_wren_frost", "ringer_odell_gala", "ringer_ash_forge", "bell_ship", "bell_glass", "tram_night",
+  "ringer_mara_harbor", "ringer_wren_frost", "ringer_odell_gala", "ringer_ash_forge",
+  "ringer_mara_band", "ringer_wren_owl", "ringer_odell_diver", "ringer_ash_bees", "ringer_mara_lantern", "ringer_ash_eater", "ringer_wren_patch", "ringer_mara_teal", "ringer_mara_plum", "ringer_mara_gold", "ringer_wren_moss", "ringer_wren_ink", "ringer_odell_navy", "ringer_odell_ivory", "ringer_ash_slate", "ringer_ash_rose", "ringer_ash_mint",
+  "bell_ship", "bell_glass", "bell_cow", "bell_gong", "bell_lantern", "bell_cup", "bell_skull", "bell_jar", "tram_night", "tram_sea", "tram_market", "tram_ghost", "tram_opera", "tram_rust",
+  "trail_ember", "trail_moth", "trail_petal", "trail_chalk", "trail_leaf", "hall_lamps", "hall_ivy",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];
 export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);

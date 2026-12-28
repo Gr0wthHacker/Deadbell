@@ -3,7 +3,7 @@
 
 type Slice = [file: string, start: number, dur: number, loop: number];
 interface Bank { cal: number; sfx: Record<string, Slice>; amb: Record<string, Slice>; music: Record<string, Slice> }
-export type MusicMode = "title" | "zone" | "boss" | "draft" | "none";
+export type MusicMode = "title" | "zone" | "boss" | "draft" | "none" | `mus_${string}`;
 export interface PlayOpts { x?: number; y?: number; vol?: number; rate?: number; pan?: number; delay?: number }
 export interface LoopOpts { vol?: number; x?: number; y?: number; rate?: number; fade?: number }
 
@@ -51,7 +51,7 @@ interface Loop { src: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNo
 interface Track { name: string; src: AudioBufferSourceNode; gain: GainNode }
 
 const LAYERS = ["zone_drone", "zone_pulse", "zone_perc", "zone_full"];
-const SETS: Record<MusicMode, string[]> = { title: ["title"], zone: LAYERS, boss: ["boss"], draft: ["draft"], none: [] };
+const SETS: Record<string, string[]> = { title: ["title"], zone: LAYERS, boss: ["boss"], draft: ["draft"], none: [] };
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -366,10 +366,14 @@ export class GameAudio {
     void this.startMusic();
   }
 
+  private played: MusicMode | null = null;
+  /** The soundtrack player: one track instead of the usual music, until null. */
+  tune(track: string | null): void { const t = (track || null) as MusicMode | null; if (t === this.played) return; this.played = t; void this.startMusic(); }
+
   private async startMusic(): Promise<void> {
-    const tok = ++this.modeToken, c = this.ctx, mode = this.mode;
+    const tok = ++this.modeToken, c = this.ctx, mode: MusicMode = this.played ?? this.mode;
     if (!c || !this.bank || c.state !== "running") return;
-    const names = SETS[mode];
+    const names = SETS[mode] ?? [mode.slice(4)].filter((n) => this.bank!.music[n]);
     if (this.tracks.length === names.length && this.tracks.every((t, i) => t.name === names[i])) return;
     const bufs = await Promise.all(names.map((n) => this.buffer(this.bank!.music[n][0])));
     if (tok !== this.modeToken) return;

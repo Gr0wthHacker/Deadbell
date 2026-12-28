@@ -3,11 +3,11 @@ import type { Guild } from "../../core/guild";
 import type { HallBonus, Save } from "../../core/meta";
 import type { StartOptions } from "../../core/route";
 
-export type ScreenId = "home" | "lines" | "gear" | "item" | "depot" | "ringers" | "power" | "guild" | "findguild" | "members" | "guildset" | "events" | "war" | "raid" | "boards" | "contracts" | "store" | "settings" | "profile" | "book" | "landmarks" | "guide" | "shop";
+export type ScreenId = "home" | "lines" | "gear" | "item" | "depot" | "ringers" | "power" | "guild" | "findguild" | "members" | "guildset" | "events" | "war" | "raid" | "boards" | "contracts" | "store" | "settings" | "profile" | "book" | "landmarks" | "guide" | "shop" | "season" | "wardrobe";
 /** The 3D set behind the screens. A screen that wants it adds class "see" to its .scr and calls view(). */
 export interface StageApi {
   /** Moves the camera and dresses the set. focus is a building, room or ringer id; loot lists picture names to lay out. */
-  view(v: "home" | "gear" | "ringers" | "depot" | "guild" | "haul" | "fitting", o?: { /** fitting: the look to show, owned or not */ look?: string; ringer?: string; focus?: string; loot?: { pic: string; tier: number }[]; won?: boolean }): void;
+  view(v: "home" | "gear" | "ringers" | "depot" | "guild" | "haul" | "fitting", o?: { /** fitting: the look to show, owned or not */ look?: string; ringer?: string; /** fitting: the open part of the screen as shares of it: left, top, right, bottom */ area?: [number, number, number, number]; focus?: string; loot?: { pic: string; tier: number }[]; won?: boolean }): void;
   /** Where a building, hall room or ringer stands on screen, in CSS pixels. Null when out of view. */
   at(id: string): { x: number; y: number } | null;
   /** Called when the player taps something in the 3D set. */
@@ -40,6 +40,8 @@ export interface App {
   relearn?(): void;
   /** Plays a menu sound by its name in sfx.json. */
   sound?(name: string, o?: { vol?: number; rate?: number; delay?: number }): void;
+  /** Plays one track of the soundtrack over and over, by its file without the ending, such as "mus_boss". null brings back the menu music. */
+  music?(track: string | null): void;
   /** True the first time it is asked for k on this device, for cards that are shown once. */
   once?(k: string): boolean;
   stage?: StageApi | null;

@@ -1,0 +1,41 @@
+/** The store, the season line, the wardrobe and the places where looks stand on other screens. npx vite-node tools/look/store.ts OUT [width] [height] [text size] [names...]. Then draw.py OUT.
+ *  Without the 3D set the picture of a look stands in its window. For the set itself use run_menus.mjs and over.py. */
+// @ts-ignore no types needed for this tool
+import { JSDOM } from "jsdom";
+import fs from "node:fs";
+const args = process.argv.slice(2).filter((a) => !a.endsWith(".ts")), out = args[0], W = Number(args[1] ?? 390), H = Number(args[2] ?? 844), T = Number(args[3] ?? 1); fs.mkdirSync(out, { recursive: true });
+const dom = new JSDOM("<!doctype html><body></body>"); (globalThis as any).document = dom.window.document; (globalThis as any).Node = dom.window.Node; (globalThis as any).HTMLElement = dom.window.HTMLElement;
+const { mount } = await import("../../src/ui/screens/index");
+const { LocalProvider } = await import("../../src/core/boards"); const { newSave, NO_HALL } = await import("../../src/core/meta"); const { simulate } = await import("../power_sim"), { addPoints, give } = await import("../../src/core/looks"), { hallBonus } = await import("../../src/core/guild");
+const THU = Date.UTC(2027, 0, 1, 15), kv = new Map<string, string>(), provider = new LocalProvider({ get: (k) => kv.get(k) ?? null, set: (k, v) => void kv.set(k, v) });
+const fresh = newSave(4, "Copper Finch 27"); const mid = simulate("x", 45, 0, 18, 14, 3).save; mid.name = "Jack"; mid.marks = 140; mid.scrap += 900; mid.contracts[0].n = 0;
+const app = (save: any): any => ({ save, provider, guild: null, hall: NO_HALL, now: () => THU, go() {}, play() {}, persist() {}, async reload() {}, toast() {} });
+const A = app(mid), B = app(fresh); A.watch = () => {}; A.shop = B.shop = null;
+const css = (fs.readFileSync("src/ui/kit.css", "utf8") + ["look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store"].map((f) => fs.readFileSync(`src/ui/${f}.css`, "utf8")).join("\n")).replace(/@import[^;]+;/g, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "").replace(/animation(-delay)?:[^;}]+/g, "").replace(/url\("\/assets/g, `url("file://${process.cwd()}/public/assets`);
+const vars: Record<string, string> = Object.fromEntries([...(css.match(/:root \{[^}]*\}/g) ?? []).join(";").matchAll(/--([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const only = args.slice(4);
+async function shot(name: string, draw: (r: HTMLElement) => void) {
+  if (only.length && !only.includes(name)) return;
+  const root = document.createElement("div"); draw(root); root.querySelectorAll("img").forEach((i) => { if (!fs.existsSync(`public/${i.getAttribute("src")}`)) (i as any).onerror?.(); }); await new Promise((r) => setTimeout(r, 15));
+  root.querySelectorAll<HTMLElement>(".fold").forEach((f) => { const g = f.querySelector<HTMLElement>(":scope > .grow")!, w = Number(/--w:(\d+)px/.exec(f.getAttribute("style") ?? "")?.[1] ?? 110) * T; g.setAttribute("style", `flex:1 1 ${Math.min(w, Math.min(560, W) - 32 - (f.classList.contains("line") ? 28 : 24) - 56)}px`); });
+  root.querySelectorAll("input").forEach((i) => i.setAttribute("value", (i as HTMLInputElement).value));
+  const inner = Math.min(560, W) - 32 - 16; // the drawing tool has no auto-fit, so count the columns here
+  let c = css.replace(/max\((calc\([^)]*\)\)), 22%\)/g, "$1").replace(/min\(calc\(var\(--w, 110px\) \* var\(--t\)\), calc\(100% - 56px\)\)/g, "0").replace(/calc\(160px \* var\(--t\) - 88px\)/g, `${160 * T - 88}px`).replace(/100d?vh/g, `${H}px`).replace(/repeat\(auto-fit, minmax\(calc\((\d+)px \* var\(--t\)\), 1fr\)\)/g, (_, k) => `repeat(${Math.min(4, Math.max(1, Math.floor((inner + 6) / (Number(k) * T + 6))))}, 1fr)`).replace(/calc\((\d+)px \* var\(--t\)\)/g, (_, k) => `${Number(k) * T}px`).replace(/calc\(100% - 32px\)/g, `${Math.min(560, W) - 32}px`).replace(/position: fixed;/g, "position: absolute;").replace(/\bbutton\b/g, "xb").replace(/(\.scr \.side \{[^}]*?)display: flex;/, "$1display: block; padding: 10px 14px;").replace(/min-height: 44px; padding: 6px 14px;/, "").replace(/(\.nav xb \{[^}]*?)min-height: 62px;/, "$1height: 62px;").replace(/\.home \.links xb,.*/, (m) => m.replace("min-height: 52px", "height: 52px"));
+  c = c.replace(/@media \((min-aspect-ratio: 1\/1|min-width: 700px)\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, (_, q, body) => ((q.includes("aspect") ? W >= H : W >= 700) ? body : "")).replace(/(-?\d+)vw/g, (_, k) => `${(Number(k) * W) / 100}px`);
+  // looks keep their own colors, a percentage height needs a parent with one, and short windows get their rules
+  c = c.replace(/@media \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, (_, k, body) => (W <= Number(k) ? body : "")).replace(/@media \(max-height: (\d+)px\) and \(max-aspect-ratio: 1\/1\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g, (_, k, body) => (H <= Number(k) && W < H ? body : "")).replace(/\.scr\.(mk|sl) \{ height: 100%/g, `.scr.$1 { height: ${H}px`);
+  let html = root.innerHTML.replace(/calc\(100% - 32px\)/g, `${Math.min(560, W) - 32}px`).replace(/<option(?![^>]*selected)[^>]*>[^<]*<\/option>/g, "").replace(/<select/g, "<div").replace(/<\/select>/g, "</div>").replace(/<\/?option[^>]*>/g, "");
+  const sub = (s: string) => s.replace(/var\(--tier, var\(--rule\)\)/g, "var(--tier)").replace(/var\(--(ground|panel|raised|rule|ink|muted|bronze-ink|bronze|verd|danger|hush|head|body)\)/g, (_, k) => vars[k]);
+  // the drawing tool has no currentColor inside inline SVG, so give strokes a fixed color
+  html = html.replace(/<button class="main"[\s\S]*?<\/button>/g, (b) => b.replace(/currentColor/g, "#1d1206").replace(/class="a"/g, 'stroke="#1d1206"')).replace(/currentColor/g, "#f2e8d8").replace(/class="a"/g, 'stroke="#d99a4e"');
+  html = html.replace(/<button /g, "<xb ").replace(/<\/button>/g, "</xb>");
+  fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><meta charset="utf-8"><style>@page{size:${W}px ${H}px;margin:0;background:#0e1718}:root{${"--tier:#2b454b"}}body{margin:0;background:#0f1a1a}${c} .nav{position:static}${W > 560 ? `.scr{width:560px}.home{width:430px}` : ""}</style><body>${sub(html)}</body>`);
+}(globalThis as any).window = { innerWidth: W, innerHeight: H };
+const copy = (x: any) => JSON.parse(JSON.stringify(x)), rich = copy(mid); for (const id of ["supporter", "season1", "bell_glass", "tram_night", "hall_lamps", "plate_neon", "trail_moth"]) give(rich, id); addPoints(rich, 700); rich.cosmetics.outfit = { mara: "mara_harbor" }; rich.cosmetics.plate = "plate_neon"; rich.cosmetics.bell = "bell_glass"; addPoints(mid, 400);
+const R = app(rich); R.shop = null; R.music = () => {}; const go = (name: string, a: any, id: any, arg?: unknown) => shot(name, (r) => mount(r, a, id, arg));
+for (const [n, arg] of [["outfits"], ["bells", { shelf: "bell" }], ["trams", { look: "tram_sea" }], ["hall", { look: "hall_ivy" }], ["season", { shelf: "season" }], ["pack", { look: "supporter" }]] as [string, unknown?][]) await go(`a-store-${n}`, A, "store", arg);
+await go("a-store-pack-owned", R, "store", { look: "supporter" }); await go("b-season", A, "season"); await go("b-season-owned", R, "season"); await go("b-season-look", A, "season", { look: { row: "free", n: 3 } });
+await go("c-wardrobe", R, "wardrobe"); await go("c-wardrobe-new", B, "wardrobe"); await go("d-ringers", R, "ringers"); await go("d-bell", R, "item", rich.equipped.bell); await go("d-shop", A, "shop"); await go("d-profile", R, "profile"); await go("d-settings", A, "settings"); await go("d-events", A, "events");
+{ await provider.act(rich, { a: "create", name: "Night Ferry" }, THU - 5 * 864e5); R.guild = await provider.guild(rich, THU); R.hall = hallBonus(R.guild, R.guild.members.find((m: any) => m.id === rich.id), THU); await go("e-members", R, "members"); const { mountGuild } = await import("../../src/ui/screens/guild"); await shot("e-room", (r) => mountGuild(r, R, "hall", "armory")); }
+// every name plate, on dark and on paper
+await shot("f-plates", (r) => { r.innerHTML = `<div class="scr"><div class="panel">${["gold", "lantern", "neon", "tile", "velvet", "star", "tin", "chalk", "ivy"].map((k) => `<p style="font-size:26px;margin:0 0 14px"><span class="np np-${k}">Copper Finch 27</span></p>`).join("")}</div></div>`; });

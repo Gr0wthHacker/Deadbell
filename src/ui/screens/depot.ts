@@ -11,6 +11,7 @@ import type { App } from "./app";
 import { landReady } from "./book";
 import { gearNow } from "./next";
 import { shopCard } from "./shop";
+import { lookRack } from "./wardrobe";
 import { art, bar, beat, change, costs, count, drag, h, ic, kick, lively, n, purse, screen, still, sure, ticks } from "./dom";
 
 const copy = (s: Save): Save => JSON.parse(JSON.stringify(s));
@@ -167,6 +168,7 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
       kind === "tier" && h("p.note", null, "It always works. Boss cores come from the terminus boss"),
       !on && worn && (worn.tier > it.tier || Math.min(worn.lv, cap) > it.lv || worn.refine > it.refine) && h("div.panel.fr-dark.nexttier", null, h("div.grow", null, h("h3", null, "Move your levels here"), h("p.small.muted", null, `Uses up your ${itemName(worn)}, level ${worn.lv}. No scrap is lost`)), h("button.side", { onclick: () => void change(root, app, "Levels moved across", redo, "move", worn.id, it.id) }, "Move")),
       !on && (ask ? h("div.panel.fr-red", null, sure(`Scrap this for ${n(salvageValue(it))} scrap? It is gone for good.`, "Scrap it", () => { scrapAsk = 0; void change(root, app, `${n(salvageValue(it))} scrap back`, () => app.go("gear"), "salvage", it.id); }, () => { scrapAsk = 0; paint(); })) : h("div.act", null, h("button.side", { class: "wide1", onclick: () => { scrapAsk = it.id; paint(); } }, `Scrap it and get ${n(salvageValue(it))}`))),
+      on && b && lookRack(root, app, "bell", "gear", redo),
       h("div.panel.fr-dark.setbox", null, h("div.sethead", null, h("h3.withq", null, `${set.name} set`, mark(`set:${it.set}`)), h("span.pips", { role: "img", "aria-label": `${c} of 4 worn` }, [0, 1, 2, 3].map((i) => h("i", { class: i < c ? "y" : "" })))), h("p", { class: c >= 2 ? "good" : "muted" }, `Two: ${set.two}`), h("p", { class: c >= 4 ? "good" : "muted" }, `Four: ${set.four}`)),
     ].filter(Boolean) as Node[]));
     if (hit) { root.querySelector(".purse")?.replaceWith(purse(app)); kick(app, top.querySelector(".bigpic"), "ghit"); kick(app, top.querySelector(".lvline b"), "pop"); if (lively(app)) top.querySelector(".stand")!.append(h("span.gburst", { "aria-hidden": "true" }, Array.from({ length: 8 }, (_, i) => h("i", { style: `--a:${i * 45 + 12}deg` })))); }
@@ -244,11 +246,11 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
       full ? h("p.gold", null, "Fully built") : h("div.buy", null, costs(app, { scrap: c.scrap, bronze: c.bronze, meds: c.meds }), h(lone ? "button.main" : "button.side", { disabled: !can, "aria-label": `${lv ? "Improve" : "Build"} ${d.name}`, onclick: () => void build(root, app, id, redo) }, lv ? "Improve" : "Build")),
       id === "bunkhouse" && helpers(root, app, redo));
   };
-  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, nowDo(root, app, redo), shopCard(app), h("div.bplates", null, buildOrder(s).map((x) => plate(x.d.id, false))), weldCard(app), landsLater(app)); return; }
+  if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, nowDo(root, app, redo), shopCard(app), h("div.bplates", null, buildOrder(s).map((x) => plate(x.d.id, false))), weldCard(app), lookRack(root, app, "tram", "depot", redo), landsLater(app)); return; }
   // over the 3D depot: a tag on each building, and a plate for the one you tapped
   const pins = h("div.pins", null, DEPOT.map((d) => { const { lv, can } = priced(s, d.id); return h("button.pin", { "data-pin": d.id, "data-hint": `build:${d.id}`, class: `${pick === d.id ? "picked" : ""}${lv ? "" : " bare"}`, style: "visibility:hidden", "aria-label": `${d.name}, ${lv ? `level ${lv}` : "not built"}${can ? ", you can pay for the next level" : ""}`, onclick: () => choose(pick === d.id ? null : d.id) }, h("span.pinname", null, d.name), lv > 0 && h("b.pinlv", null, lv), can && arrow("brass")); }));
   const el = screen(root, app, { title: "Depot", sub: pick ? undefined : "Tap a building", tab: "depot", extra: toLands(app), purse: true, cls: `see depotscr stagey ${pick ? "picking" : ""} ${again(root, "depot")}` }, pins, h("div.air.pass"),
-    pick ? plate(pick, true) : [nowDo(root, app, redo), shopCard(app), buildList(app, choose), weldCard(app), landsLater(app)]);
+    pick ? plate(pick, true) : [nowDo(root, app, redo), shopCard(app), buildList(app, choose), weldCard(app), lookRack(root, app, "tram", "depot", redo), landsLater(app)]);
   st.view("depot", pick ? { focus: pick } : {});
   st.onPick = (id) => { if (el.isConnected && DEPOT.some((d) => d.id === id)) choose(pick === id ? null : (id as BuildingId)); };
   pinned(el, pins, (id) => st.at(id));
@@ -282,7 +284,8 @@ export function mountRingers(root: HTMLElement, app: App, id: RingerId = app.sav
       h("div.kitrow", null, h("div", null, why(`tool:${r.weapon}`, "plate t0", art(r.weapon, 50)), h("span", null, WEAPONS[r.weapon].name)), h("div", null, why(`bell:${r.bell}`, "plate t0", art(r.bell, 50)), h("span", null, BELLS[r.bell].name)), own && h("div.rpow", null, h("b", null, n(power(s, app.hall, id))), h("span", null, "Power"))),
       own ? [h("div.sethead.rlv", null, h("h3.withq", null, `Level ${x.lv}`, mark("word:level")), h("span.small.muted", null, x.lv < 60 ? `Trait grows at level ${Math.min(60, (Math.floor(x.lv / 10) + 1) * 10)}` : "At full strength")), bar(x.need ? x.into / x.need : 1, "b", `Level ${x.lv}`), s.ringerXp[id] < top * 0.9 && h("p.small.good", null, "Earns double experience until close to your best")] : null,
       on ? h("p.riding", null, ic("check", 22), "Riding now") : own ? h("button.main", { onclick: async () => { if (await change(root, app, `${r.name} is ready`, () => to(id), "ringer", id)) app.stage?.play("cheer", id); } }, `Ride as ${r.name}`) : h("p.riding.locked", null, ic("lock", 22), `Joins when you open line ${RINGER_AT[id]}. You are on line ${s.lineOpen}`)),
-    h("div.faces", { role: "group", "aria-label": "Ringers" }, RINGER_IDS.map((q) => h("button.plate", { class: `${q === id ? "t3 picked" : "t0"}`, "aria-pressed": q === id, "aria-label": `${RINGERS[q].name}${s.ringersOwned.includes(q) ? "" : ", not here yet"}`, onclick: () => to(q) }, h("span", { class: s.ringersOwned.includes(q) ? "" : "gshut" }, art(`face_${q}`, 64, "person")), !s.ringersOwned.includes(q) && h("span.lockb", null, ic("lock", 16)), s.ringer === q && h("span.tickb", null, ic("check", 14))))));
+    h("div.faces", { role: "group", "aria-label": "Ringers" }, RINGER_IDS.map((q) => h("button.plate", { class: `${q === id ? "t3 picked" : "t0"}`, "aria-pressed": q === id, "aria-label": `${RINGERS[q].name}${s.ringersOwned.includes(q) ? "" : ", not here yet"}`, onclick: () => to(q) }, h("span", { class: s.ringersOwned.includes(q) ? "" : "gshut" }, art(`face_${q}`, 64, "person")), !s.ringersOwned.includes(q) && h("span.lockb", null, ic("lock", 16)), s.ringer === q && h("span.tickb", null, ic("check", 14))))),
+    lookRack(root, app, "outfit", "ringers", () => to(id), id));
   st?.view("ringers", { ringer: id, focus: id });
   if (st) st.onPick = (q) => { if (root.querySelector(".s-ring") && (RINGER_IDS as string[]).includes(q)) to(q as RingerId); };
 }

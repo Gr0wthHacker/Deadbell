@@ -12,6 +12,7 @@ import { LAYOUT, LAYOUTS, MOOD_IDS, MOODS, TWISTS, twistOf, type MoodId, type Tw
 import { LAND, LAND_IDS, LAND_LINE, LAND_MAX, landAt, landCost, type LandId } from "../core/landmarks";
 import { bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, MASTERY_MAX, matchup, MAX_LEVEL, newSave, NO_HALL, power, powerSources, rankFromXp, recommendedPower, RINGER_AT, stopHeal, weaponPool, type BuildingId, type HallBonus, type Save } from "../core/meta";
 import { BAG_GUNS, BAG_PARTS, GUN_PARTS, HYBRIDS, PART_IDS, PARTS, RECIPES, type PartId } from "../core/parts";
+import { FREE, LOOK, LOOKS, PACK, PAID, ridePoints, SEASON_ID, SEASON_NAME, seasonOf, spendOf, STEP, stepAt, STEPS, usd, type LookKind } from "../core/looks";
 import { RANKS } from "../core/ranks";
 import { RESTOCKS, rideScrap, SUPPLIES, SUPPLY, type SupplyId } from "../core/shop";
 import { STREET, STREET_IDS, type StreetId } from "../core/street";
@@ -19,12 +20,12 @@ import { TRICK_IDS, TRICKS, type TrickId } from "../core/tricks";
 
 /** Whose numbers to show. Without a save the numbers are those of a new player. */
 export interface Who { save: Save; hall?: HallBonus }
-export type GroupId = "start" | "zone" | "power" | "mat" | "gear" | "tier" | "set" | "tool" | "bell" | "gadget" | "find" | "foe" | "job" | "rule" | "haz" | "street" | "junk" | "trick" | "place" | "plan" | "twist" | "mood" | "build" | "help" | "shop" | "land" | "ringer" | "ride" | "room" | "guild" | "rank" | "title";
+export type GroupId = "start" | "zone" | "power" | "mat" | "gear" | "tier" | "set" | "tool" | "bell" | "gadget" | "find" | "foe" | "job" | "rule" | "haz" | "street" | "junk" | "trick" | "place" | "plan" | "twist" | "mood" | "build" | "help" | "shop" | "land" | "ringer" | "ride" | "room" | "guild" | "rank" | "title" | "look";
 export interface Why { key: string; group: GroupId; name: string; /** a picture, or a line icon when there is none */ pic: string; glyph: string; /** one sentence */ text: string; /** label and value */ rows: [string, string][] }
 export const GROUPS: { id: GroupId; name: string }[] = [
   { id: "start", name: "First things to know" }, { id: "zone", name: "In a zone" }, { id: "power", name: "Power and what adds to it" }, { id: "mat", name: "Things you collect" }, { id: "gear", name: "Gear slots" }, { id: "tier", name: "Gear tiers" }, { id: "set", name: "Gear sets" },
   { id: "tool", name: "Weapons" }, { id: "bell", name: "Bells" }, { id: "gadget", name: "Gadgets" }, { id: "find", name: "Finds and chimes" }, { id: "foe", name: "The Hushed" }, { id: "job", name: "Jobs" }, { id: "rule", name: "Zone rules" }, { id: "haz", name: "Hazards" }, { id: "street", name: "Street events" }, { id: "junk", name: "Bench and junk" }, { id: "trick", name: "Tricks" }, { id: "place", name: "Places" }, { id: "plan", name: "Streets" }, { id: "twist", name: "How a street plays" }, { id: "mood", name: "What a street is full of" },
-  { id: "build", name: "Depot buildings" }, { id: "help", name: "Helpers" }, { id: "shop", name: "Scrap shop" }, { id: "land", name: "Landmarks" }, { id: "ringer", name: "Ringers" }, { id: "ride", name: "Rides and boards" }, { id: "guild", name: "Guilds" }, { id: "room", name: "Guild hall rooms" }, { id: "rank", name: "Power ranks" }, { id: "title", name: "Titles" },
+  { id: "build", name: "Depot buildings" }, { id: "help", name: "Helpers" }, { id: "shop", name: "Scrap shop" }, { id: "land", name: "Landmarks" }, { id: "ringer", name: "Ringers" }, { id: "ride", name: "Rides and boards" }, { id: "guild", name: "Guilds" }, { id: "room", name: "Guild hall rooms" }, { id: "rank", name: "Power ranks" }, { id: "title", name: "Titles" }, { id: "look", name: "Looks and the store" },
 ];
 
 // ------------------------------------------------------------------ small helpers
@@ -142,7 +143,16 @@ const WORDS: Record<string, (w: Required<Who>) => Omit<Why, "key">> = {
   stop: () => e("start", "Stop", "mode_single", "tram", "One zone on a line. A line has three stops and then a boss", [["You choose", "Each ticket shows the place, the job and what it pays"], ["Between stops", "You heal, and you may go home with what you have"]]),
   contract: () => e("start", "Contracts", "foe_listener", "contract", "Small goals that pay extra. They count on any ride and never run out of time", [["Pays", "Materials and marks, as shown on each paper"], ["When done", "It pays by itself and a new one goes up"]]),
   practice: () => e("start", "Practice", "mode_daily", "replay", "The same ride with no score sent to the board", [["When", "After your ranked tries are used"], ["You still get", "Experience, materials and marks"]]),
-  store: () => e("start", "Store", "bell_ship", "store", "Looks only: outfits, bells and trams. Nothing there makes you stronger", [["Never sold", "Power, gear, materials, tries or mystery boxes"]]),
+  store: () => e("look", "Store", "bell_ship", "store", "Looks only: outfits, bells, trams and the guild hall. Nothing there makes you stronger", [["Never sold", "Power, gear, materials, tries or mystery boxes"], ["Try things on", "Tap anything to see it in 3D, whether you own it or not"], ["Limit", "Settings has the most you can spend in a month"]]),
+  season: ({ save }) => { const p = seasonOf(save).p, at = stepAt(p); return e("look", "Season line", "tram_night", "tram", `${SEASON_NAME}: ${STEPS} steps of looks that rides take you along. It never closes`, [["Cleared stop", `${ridePoints(1, 2, false) - ridePoints(0, 2, false)} points`], ["Finished line", `${ridePoints(1, 2, true) - ridePoints(1, 2, false)} points more`], ["Any ride", `${ridePoints(0, 2, false)} points, even a lost one`], ["One step", `${STEP} points`], ["Free for everyone", `${Object.keys(FREE).length} of the looks`], ["You", at >= STEPS ? "At the last step" : `Step ${at}, and ${p - at * STEP} points on`]]); },
+  wardrobe: () => e("look", "Wardrobe", "coat", "coat", "Everything you own that changes how things look. A tap puts it on, another takes it off", [["Where", "Profile, the Ringers screen and the store"], ["First ones", `Step ${Object.keys(FREE).slice(0, 3).join(", ")} of the season line, free`]]),
+  outfit: () => e("look", "Outfits", "coat", "coat", "What a Ringer wears. Each Ringer keeps their own, and the usual one is always there", [["Changes", "Only how they look"], ["Dyed coats", "The usual coat in another color"]]),
+  belllook: () => e("look", "Bell looks", "bell_ship", "hand", "Changes how your bell looks and rings, whichever bell you carry", [["Changes", "Its shape, its tone and the color of its rings"], ["Stays the same", "How far and how long it rings"]]),
+  paint: () => e("look", "Tram paint", "tram_night", "tram", "Paint for your own tram, in the depot and on the street", [["Changes", "Only how it looks"]]),
+  trail: () => e("look", "Trails", "", "boots", "Something small that follows your steps on the street", [["Heard by", "Nobody. It makes no noise"], ["From", "The season line"]]),
+  plate: ({ save }) => e("look", "Name plates", "", "contract", "The band behind your name, for everyone who sees it", [["Shows on", "Boards, your guild's list, home and your profile"], ["You wear", LOOK[save.cosmetics.plate ?? ""]?.name ?? "None"]]),
+  decor: () => e("look", "Hall decor", "room_armory", "guild", "Dresses one room of the guild hall. The whole guild sees it", [["Changes", "Only how the room looks"], ["Put it up", "In the room itself, or in the wardrobe"]]),
+  limit: ({ save }) => { const v = spendOf(save).limit; return e("look", "Spending limit", "", "lock", "The most the store will take in one month. Past it, nothing can be bought", [["Now", v === null ? "No limit" : v ? `${usd(v)} a month` : "Buying is switched off"], ["Starts again", "On the first of each month"], ["Change it", "In Settings, under Buying"]]); },
   book: () => e("start", "Field book", "find_encore", "contract", "Keeps count of what you met and did. Each goal reached gives a stamp", [["Stamps give", "Bronze, marks and a little Power for good"], ["Where", "The book button on the Ride screen"]]),
   // in a zone
   noise: () => e("zone", "Noise", "siren", "noise", "Every sound has a range in meters. The Hushed inside it come to look", [["Creeping", `${PLAYER.creepHear} m`], ["Running", `${PLAYER.runHear} m`], ["Dash", `${PLAYER.dashHear} m`], ["Weapons", `${WEAPONS.crossbow.noise} m with the ${WEAPONS.crossbow.name}, ${WEAPONS.thumper.noise} m with the ${WEAPONS.thumper.name}`]]),
@@ -214,7 +224,15 @@ const MAT: Record<string, (w: Required<Who>) => Omit<Why, "key">> = {
   survivors: ({ save }) => { const h = HELPERS.find((q) => save.rescued < q.at); return e("mat", "Survivors", "job_escort", "person", "People you brought to the tram. Some of them stay and help", [["Brought home", n(save.rescued)], ["Next helper", h ? `${h.name}, at ${h.at}` : "All are here"], ["Room for them", "Build the Bunkhouse"]]); },
 };
 const has = (list: readonly string[], id: string) => list.includes(id);
+/** Which step of the season line a look stands on, and on which side. Null when it is not on the line. */
+export function stepOf(id: string): { n: number; free: boolean } | null { const i = PAID.indexOf(id); if (i >= 0) return { n: i + 1, free: false }; const f = Object.keys(FREE).find((k) => FREE[Number(k)] === id); return f ? { n: Number(f), free: true } : null; }
+/** Where a look comes from, in words. */
+export function lookFrom(id: string): string { const l = LOOK[id], q = stepOf(id); return q ? `Step ${q.n} of the season line${q.free ? ", free for everyone" : ""}` : [l?.cents ? "The store" : "", PACK.includes(id) ? "the supporter pack" : ""].filter(Boolean).join(", or in ").replace(/^t/, "T"); }
+const LOOK_WORD: Record<LookKind, [string, string]> = { outfit: ["Outfit", "coat"], bell: ["Bell look", "hand"], tram: ["Tram paint", "tram"], trail: ["Trail", "boots"], plate: ["Name plate", "contract"], decor: ["Hall decor", "guild"], title: ["Title", "star"], pack: ["Pack", "star"], season: ["Season line", "tram"] };
+/** Looks with a page of their own. Titles have theirs under Titles, and the season line has its own word. */
+const LOOK_KEYS = LOOKS.filter((l) => l.kind !== "title" && l.kind !== "season").map((l) => l.id);
 const MAKE: Record<string, Make> = {
+  look: (id, { save }) => { const l = LOOK[id]; if (!has(LOOK_KEYS, id)) return null; const own = save.cosmetics.owned.includes(id) || (PACK.includes(id) && save.cosmetics.owned.includes("supporter")), pack = l.kind === "pack", who = l.ringer && RINGERS[l.ringer].name, pics = l.kind === "plate" ? "" : pack ? "ringer_odell_gala" : l.kind === "outfit" ? `ringer_${id}` : id; return e("look", l.name, pics, LOOK_WORD[l.kind][1], l.line, [["What", who ? `${LOOK_WORD[l.kind][0]} for ${who}` : LOOK_WORD[l.kind][0]], ["From", pack ? "The store" : lookFrom(id)], ...(l.cents ? [["Costs", usd(l.cents)] as [string, string]] : []), ["Changes", "Only how it looks"], ["You", own ? "Own it" : "Do not have it yet"]]); },
   word: (id, w) => WORDS[id]?.(w) ?? null,
   mat: (id, w) => MAT[id]?.(w) ?? null,
   slot: (id, { save, hall }) => {
@@ -254,7 +272,7 @@ const MAKE: Record<string, Make> = {
 /** Every key there is, in the order of the guide. */
 export const WHY_KEYS: string[] = ([
   ["word", Object.keys(WORDS)], ["mat", Object.keys(MAT)], ["slot", SLOT_IDS], ["tier", TIERS.map((_, i) => i)], ["set", SET_IDS], ["tool", WEAPON_IDS], ["bell", BELL_IDS], ["gadget", GADGET_IDS], ["chime", Object.keys(FAMILIES)], ["find", FINDS.map((f) => f.id)],
-  ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", HAZ_IDS], ["street", STREET_IDS], ["junk", PART_IDS], ["trick", TRICK_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", PLAN_IDS], ["twist", TWIST_IDS], ["mood", MOOD_KEYS], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["mode", ["line", "single"]], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)],
+  ["foe", FOE_IDS], ["job", Object.keys(JOBS)], ["rule", RULE_IDS], ["haz", HAZ_IDS], ["street", STREET_IDS], ["junk", PART_IDS], ["trick", TRICK_IDS], ["place", BIOMES.map((b) => b.id)], ["plan", PLAN_IDS], ["twist", TWIST_IDS], ["mood", MOOD_KEYS], ["build", DEPOT.map((d) => d.id)], ["help", HELPERS.map((x) => x.id)], ["supply", SUPPLIES.map((x) => x.id)], ["land", LAND_IDS], ["ringer", RINGER_IDS], ["mode", ["line", "single"]], ["board", BOARDS.map((b) => b.id)], ["room", ROOM_IDS], ["rank", RANKS.map((_, i) => i)], ["title", Object.keys(TITLES)], ["look", LOOK_KEYS],
 ] as [string, readonly (string | number)[]][]).flatMap(([k, ids]) => ids.map((id) => `${k}:${id}`));
 const NEW = newSave(1, "New");
 /** The explanation for a key, or null when there is none. */

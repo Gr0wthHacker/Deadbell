@@ -6,7 +6,10 @@ import { mountFindGuild, mountGuild, mountGuildSet, mountMembers, mountRaid, mou
 import { mountContracts, mountHome, mountLines, mountPower } from "./play";
 import { mountGuide } from "./guide";
 import { mountShop } from "./shop";
-import { mountProfile, mountSettings, mountStore } from "./you";
+import { mountSeason } from "./season";
+import { mountStore } from "./store";
+import { mountWardrobe } from "./wardrobe";
+import { mountProfile, mountSettings } from "./you";
 
 export { mountHaul, mountRoute } from "./play";
 export type { App, ScreenId } from "./app";
@@ -29,7 +32,9 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "raid": return mountRaid(root, app);
     case "boards": return void mountBoards(root, app, arg as any);
     case "contracts": return mountContracts(root, app);
-    case "store": return mountStore(root, app);
+    case "store": return mountStore(root, app, arg);
+    case "season": return mountSeason(root, app, arg);
+    case "wardrobe": return mountWardrobe(root, app, arg);
     case "settings": return mountSettings(root, app);
     case "profile": return mountProfile(root, app);
     case "book": return mountBook(root, app, arg as any);

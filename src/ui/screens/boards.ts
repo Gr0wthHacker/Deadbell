@@ -10,6 +10,8 @@ import type { App } from "./app";
 import { art, h, ic, n, screen, trouble, until } from "./dom";
 import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
 import { rankedLabel, startsAt } from "./play";
+import { seasonCard } from "./season";
+import { myName } from "./store";
 
 /** Starts a ranked solo event, or practice when the tries are used. */
 async function startSolo(app: App, id: SoloEvent): Promise<void> { const left = id === "night" ? null : await app.provider.triesLeft(id, app.save, app.now()); app.play({ mode: id }, left === 0); }
@@ -40,8 +42,8 @@ export async function mountEvents(root: HTMLElement, app: App, seen?: Partial<Re
   };
   const on = list.filter((e) => e.open), later = list.filter((e) => !e.open);
   screen(root, app, { title: "Contests", sub: "What is on now, and what you can win", back: "boards", tab: "boards", cls: `g ${seen ? "g-calm" : ""}` },
-    owedPanel(root, app, again), on.map(card), later.length > 0 && [h("h2", null, "Later"), later.map(card)],
-    h("p.note", null, "Prizes are marks for the guild hall, titles, and a trim on the guild's banner for a top three season. Gear and Power are never prizes, and nothing here is sold. All times follow UTC."));
+    owedPanel(root, app, again), on.map(card), seasonCard(app, "events"), later.length > 0 && [h("h2", null, "Later"), later.map(card)],
+    h("p.note", null, "Prizes are marks for the guild hall, titles, and a trim on the guild's banner for a top three season. Gear and Power are never prizes, and no score or prize can be bought. All times follow UTC."));
   if (seen) return;
   const at = root.firstChild, got: Partial<Record<SoloEvent, BoardView>> = {}; let why = "";
   await Promise.all((["daily", "weekly", "night"] as const).map((b) => app.provider.board(b, s, now).then((x) => { got[b] = x; }, (e) => { why = (e as Error).message; })));
@@ -84,11 +86,11 @@ export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "da
   const watch = (r: Row, small = false) => app.watch && r.replay && h("button", { class: small ? "iconbtn" : "side watch", "aria-label": `Watch ${r.you ? "your run" : r.name}`, onclick: () => app.watch!(id, v.key, r.id) }, ic("replay", small ? 24 : 20), !small && "Watch");
   const top = real.length > 1 ? real.slice(0, 3) : [], rest = real.slice(top.length).filter((r) => top.length || !r.you), next = pars.find((r) => !beat(r)), at = you ? real.findIndex((r) => r.id === you.id) : -1, above = at > 0 && real[at - 1].rank === you!.rank - 1 ? real[at - 1] : undefined;
   const chase = you ? (above ? gap(id, you, above, short(above)) : at === 0 && real.length > 1 ? `Ahead of ${short(real[1])}` : next && !back ? `${METAL_NAME[pars.indexOf(next)]} bell next: ${next.show}` : pars.length ? "Every bell is rung" : "") : "";
-  const podium = top.length > 1 && h("ol.g-podium", { "aria-label": "Top three" }, [1, 0, 2].filter((i) => top[i]).map((i) => { const r = top[i]; return h("li", { class: `p${i + 1} ${r.you ? "you" : ""}` }, face1(r, guilds ? (i ? 60 : 80) : i ? 58 : 76), h("b.g-name", null, short(r)), h("b.num", null, r.show), r.bot ? h("span.small", null, "Practice guild") : r.you && h("span.small.gold", null, kind(r)), h("div.g-step", null, i + 1), !r.you && watch(r)); }));
+  const podium = top.length > 1 && h("ol.g-podium", { "aria-label": "Top three" }, [1, 0, 2].filter((i) => top[i]).map((i) => { const r = top[i]; return h("li", { class: `p${i + 1} ${r.you ? "you" : ""}` }, face1(r, guilds ? (i ? 60 : 80) : i ? 58 : 76), h("b.g-name", null, r.you && !guilds ? myName(app, short(r)) : short(r)), h("b.num", null, r.show), r.bot ? h("span.small", null, "Practice guild") : r.you && h("span.small.gold", null, kind(r)), h("div.g-step", null, i + 1), !r.you && watch(r)); }));
   const bells = pars.length > 0 && h("section.g-bells.fr-plate.fr-dark", { "aria-label": "Bells to ring" }, h("div", null, pars.map((r, i) => h("div", { class: beat(r) ? "rung" : "" }, bell(i, beat(r)), h("b.num", null, r.show), h("span", null, beat(r) ? "Rung" : METAL_NAME[i])))), h("p.small.muted", null, mark("word:target"), " ", back ? "Targets set by the game" : low ? "A target to beat on each bell, set by the game. Lower is better" : "A target to beat on each bell, set by the game"));
-  const pinned = you && h("section.g-mine.fr-plate.fr-lit", { "aria-label": guilds ? "Your guild" : "You" }, real.length > 1 && h("b.g-rank", null, you.rank), face1(you, 48), h("div.grow", null, h("h3", null, guilds ? you.name : "You"), chase && h("p.small", null, chase)), h("b.num", null, you.show), watch(you));
+  const pinned = you && h("section.g-mine.fr-plate.fr-lit", { "aria-label": guilds ? "Your guild" : "You" }, real.length > 1 && h("b.g-rank", null, you.rank), face1(you, 48), h("div.grow", null, h("h3", null, guilds ? you.name : app.save.cosmetics.plate ? myName(app) : "You"), chase && h("p.small", null, chase)), h("b.num", null, you.show), watch(you));
   const nobody = back ? h("p.note", null, "Nobody was ranked.") : pars.length ? h("p.note", null, `No score yet. Ring the ${METAL_NAME[0].toLowerCase()} bell first: ${pars[0].show}.`) : h("p.note", null, "No scores yet. Yours could be the first.");
-  body.replaceChildren(...[podium, bells, rest.length > 0 && h("div.rows", null, rest.map((r) => h("div", { class: `${r.you ? "you" : ""} ${app.watch && r.replay && !r.you ? "fold" : ""}`, style: "--w:80px" }, h("span.rank", null, r.rank), face1(r, 44), h("div.grow", null, h("h3", null, short(r)), kind(r) && h("p.small.muted", null, kind(r))), h("b.num", null, r.show), !r.you && watch(r, true)))), !real.length && nobody, pinned].filter((x): x is HTMLElement => !!x));
+  body.replaceChildren(...[podium, bells, rest.length > 0 && h("div.rows", null, rest.map((r) => h("div", { class: `${r.you ? "you" : ""} ${app.watch && r.replay && !r.you ? "fold" : ""}`, style: "--w:80px" }, h("span.rank", null, r.rank), face1(r, 44), h("div.grow", null, h("h3", null, r.you && !guilds ? myName(app, short(r)) : short(r)), kind(r) && h("p.small.muted", null, kind(r))), h("b.num", null, r.show), !r.you && watch(r, true)))), !real.length && nobody, pinned].filter((x): x is HTMLElement => !!x));
   foot.textContent = [guilds && v.note, v.bracket && `Your bracket is ${BRACKETS[v.bracket].name}`, app.watch && app.provider.online && past && !back && "Other players' runs can be watched once the board closes"].filter(Boolean).join(". ") + ".";
   if (foot.textContent === ".") foot.remove();
 }

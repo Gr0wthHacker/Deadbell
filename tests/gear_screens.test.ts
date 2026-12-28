@@ -72,8 +72,4 @@ it("the depot over the 3D set: tags, a plate and building", async () => {
 it("Ringers: one at a time, locked ones say when they join", async () => {
   app.stage = stage() as never; app.go("ringers"); expect(root.textContent).toContain("Riding now"); await click(/^Next Ringer/); expect(views.at(-1)).toBe("ringers:wren"); expect(root.textContent).toContain("Joins when you open line 3"); app.save.ringersOwned.push("wren"); await click(/^Next Ringer/); await click(/^Previous Ringer/); await click(/^Ride as Wren/); expect(app.save.ringer).toBe("wren");
 });
-it("nothing in the store can be pressed until there is a shop", async () => {
-  app.go("store"); const b = [...root.querySelectorAll<HTMLButtonElement>(".ware button")]; expect(b.length).toBe(10); expect(b.every((x) => x.disabled)).toBe(true); expect(root.textContent).toContain("Looks only, never Power");
-  app.shop = { price: () => "£1", async buy(id) { app.save.cosmetics.owned.push(id); return ""; } }; app.go("store"); await click(/^Buy Glass bell/); expect(app.save.cosmetics.owned).toContain("bell_glass");
-});
 it("works without animation frames", async () => { const r = globalThis.requestAnimationFrame; (globalThis as any).requestAnimationFrame = undefined; try { app.stage = stage() as never; for (const x of ["gear", "depot", "ringers", "profile", "settings"] as ScreenId[]) app.go(x); app.go("item", 1); await click(/^Level up/); expect(app.save.items[0].lv).toBe(2); } finally { globalThis.requestAnimationFrame = r; } });

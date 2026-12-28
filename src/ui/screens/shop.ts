@@ -5,6 +5,7 @@ import { goodName, refOf, RESTOCKS, shopOn, stockOf, SUPPLY, type Good, type Pri
 import { clockOf } from "../explain";
 import type { App, ScreenId } from "./app";
 import { art, beat, change, h, ic, kick, n, screen, sure } from "./dom";
+import { mayOffer, packCard } from "./store";
 
 /** What Pell says, one a day. */
 const SAYS = ["Everything on the shelf has a price on it. No surprises.", "Heard you coming. I put something by for you.", "Scrap in, something useful out. That is the whole trade.", "Take your time. The tram is not going anywhere.", "I pulled the seats out. Best thing I ever did.", "If it is not for you, come back tomorrow."];
@@ -63,7 +64,8 @@ export function mountShop(root: HTMLElement, app: App): void {
     h("h2", null, "For your next line ride"), h("div.goods", null, supply(2), supply(3)),
     st.kit.length ? h("div.panel.fr-dark.packed", null, ic("tram", 30), h("div.grow", null, h("h3", null, `Packed: ${st.kit.map((k) => SUPPLY[k].name.toLowerCase()).join(", ")}`), h("p.small.muted", null, "Works on every stop of one line ride"))) : h("p.note", null, "Lasts one line ride. Contests stay equal for everyone"),
     h("h2", null, "Trades"), h("div.goods", null, trade(4), trade(5)),
-    st.turn < RESTOCKS ? (asking ? h("div.panel.fr-dark", null, sure("Swap everything on the shelves? What you see now goes away.", "Swap it", () => { asking = false; look = -1; void change(root, app, "New stock is out", redo, "shopRestock", `${st.day}.${st.turn}`); }, () => { asking = false; redo(); })) : h("div.act.swap", null, h("button.side", { onclick: () => { asking = true; redo(); } }, ic("swap", 22), "See other stock"), h("p.small.muted.gunder", null, "Free, once a day"))) : h("p.note", null, `That is all for today. New stock comes at ${turn}`))));
+    st.turn < RESTOCKS ? (asking ? h("div.panel.fr-dark", null, sure("Swap everything on the shelves? What you see now goes away.", "Swap it", () => { asking = false; look = -1; void change(root, app, "New stock is out", redo, "shopRestock", `${st.day}.${st.turn}`); }, () => { asking = false; redo(); })) : h("div.act.swap", null, h("button.side", { onclick: () => { asking = true; redo(); } }, ic("swap", 22), "See other stock"), h("p.small.muted.gunder", null, "Free, once a day"))) : h("p.note", null, `That is all for today. New stock comes at ${turn}`))),
+    mayOffer(root, app) && packCard(app, "shop"));
 }
 /** The best thing on the shelves for this player now: the gear that adds most Power, else the cheapest thing left. */
 export function bestOffer(app: App): { good: Good; up: number } | null {

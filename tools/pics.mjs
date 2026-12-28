@@ -8,11 +8,11 @@ import fs from "node:fs"; import path from "node:path"; import { createRequire }
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."), T = createRequire("/home/user/tools/gl/package.json"), createGL = T("gl"), { createCanvas, ImageData, loadImage } = T("@napi-rs/canvas"), esbuild = createRequire(path.join(ROOT, "package.json"))("esbuild");
 const OUT = process.env.OUT ?? path.join(ROOT, "public/assets/pic"); fs.mkdirSync(OUT, { recursive: true });
 const tmp = path.join(ROOT, "node_modules/.cache"); fs.mkdirSync(tmp, { recursive: true }); const js = path.join(tmp, `pics_${process.pid}.mjs`);
-await esbuild.build({ stdin: { contents: `export * from "./src/render/world.ts"; export * from "./src/render/pack.ts"; export * from "./src/render/crowd.ts"; export * from "./src/render/outfits.ts"; export * from "./src/render/dress.ts"; export { Glows } from "./src/render/fx.ts"; export { buildZone } from "./src/core/gen/build.ts"; export { PIC_NAMES } from "./src/ui/pics.ts";`, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", external: ["three"], outfile: js, logLevel: "error" });
+await esbuild.build({ stdin: { contents: `export * from "./src/render/world.ts"; export * from "./src/render/pack.ts"; export * from "./src/render/crowd.ts"; export * from "./src/render/outfits.ts"; export * from "./src/render/dress.ts"; export * from "./src/render/bells.ts"; export * from "./src/render/trail.ts"; export { Build, ivy, lampRows } from "./src/render/stage_sets.ts"; export { Glows } from "./src/render/fx.ts"; export { buildZone } from "./src/core/gen/build.ts"; export { PIC_NAMES } from "./src/ui/pics.ts";`, resolveDir: ROOT, loader: "ts" }, bundle: true, format: "esm", external: ["three"], outfile: js, logLevel: "error" });
 const THREE = await import("three"), M = await import(pathToFileURL(js)); fs.unlinkSync(js);
 const rd = (n) => { const b = fs.readFileSync(path.join(ROOT, n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, rj = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, n)));
 const kit = M.parsePack(rj("public/assets/kit.json"), rd("public/assets/kit.bin")), ui = M.parsePack(rj("art/.cache/ui_kit.json"), rd("art/.cache/ui_kit.bin")), people = { json: rj("public/assets/people.json"), bin: rd("public/assets/people.bin") };
-const skins = new Map(), geo = (n) => (n.startsWith("tram_") && M.TRAMS[n] ? skins.get(n) ?? (skins.set(n, M.skinTram(kit.geometry("tram"), n)), skins.get(n)) : ui.has(n) ? ui.geometry(n) : kit.geometry(n)), { kitUniforms: KU } = M, SS = 3, PI = Math.PI;
+const skins = new Map(), geo = (n) => (n.startsWith("bell_") && M.BELL_SKINS.includes(n) ? M.bellSkin(n, M.ringOf(n)) : n.startsWith("tram_") && M.TRAMS[n] ? skins.get(n) ?? (skins.set(n, M.skinTram(kit.geometry("tram"), n)), skins.get(n)) : ui.has(n) ? ui.geometry(n) : kit.geometry(n)), { kitUniforms: KU } = M, SS = 3, PI = Math.PI;
 
 // ------------------------------------------------------------------ what to draw
 // part: [model, x, y, z, turn, size, tip, roll, tint]   person: ["@name", x, y, z, turn, clip, time, weapon, options]
@@ -47,7 +47,12 @@ Object.assign(P, {
 
 // finds, zone rules and store bells: one model each, tile and all (art/ui_models.py)
 for (const n of M.PIC_NAMES) if (n.startsWith("find_")) P[n] = { parts: [["f_" + n.slice(5)]], az: -0.2, el: 0.12, float: 1, bloom: 0.3, fill: 0.95, exp: 1.2 }; else if (n.startsWith("rule_")) P[n] = { parts: [["r_" + n.slice(5)]], az: -0.12, el: 0.1, float: 1, bloom: 0.25, fill: 0.95, size: [128, 128], exp: 1.2 };
-Object.assign(P, { bell_ship: { parts: [["u_ship"]], az: -0.3, el: 0.12, float: 1 }, bell_glass: { parts: [["u_glass"]], az: -0.3, el: 0.12, float: 1, bloom: 0.4 } });
+// bell skins are the very shapes thrown in the street (src/render/bells.ts)
+for (const id of M.BELL_SKINS) P[id] = { parts: [[id, 0, 0, 0, 0, 1, 0, 0, 0xffffff]], az: id === "bell_cup" ? 0.42 : id === "bell_gong" ? -0.35 : -0.24, el: 0.16, bloom: /lantern|glass/.test(id) ? 0.4 : 0.15 };
+
+// trails: a pair of boots walking off to the left, and what they leave (src/render/trail.ts), stopped at one moment. big: size of the pieces. steps: [how far back, which foot, how long ago]
+const TS = { trail_ember: { big: 1.5, bloom: 0.3, k: 0.67, steps: [[0.26, 1, 0.1], [0.36, -1, 0.22], [0.48, 1, 0.3], [0.58, -1, 0.4], [0.7, 1, 0.34], [0.8, -1, 0.5]] }, trail_moth: { big: 2.3, k: 1, el: 0.75, steps: [[0.36, -1, 0.42], [0.55, 1, 0.68], [0.62, -1, 1.02]] }, trail_petal: { big: 2.2, k: 0.5, steps: [[0.26, 1, 0.5], [0.36, -1, 0.72], [0.48, 1, 0.62], [0.52, -1, 1.3], [0.66, 1, 1.35], [0.8, -1, 1.25]] }, trail_chalk: { big: 1.5, k: 1, el: 0.7, lit: 1.5, steps: [[0.34, 1, 0.1], [0.58, -1, 0.2], [0.82, 1, 0.3]] }, trail_leaf: { big: 2.1, k: 0.6, steps: [[0.3, 1, 0.24], [0.42, -1, 0.9], [0.56, 1, 0.33], [0.68, -1, 1.0]] } };
+for (const [id, t] of Object.entries(TS)) P[id] = { parts: [["u_boots", 0, 0, 0, -PI / 2, 0.8]], dist: 2.6, trail: { id, ...t }, az: 0.95, el: t.el ?? 0.5, float: 1, bloom: t.bloom ?? 0, fill: 0.96 };
 
 // ------------------------------------------------------------------ rooms of the hall. Camera looks at -z, back wall at z = -2
 const wall = (skin, pick) => { const L = []; for (let i = 0; i < 7; i++) L.push([`panel_${skin}_${pick[i] ?? "plain"}`, -3 + i, 0, -2, 0]); for (let i = 0; i < 4; i++) L.push([`panel_${skin}_plain`, -3.5, 0, -1.5 + i, PI / 2], [`panel_${skin}_${i === 1 ? "trim" : "plain"}`, 3.5, 0, -1.5 + i, -PI / 2]); for (let i = 0; i < 8; i++) L.push(["u_planks", -3.5 + i, 0, 1, 0]); L.push(["u_beam", 0, 2.6, -1.86], ["u_beam", 0, 2.68, -0.2]); return L; };
@@ -62,6 +67,9 @@ const R = {
   room_maproom: { set: [...wall("plaster", { 0: "lit", 6: "lit" }), ["u_maptable", 0, 0, -0.1, 0.08, 1.25], ["u_route", -1.2, 1.35, -1.93, 0, 1.6], ["u_week", 1.3, 1.25, -1.93, 0, 1.25], ["u_lantern", -0.75, 1.06, 0.15, 0, 0.5], ["radio_set", 2.75, 0, -1.4, -0.3, 1.1], ["bookshelf", -2.9, 0, -1.72, 0, 1.1], ["chair", -0.8, 0, -1.2, 0], ["chair", 0.7, 0, -1.2, 0], ["u_rug", 0, 0, 0.1, 0, [1.3, 1, 1.3]]], look: [0, 1.1, -0.9], from: [0.9, 2.35, 3.2], lights: [[0, 2.5, 0.3, 0xffc878, 24], [-0.75, 1.6, 0.4, 0xffa850, 6]] },
   room_trophies: { set: [...wall("brick", { 0: "lit", 6: "lit" }), ["u_shelfwall", 0, 0, -1.98, 0, [1.35, 1.15, 1]], ["trophy", -1.15, 0.78, -1.62, 0, 0.42], ["trophy", 0, 0.78, -1.62, 0, 0.42], ["trophy", 1.15, 0.78, -1.62, 0, 0.42], ["bell_hand", -0.55, 1.52, -1.6, 0, 1.5], ["u_core", 0.55, 1.95, -1.6, 0, 0.75], ["bell_tin", -1.3, 1.52, -1.6, 0.2, 1.6], ["u_token", 1.3, 1.52, -1.6, 0, 1.0], ["bell_musicbox", -1.15, 0.08, -1.55, 0.2, 1.7], ["u_chest", 0, 0.08, -1.5, 0.1, 0.65], ["bell_siren", 1.2, 0.08, -1.55, 0.3, 1.3], ["u_shield", -0.58, 1.1, -1.72, 0, 0.5], ["u_xp", 0.6, 1.06, -1.7, 0, 0.55], ["trophy", 2.35, 0, -0.6, -0.3, 1.0], ["banner", -2.5, -0.3, -1.5, 0.1, 0.78, 0, 0, 0xb5392a], ["u_rug", 0, 0, 0.4]], look: [0, 1.2, -1.5], from: [-0.7, 1.55, 3.3], lights: [[0, 2.5, 0.9, 0xffcc80, 26], [2.2, 1.9, 0.6, 0xffc070, 7]] },
 };
+// the same rooms, dressed as the guild hall is (src/render/stage_sets.ts)
+R.hall_lamps = { ...R.room_armory, build: (b) => M.lampRows(b, [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5], [-1.1, -0.2, 0.7], 2.75, 0.75, 1.05), from: [0.75, 1.75, 3.7], look: [-0.1, 1.4, -1.4], lights: [[-0.4, 2.0, 0.4, 0xffb858, 46], [1.7, 1.9, -0.3, 0xffb060, 16], [-2, 1.9, -0.5, 0xffb060, 14]], bloom: 0.5 };
+R.hall_ivy = { ...R.room_library, build: (b) => M.ivy(b, { shelves: [[-2.7, 2.3, -1.5, 1.15], [-1.5, 2.3, -1.5, 1.15], [1.5, 2.3, -1.5, 1.15], [2.7, 2.3, -1.5, 1.15]], w: 6.9, h: 2.75, back: -1.92, side: 0.6, size: 1.5 }), from: [0.9, 1.6, 3.7], look: [0, 1.3, -1.4] };
 for (const k in R) R[k].set = R[k].set.filter((q) => ui.has(q[0]) || kit.has(q[0]));
 
 // ------------------------------------------------------------------ places. seed, camera and what it looks at, in zone meters
@@ -76,7 +84,7 @@ const TIMES = [ // the game's own light, with a painted sky above it
 ];
 
 // ------------------------------------------------------------------ drawing
-const av = process.argv.slice(2), sizeOf = (n) => (P[n]?.size ?? (n.startsWith("room_") ? [320, 240] : n.startsWith("place_") ? [768, 432] : [192, 192]));
+const av = process.argv.slice(2), sizeOf = (n) => (P[n]?.size ?? (/^(room|hall)_/.test(n) ? [320, 240] : n.startsWith("place_") ? [768, 432] : [192, 192]));
 if (process.env.PX) Object.assign(P, Function("return " + process.env.PX)());
 if (av[0] === "--sheet") { await sheets(av[1] ?? "/tmp"); process.exit(0); }
 const scout = av[0] === "--scout", want = scout ? ["place_" + av[1]] : av.length ? M.PIC_NAMES.filter((n) => av.some((a) => new RegExp(`^(${a})$`).test(n))) : [...M.PIC_NAMES];
@@ -111,6 +119,7 @@ function subject(p, scene) {
     for (const [n, x, y, z, yaw, clip, t, w, o = {}] of ppl) { const k = n.slice(1), op = o.ready ? { upper: "aim", timeU: 0.4, twist: o.twist ?? 0.55, ...o } : o; crowd.add(k, x, y, z, yaw, clip, t, op); if (w) { const hm = crowd.handMatrix(k, op.upper ?? clip, op.upper ? op.timeU : t, 10, new THREE.Matrix4(), op.twist ?? 0), wm = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z).multiply(hm).multiply(new THREE.Matrix4().makeScale(1.4, 1.4, 1.4)); const m = inst(w, [[w]]); if (o.hang) { const v = new THREE.Vector3().setFromMatrixPosition(wm); wm.makeRotationY(yaw).scale(new THREE.Vector3(o.size, o.size, o.size)).setPosition(v.x, v.y - o.hang * o.size, v.z); } if (o.gun) wm.multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...o.gun))); m.setMatrixAt(0, wm); g.add(m); } }
     crowd.end();
   }
+  if (p.trail) { const q = p.trail, t = new M.Trail(g, 0, q.big), was = Math.random; let n = 7; Math.random = () => { n = (n * 16807) % 2147483647; return n / 2147483647; }; for (let i = 0; i < 9; i++) Math.random(); t.k = q.k; t.set(q.id); for (const [back, foot, ago] of q.steps) t.step(back, 0, Math.PI, 100 - ago, foot); t.tick(100, q.lit ?? 1); Math.random = was; }
   if (p.pose) g.rotation.set(p.pose[0], p.pose[1], p.pose[2], "ZXY");
   return g;
 }
@@ -139,7 +148,7 @@ function item(name) {
   if (p.bust || p.crop) { const nm = p.parts.find((k) => k[0][0] === "@")[0].slice(1), J = people.json.meshes[nm].joints[4]; let top = box[1], bot, cx; if (p.crop) { top = scr(p.crop[2], p.crop[1], 0)[1]; [cx, bot] = scr(p.crop[2], p.crop[0], 0); } else { [cx, bot] = scr(0, J[1] + p.bust, 0); if (p.cx !== undefined) cx = scr(p.cx, J[1], J[2])[0]; else if (p.foe) cx = headX(b0, pw, q, box) * 0.62 + (box[0] + box[2]) * 0.19; if (p.top !== undefined) top = scr(0, p.top, 0)[1]; top -= (bot - top) * 0.05; } fs0 = bot - top; fy0 = top; fx0 = cx - fs0 / 2; }
   else { fs0 = Math.max((box[2] - box[0]) / fill, (box[3] - box[1]) / fill); fx0 = (box[0] + box[2]) / 2 - fs0 / 2; fy0 = (box[1] + box[3]) / 2 - fs0 / 2 + (p.float ? 0 : -0.005); }
   cam.setViewOffset(W, H, fx0 * W, fy0 * H, fs0 * W, fs0 * H); cam.updateProjectionMatrix();
-  let a = shrink(shot(s, cam, W, H), W, H, SS); grade(a);
+  let a = shrink(shot(s, cam, W, H), W, H, SS); if (p.trail) for (let i = 0; i < a.length; i += 4) a[i + 3] = Math.max(a[i], a[i + 1], a[i + 2], a[i + 3]); grade(a);
   // soft shadow under it: what the thing covers, seen from above, blurred and laid on the floor
   if (!p.float || p.ground) {
     const by = p.ground ? null : p.cut ?? b.min.y; if (by !== null) {
@@ -161,6 +170,7 @@ function flame(a, w, h, x, y, s) { const cv = createCanvas(w, h), g = cv.getCont
 function room(name) {
   const p = R[name], [w, h] = sizeOf(name), W = w * SS, H = h * SS, s = new THREE.Scene(); if (env) { s.environment = env; s.environmentIntensity = 0.3; } s.background = new THREE.Color(0x241a14);
   const by = new Map(); for (const q of p.set) { let l = by.get(q[0]); if (!l) by.set(q[0], (l = [])); l.push(q); } for (const [n, L] of by) s.add(inst(n, L));
+  if (p.build) { const b = new M.Build(kit); p.build(b); s.add(b.mesh(mat, false)); const G = new M.Glows(s, 64); G.begin(); if (name === "hall_lamps") for (const l of b.lamps) G.add(l.x, l.y, l.z, l.r * 1.1, l.c, 0.42); G.end(); }
   s.add(new THREE.HemisphereLight(0xffe2bc, 0x6a4a34, 0.95 * (p.amb ?? 1))); const key = new THREE.DirectionalLight(0xffd2a0, 1.5 * (p.amb ?? 1)); key.position.set(-4, 7, 6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 20 }); key.shadow.normalBias = 0.02; s.add(key); const rim = new THREE.DirectionalLight(0x8fc0e8, 0.8); rim.position.set(6, 5, -3); s.add(rim);
   for (const [x, y, z, c, i] of p.lights) { const l = new THREE.PointLight(c, i * 0.42, 9, 1.7); l.position.set(x, y, z); s.add(l); }
   KU.uGlow.value = 0.7; r.toneMappingExposure = 0.98; const cam = new THREE.PerspectiveCamera(p.fov ?? 38, w / h, 0.1, 60); cam.position.set(...p.from); cam.lookAt(...p.look); cam.updateMatrixWorld(); const a = shrink(shot(s, cam, W, H), W, H, SS); grade(a, 1.08, 1.06); bloom(a, w, h, 0.3, 5); vignette(a, w, h, 0.42); return save(name, a, w, h);
@@ -210,5 +220,5 @@ async function sheets(dir) {
   const L = M.PIC_NAMES.filter((n) => sizeOf(n)[0] === 192), cols = 14, z = 2, cv = createCanvas(cols * 56, Math.ceil(L.length / cols) * 56), g = cv.getContext("2d"); g.fillStyle = "#1c3a32"; g.fillRect(0, 0, cv.width, cv.height); for (const [i, n] of L.entries()) { const f = path.join(OUT, n + ".webp"); if (fs.existsSync(f)) { const im = await loadImage(f), t = createCanvas(92, 92), u = t.getContext("2d"); u.imageSmoothingQuality = "high"; u.drawImage(im, 0, 0, 92, 92); g.imageSmoothingQuality = "high"; g.drawImage(t, (i % cols) * 56 + 5, Math.floor(i / cols) * 56 + 5, 46, 46); } } const big = createCanvas(cv.width * z, cv.height * z), b2 = big.getContext("2d"); b2.imageSmoothingEnabled = false; b2.drawImage(cv, 0, 0, big.width, big.height); fs.writeFileSync(path.join(dir, "small46.png"), big.toBuffer("image/png")); console.log("sheets in", dir);
 }
 if (scout) { doScout(av[1], av[2]); process.exit(0); }
-let total = 0; for (const n of want) { const t = Date.now(); try { const b = n.startsWith("room_") ? room(n) : n.startsWith("place_") ? place(n) : P[n] ? item(n) : (console.log("nothing drawn for", n), 0); total += b; const e = gl.getError(); if (e || process.env.V) console.log(n, b, Date.now() - t + "ms", e || ""); } catch (e) { console.log("FAILED", n, e.stack.split("\n").slice(0, 3).join(" | ")); } }
+let total = 0; for (const n of want) { const t = Date.now(); try { const b = R[n] ? room(n) : n.startsWith("place_") ? place(n) : P[n] ? item(n) : (console.log("nothing drawn for", n), 0); total += b; const e = gl.getError(); if (e || process.env.V) console.log(n, b, Date.now() - t + "ms", e || ""); } catch (e) { console.log("FAILED", n, e.stack.split("\n").slice(0, 3).join(" | ")); } }
 console.log(want.length, "pictures,", (total / 1024).toFixed(0), "KB"); process.exit(0);

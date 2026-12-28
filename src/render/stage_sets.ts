@@ -5,6 +5,7 @@ import type { RoomId } from "../core/guild";
 import type { LandId } from "../core/landmarks";
 import type { Pack } from "./pack";
 import { Merge, paint } from "./world";
+import { Shape } from "./bells";
 
 /** height of the platform floor above the yard */
 export const PY = 0.42;
@@ -216,7 +217,7 @@ const THINGS: Record<RoomId, Thing[]> = {
 };
 const DUSTY = ["rubble", "crate", "trashbags", "sandbags", "barrel", "pallet", "sleepers", "chair"];
 /** one room, already colored by its own lamp so eight rooms need no extra lights */
-export function hallRoom(kit: Pack, id: RoomId, lv: number, mat: THREE.Material): { mesh: THREE.Mesh; lamps: Lamp[] } {
+export function hallRoom(kit: Pack, id: RoomId, lv: number, mat: THREE.Material, decor: readonly string[] = []): { mesh: THREE.Mesh; lamps: Lamp[] } {
   const b = new Build(kit), p = roomAt(id), { w, h, d } = HALL, [wall, floor] = WALL[id]; b.at(p.x, p.y, p.z);
   for (let i = 0; i < 6; i++) b.box(w / 6 - 0.012, 0.05, d, floor, -w / 2 + (i + 0.5) * (w / 6), -0.05, 0, {}); b.box(w, h, 0.1, wall, 0, 0, -d / 2); for (let i = 0; i < 7; i++) b.box(0.03, h * 0.36, 0.03, 0x5b3c28, -w / 2 + (i + 0.5) * (w / 7), 0.05, -d / 2 + 0.06); b.box(w, 0.09, 0.07, 0x7a5232, 0, h * 0.38, -d / 2 + 0.07).box(w, 0.12, 0.08, 0x6a4529, 0, 0, -d / 2 + 0.07).box(w, 0.14, 0.1, 0x7a5232, 0, h - 0.14, -d / 2 + 0.07);
   if (lv > 0) { for (const [l, n, x, y, z, r, s] of THINGS[id]) if (lv >= l && (s ?? 1) > 0.05) b.put(n, x, y, z, r ?? 0, s ?? 1); const k = (ww: number, hh: number, x: number, y: number, c: number, rz = 0, g = 0) => b.box(ww, hh, 0.04, c, x, y, -d / 2 + 0.09, { rz, glow: g });
@@ -226,7 +227,25 @@ export function hallRoom(kit: Pack, id: RoomId, lv: number, mat: THREE.Material)
     if (lv >= 5) b.box(1.7, 0.02, 1.2, [0x9c4632, 0x2f6b5c, 0x3f6478][p.i % 3], 0, 0.005, 0.5).box(1.5, 0.024, 1.0, [0xc98a4a, 0xb9a060, 0xc0a878][p.i % 3], 0, 0.005, 0.5);
     b.bar([0, h, 0.1], [0, h - 0.5, 0.1], 0.015, 0x33302a).box(0.34, 0.12, 0.34, 0x2a6052, 0, h - 0.6, 0.1).box(0.16, 0.12, 0.16, 0xffdf9a, 0, h - 0.71, 0.1, { glow: 1 }); b.lamp(0, h - 0.68, 0.15, 0.9 + Math.min(10, lv) * 0.03, 0xffc06a, 0.55); if (lv >= 6) b.lamp(0, 1.2, 0.6, 2, 0xffb45a, 0.16); if (id === "foundry") b.lamp(0.7, 1, -0.5, 1, 0xff7a2a, 0.8); if (id === "kitchen") b.lamp(-1.05, 0.9, -0.8, 0.5, 0xff8a3a, 0.6);
   } else { for (let i = 0; i < 4; i++) { const q = hash(i * 3 + p.i * 7 + p.floor * 13); b.put(DUSTY[Math.floor(q * DUSTY.length)], -1 + i * 0.68, 0, -0.9 + hash(q * 91) * 1.3, q * 6, 0.75); } b.box(1.5, 0.12, 0.05, 0x8a6a48, -0.3, 1.3, -d / 2 + 0.12, { rz: 0.2 }).box(1.4, 0.12, 0.05, 0x9a7850, 0.2, 1.7, -d / 2 + 0.12, { rz: -0.12 }).box(0.08, 1.9, 0.08, 0x8a6a48, 1.2, 0, -1.3, { rz: 0.35 }); }
-  const L = Math.min(1, 0.62 + lv * 0.04), mesh = b.mesh(mat, false, (x, y, z) => { const dx = x - p.x, dy = y - (p.y + h - 0.7), dz = z - (p.z + 0.3); if (!lv) return [0.4, 0.47, 0.52, 0]; const f = 1.5 / (1 + (dx * dx + dy * dy * 0.7 + dz * dz) * 0.34) + 0.32; return [f * L * 1.12, f * L * 0.95, f * L * 0.74, 1]; })!; return { mesh, lamps: b.lamps };
+  const lit = id === "armory" && decor.includes("hall_lamps"), green = id === "library" && decor.includes("hall_ivy"); if (lit) lampRows(b, [-1.1, -0.38, 0.38, 1.1], [-1.0, -0.1, 0.85], h, 0.62); if (green) ivy(b, { shelves: [[-1, 1.92, -1.12, 1], [0, 1.92, -1.12, 1], [1, 1.92, -1.12, 1]], w, h, back: -d / 2 + 0.12, side: d / 2 - 0.4, size: 1.3 });
+  const L = Math.min(1, 0.62 + lv * 0.04), mesh = b.mesh(mat, false, (x, y, z) => { const dx = x - p.x, dy = y - (p.y + h - 0.7), dz = z - (p.z + 0.3); if (!lv && !lit && !green) return [0.4, 0.47, 0.52, 0]; const f = (lit ? 1.75 : 1.5) / (1 + (dx * dx + dy * dy * 0.7 + dz * dz) * 0.34) + 0.32; return [f * L * 1.12, f * L * 0.95, f * L * 0.74, 1]; })!; return { mesh, lamps: b.lamps };
+}
+/** rows of small lamps hung from the ceiling, each at its own height */
+export function lampRows(b: Build, xs: number[], zs: number[], h: number, drop: number, size = 1) {
+  const C = [0xffc45c, 0xff9a40, 0xffdc8c], geo = C.map((c) => { const s = new Shape(), L = (p: [number, number][], n = 9) => new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), n), T = { c: 0x6a4524, r: 0.5, m: 0.3 }; s.add(L([[0, -0.3], [0.05, -0.3], [0.055, -0.27], [0.03, -0.26]]), T).add(L([[0.036, -0.262], [0.078, -0.215], [0.084, -0.15], [0.064, -0.085], [0.04, -0.07]]), { c, r: 0.6, glow: 0.9 }).add(L([[0.09, -0.078], [0.05, -0.04], [0.018, -0.015], [0, -0.01]]), T); for (let i = 0; i < 4; i++) s.add(new THREE.BoxGeometry(0.008, 0.2, 0.008), { ...T, at: [Math.sin(i * 1.571) * 0.083, -0.17, Math.cos(i * 1.571) * 0.083] }); return s.build(); });
+  b.flat = true; zs.forEach((z, j) => { b.bar([xs[0] - 0.3, h - 0.06, z], [xs[xs.length - 1] + 0.3, h - 0.06, z], 0.018 * size, 0x5a3a24); xs.forEach((x, i) => { const n = i + j * 5, y = h - 0.1 - drop * (0.35 + 0.65 * hash(n + 2)), c = (i + j) % 3; b.bar([x, h - 0.06, z], [x, y, z], 0.007 * size, 0x2b2620); b.geo(geo[c], x, y, z, n, size); b.lamp(x, y - 0.16 * size, z + 0.04, 0.34 * size, C[c], 0.5); }); }); b.flat = false; for (const g of geo) g.dispose();
+}
+interface Green { /** middle of each shelf's top edge, and how wide it is */ shelves: [number, number, number, number][]; w: number; h: number; back: number; side: number; size: number; walls?: boolean }
+/** ivy over the shelves, down from the ceiling and up the walls, with a few pale flowers */
+export function ivy(b: Build, o: Green) {
+  const S = o.size, leaf = [0x3f7a34, 0x5c9a42, 0x2f6234, 0x86b454].map((c) => { const g = new THREE.BufferGeometry(), v = [[0, 0, 0], [0.5, 0.3, 0.16], [0.36, 0.72, 0.1], [0, 1.1, 0], [-0.36, 0.72, 0.1], [-0.5, 0.3, 0.16], [0, 0.45, -0.04]], P: number[] = []; for (const [i, j, k] of [[6, 0, 1], [6, 1, 2], [6, 2, 3], [6, 3, 4], [6, 4, 5], [6, 5, 0]]) P.push(...v[i], ...v[j], ...v[k]); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); const N = g.getAttribute("normal"); if (N.getZ(0) < 0) for (let i = 0; i < P.length; i += 9) for (let k = 0; k < 3; k++) { const t = P[i + 3 + k]; P[i + 3 + k] = P[i + 6 + k]; P[i + 6 + k] = t; } g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return paint(g, c, 0.7, 0.04, 0.14); }), bud = [0xfff4e0, 0xf4b8c8].map((c) => paint(new THREE.IcosahedronGeometry(0.5, 0), c, 0.8, 0.25));
+  const was = b.flat; b.flat = true; let n = 0; const grow = (x: number, y: number, z: number, face: number, fat = 1) => { const q = hash(++n * 1.3), r = hash(n * 2.7), s = (0.075 + 0.055 * r) * S * fat; b.geo(leaf[Math.floor(q * 4)], x + (r - 0.5) * 0.05 * S, y, z, face + (q - 0.5) * 1.5, s, 0.35 + r * 0.5, Math.PI + (r - 0.5) * 1.6); if (n % 19 === 0) b.geo(bud[n % 2], x, y, z + 0.05 * S, 0, 0.05 * S); };
+  /** one strand hanging L long, swaying a little to the side */
+  const hang = (x: number, y: number, z: number, L: number, face = 0) => { const k = Math.ceil(L / (0.075 * S)), p = hash(x * 7 + z) * 6; let q: [number, number, number] = [x, y, z]; for (let i = 0; i <= k; i++) { const e = i / k, s = Math.sin(p + e * 5) * 0.06 * S * e, at: [number, number, number] = [x + (face ? 0 : s), y - L * e, z + (face ? s : 0.02)]; if (i === k || (i && i % 3 === 0)) { b.bar(q, at, 0.006 * S, 0x4a5a2c); q = at; } grow(at[0], at[1], at[2] + (face ? 0 : 0.015), face, 1 - e * 0.4); if (i % 2) grow(at[0] + 0.03 * S, at[1] + 0.02, at[2] + 0.02, face, 0.9 - e * 0.3); } };
+  o.shelves.forEach(([x, y, z, w], j) => { const m = Math.round(w / (0.075 * S)); for (let i = 0; i <= m; i++) { const X = x - w / 2 + (i / m) * w; grow(X, y + 0.05, z - 0.05, 0, 1.25); grow(X, y + 0.02, z, 0, 1.1); if (i % 2) grow(X, y + 0.1 * S, z - 0.14, 0, 1.2); } for (let i = 0; i < 4; i++) hang(x - w * 0.42 + i * w * 0.28, y, z + 0.02, (0.25 + hash(j * 5 + i) * 1.15) * S, 0); });
+  if (o.walls !== false) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) hang(s * (o.w / 2 - 0.09), o.h - 0.1, o.back + 0.3 + i * ((o.side - o.back) / 4), (0.5 + hash(i + s * 3) * 1.4) * S, -s * Math.PI / 2);
+  for (let i = 0; i < Math.round(o.w * 2.6); i++) hang(-o.w / 2 + 0.2 + (i + 0.5) * ((o.w - 0.4) / Math.round(o.w * 2.6)), o.h - 0.12, o.back + 0.06, (0.15 + hash(i * 3 + 1) * 0.5) * S, 0);
+  b.flat = was; for (const g of [...leaf, ...bud]) g.dispose();
 }
 /** the shell around the rooms: walls, roof, tower and the ground it stands on */
 export function hallShell(b: Build, lv: number) {
