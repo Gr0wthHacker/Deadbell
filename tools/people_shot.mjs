@@ -11,7 +11,7 @@ const tmp = path.join(ROOT, "node_modules/.cache"); fs.mkdirSync(tmp, { recursiv
 const outJs = path.join(tmp, `crowd_shot_${process.pid}.mjs`);
 await esbuild.build({ entryPoints: [path.join(ROOT, "src/render/crowd.ts")], bundle: true, format: "esm", external: ["three"], outfile: outJs, logLevel: "error" });
 const THREE = await import("three"); const { Crowd } = await import(pathToFileURL(outJs)); fs.unlinkSync(outJs);
-const base = path.join(ROOT, "public/assets/people");
+const base = process.env.PEOPLE ?? path.join(ROOT, "public/assets/people"); // PEOPLE=/tmp/x/people looks at characters built with PEOPLE_OUT
 const json = JSON.parse(fs.readFileSync(base + ".json")); const b = fs.readFileSync(base + ".bin");
 const pack = { json, bin: b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
 const [out, mode, ...rest] = process.argv.slice(2);

@@ -208,6 +208,10 @@ def reduce_mesh(v, f, tris, smooth=1):
 
 
 # ------------------------------------------------------------------ character
+# what a part is made of: src/render/crowd.ts gives each its own weave, grain or shine
+KIND = dict(plain=0, skin=1, cloth=2, knit=3, leather=4, hair=5, metal=6, fur=7, flesh=8, glass=9)
+
+
 class Char:
     def __init__(self, name, joints):
         self.name = name
@@ -278,12 +282,12 @@ class Char:
         return self.w_near(v, bind)
 
     # -- parts
-    def add(self, v, f, col, bind, rough=0.85, metal=0.0, emis=0.0, tint=0.0, crease=50):
+    def add(self, v, f, col, bind, rough=0.85, metal=0.0, emis=0.0, tint=0.0, crease=50, kind="plain"):
         v = np.asarray(v, float); f = np.asarray(f, int)
         n = len(v)
         c = col(v) if callable(col) else np.tile(col if not isinstance(col, str) else hexc(col), (n, 1))
         def ch(x): return np.broadcast_to(np.asarray(x(v) if callable(x) else x, float), (n,))
-        m = np.stack([ch(rough), ch(metal), ch(emis), ch(tint)], 1)
+        m = np.stack([ch(rough), ch(metal), ch(emis), ch(tint), ch(KIND[kind] / 255)], 1)  # the last one tells the shader what it is made of
         self.parts.append(dict(v=v, f=f, c=np.clip(c, 0, 1), m=m, W=self.weights(v, bind), cr=crease))
         return self
 
@@ -430,7 +434,7 @@ class Char:
         def shade(v):
             return hexc(col) * (0.8 + 0.35 * vnoise(v, 30, 3))[:, None]
         p = [(0.001, 1.25), (0.16, 1.22), (0.18, 1.05), (0.45, 0.95), (0.6, 0.6), (0.68, 0.25), (0.95, 0.0), (0.86, -0.02), (0.6, 0.2), (0.5, 0.55), (0.001, 0.8)]
-        self.lathe([(a * r, b * r) for a, b in p], shade, bind, c, rot, seg, rough=0.35, metal=0.75, crease=60)
+        self.lathe([(a * r, b * r) for a, b in p], shade, bind, c, rot, seg, rough=0.35, metal=0.75, crease=60, kind="metal")
         if not broken:
             d = rotm(*rot) @ V([0, 0.02 * r, 0])
             self.blob(ell(V(c) + d, r * 0.2), 24, "#4a3a2a", bind, vox=r * 0.12, rough=0.5, metal=0.6)
@@ -545,13 +549,13 @@ def pack(chars, out):
         q[:, :3] = np.round((v - lo) / np.maximum(hi - lo, 1e-6) * 65535)
         nn = np.zeros((len(v), 4), np.int8); nn[:, :3] = np.round(n * 127)
         cc = np.full((len(v), 4), 255, np.uint8); cc[:, :3] = np.round(c * 255)
-        mm = np.round(np.clip(m, 0, 1) * 255).astype(np.uint8)
+        mm = np.round(np.clip(m[:, :4], 0, 1) * 255).astype(np.uint8)
         top = np.argsort(-W, axis=1)[:, :3]
         w = np.take_along_axis(W, top, 1)
         w[w < 0.06] = 0
         w /= w.sum(1, keepdims=True)
         wi = np.floor(w * 255).astype(int); wi[:, 0] += 255 - wi.sum(1)
-        jj = np.zeros((len(v), 4), np.uint8); jj[:, :3] = top
+        jj = np.zeros((len(v), 4), np.uint8); jj[:, :3] = top; jj[:, 3] = np.round(m[:, 4] * 255)
         ww = np.zeros((len(v), 4), np.uint8); ww[:, :3] = wi
         o = put(q); put(nn); put(cc); put(mm); put(jj); put(ww)
         assert len(v) < 65536
