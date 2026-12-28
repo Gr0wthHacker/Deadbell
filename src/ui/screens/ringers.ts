@@ -30,15 +30,16 @@ export function mountRingers(root: HTMLElement, app: App, id: RingerId = app.sav
     : h("div.rjoin", null, h("p.riding.locked", null, ic("lock", 22), way.text), bar(way.have / way.of, "b", way.now), h("p.small", null, way.now));
   const ride0 = () => change(root, app, `${RINGERS[s.ringer].name} is ready`, () => to(id), "ringer", s.ringer);
   screen(root, app, { title: "Switch character", sub: tram ? "Guns, finds and wounds stay" : undefined, ...(tram ? { lead: h("button.iconbtn", { onclick: tram.back, "aria-label": "Back to your tickets" }, ic("back", 22)) } : { back: "home" as const, tab: "home" as const }), cls: `see ringscr ${again(root, "ring")}` },
-    h("div.parade", null, h("button.iconbtn", { "aria-label": "Previous Ringer", onclick: () => side(-1) }, ic("back", 22)), swipe, h("button.iconbtn", { "aria-label": "Next Ringer", onclick: () => side(1) }, ic("next", 22))),
+    h("div.parade", { "data-win": true }, h("button.iconbtn", { "aria-label": "Previous Ringer", onclick: () => side(-1) }, ic("back", 22)), swipe, h("button.iconbtn", { "aria-label": "Next Ringer", onclick: () => side(1) }, ic("next", 22))),
     h("div.faces.ten", { role: "group", "aria-label": "Ringers" }, RINGER_IDS.map((q) => faceButton(app, q, q === id, to))),
     h("div.panel.fr-screws.rpanel", null, h("div.rhead", null, name, h("span.rhard", { "aria-label": HARD[p.hard] }, h("i", { "aria-hidden": "true" }, [1, 2, 3].map((i) => h("b", { class: i <= p.hard ? "on" : "" }))), HARD[p.hard])),
       h("p.trait", null, r.trait), h("p.rlike", null, p.like),
-      h("div.rmid", null, h("div.rbig", null, h("span.plate.t0", null, art(p.pic, 50, "bell")), h("div.grow", null, h("b", null, h("i", null, "Big move"), p.big), h("p.small", null, p.bigLine))),
-        h("div.rfoot", null, foot)),
+      h("div.rmid", null, h("div.rfoot", null, foot),
+        h("div.rbig", null, h("span.plate.t0", null, art(p.pic, 50, "bell")), h("div.grow", null, h("b", null, h("i", null, "Big move"), p.big), h("p.small", null, p.bigLine)))),
       own ? [h("div.sethead.rlv", null, h("h3.withq", null, `Level ${x.lv}`, mark("word:level")), h("span.small.muted", null, x.lv < 60 ? `${p.grow} at level ${Math.min(60, (Math.floor(x.lv / 10) + 1) * 10)}` : "At full strength")), bar(x.need ? x.into / x.need : 1, "b", `Level ${x.lv}`), s.ringerXp[id] < top * 0.9 && h("p.small.good", null, "Earns double experience until close to your best")] : null,
       h("div.kitrow", null, h("div", null, why(`tool:${r.weapon}`, "plate t0", art(r.weapon, 50, r.weapon)), h("span", null, WEAPONS[r.weapon].name)), h("div", null, why(`bell:${r.bell}`, "plate t0", art(r.bell, 50)), h("span", null, BELLS[r.bell].name)), own && h("div.rpow", null, h("b", null, n(power(s, app.hall, id))), h("span", null, "Power")))),
     tram ? null : lookRack(root, app, "outfit", "ringers", () => to(id), id));
+  { const row = root.querySelector<HTMLElement>(".faces.ten"), x = row?.querySelector<HTMLElement>(".picked"); if (row && x) row.scrollLeft = x.offsetLeft - (row.clientWidth - x.offsetWidth) / 2; } // on a short phone the faces are one row that slides
   st?.view("ringers", { ringer: id, focus: id });
   if (st) st.onPick = (q) => { if (root.querySelector(".s-ring") && (RINGER_IDS as string[]).includes(q)) to(q as RingerId); };
 }

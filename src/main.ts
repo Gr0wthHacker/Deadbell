@@ -19,6 +19,7 @@ import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
 import type { Resume } from "./ui/screens/play";
 import { Seen } from "./ui/screens/next";
+import { openArea } from "./ui/open"; import "./ui/look-win.css";
 import { startPad } from "./ui/pad";
 import { h, ic, n, planOf, screen as sheetScreen } from "./ui/screens/dom";
 
@@ -54,8 +55,10 @@ async function boot() {
   let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ } const known = () => [...new Set([...met, ...app.save.met])], meet = (k: string) => { if (FOE_IDS.includes(k as FoeId) && !app.save.met.includes(k as FoeId)) { app.save.met.push(k as FoeId); store(); } };
   // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
   const VIEW: Partial<Record<ScreenId, StageView>> = { home: "home", gear: "gear", item: "gear", ringers: "ringers", depot: "depot", guild: "guild" }, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = (el.querySelector("[data-left]") ?? el).getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } };
-  new MutationObserver(see).observe(ui, { childList: true }); addEventListener("resize", see);
+  const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = (el.querySelector("[data-left]") ?? el).getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } room(); };
+  /** the part of a screen marked data-win is left open for the 3D set. Whoever stands there is framed inside it, head to foot, whatever the size of the window or the words */
+  let open: Element | null = null; const room = () => { const el = clear ? ui.querySelector("[data-win]") : null; if (el !== open) { if (open) sizes?.unobserve(open); if (el) sizes?.observe(el); open = el; } stage.setFree(el ? openArea(el.getBoundingClientRect(), innerWidth, innerHeight, ui.scrollTop) : null); }, sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => room());
+  new MutationObserver(see).observe(ui, { childList: true }); addEventListener("resize", see); void document.fonts?.ready.then(() => room());
   { // a drag or tap on an empty part of such a screen belongs to the set. Up and down still scrolls
     let id = -1, x = 0, y = 0, x0 = 0, y0 = 0, t0 = 0, far = false; const SOLID = "button,a,input,select,textarea,label,[role=button],.panel,.rows,.top,.nav,.purse,.base,[class*='fr-'],[data-solid]", empty = (e: Event) => { const el = e.target as Element | null; return clear && !!el?.closest && ui.contains(el) && !el.closest(SOLID); };
     ui.addEventListener("pointerdown", (e) => { if (e.isPrimary === false || !empty(e)) return; id = e.pointerId; x = x0 = e.clientX; y = y0 = e.clientY; t0 = e.timeStamp; far = false; });

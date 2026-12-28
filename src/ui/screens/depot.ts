@@ -101,7 +101,7 @@ export function mountGear(root: HTMLElement, app: App): void {
   const pool = gadgetPool(s), all = gadgetPool({ ...s, lineOpen: 31 } as Save), set = nextSet(s, spare.map((q) => q.it)), ready = SLOT_IDS.map((x) => item(s, x)).find((it) => it && it.tier < 5 && it.lv >= levelCap(it.tier) && s.bronze >= tierCost(it.tier, d).bronze && s.cores >= tierCost(it.tier, d).cores);
   screen(root, app, { title: "Gear", tab: "gear", purse: true, cls: `see gearscr ${again(root, "gear")}` },
     h("div.doll", null, h("div.gcol", null, (["tool", "bell", "coat"] as SlotId[]).map(slot)),
-      h("div.mid.air", { "aria-hidden": "true" }, app.stage ? null : art(`ringer_${s.ringer}`, 200, "person")),
+      h("div.mid.air", { "data-win": true, "aria-hidden": "true" }, app.stage ? null : art(`ringer_${s.ringer}`, 200, "person")),
       h("div.gcol", null, (["tool2", "charm", "boots"] as SlotId[]).map(slot))),
     h("div.panel.fr-screws.powpanel", null,
       h("div.powline", null, art("power", 46, "damage"), num, h("span.powword.withq", null, "Power", mark("word:power")), h("button.side.tiny", { "aria-label": "See what adds to your Power", onclick: () => app.go("power") }, "See why")),

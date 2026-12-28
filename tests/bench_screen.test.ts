@@ -83,7 +83,7 @@ describe("coming home", () => {
   it("a win shows the found gun with its verdict, the junk and who came along", async () => {
     const { haul } = ride(["win", "win", "win", "win"]); expect(haul.guns.length).toBeGreaterThan(0); const k = root.querySelector(".keep")!; expect(k.textContent).toContain("You kept"); expect(k.querySelector(".vb")).not.toBeNull(); expect(k.textContent).toContain("2 pieces of junk"); expect(k.textContent).toContain(`${haul.people[0].name} came home`);
     const id = haul.guns.find((g) => g.isNew)!.item.id; await click(/^Take .* in hand/); expect(Object.values(app.save.equipped)).toContain(id); expect(k.textContent).toContain("In hand "); await click(/^Bring .* on the next ride/); expect(app.save.mate).toBe(haul.people[0].id); await click(/^Open the bench/); expect(root.querySelector(".over1 .benchscr")).not.toBeNull(); expect(root.querySelector(".gone")).toBeNull();
-    const order = [...root.querySelector(".ride-haul")!.children].map((e) => e.className); expect(order[0]).toContain("result"); expect(order[1]).toContain("score");
+    const order = [...root.querySelector(".ride-haul")!.children].map((e) => e.className); expect(order[0]).toContain("result"); expect(order[1]).toContain("homecome"); expect(root.querySelector(".homecome > .score")).toBeTruthy();
   });
   it("a fall says what stayed behind, that home is safe, and rides again with one press", async () => {
     app.save.junk = ["saw"]; const { haul } = ride(["lose"]); expect(haul.lost.guns.length).toBe(1); expect(root.querySelector(".gone")!.textContent).toContain("2 pieces of junk"); expect(root.querySelector(".kept")!.textContent).toContain("Everything at home is safe"); expect(app.save.junk).toEqual(["saw"]);

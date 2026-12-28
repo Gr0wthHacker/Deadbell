@@ -1,12 +1,12 @@
 """Draws saved page HTML over a saved game frame, so the play screen can be looked at without a browser. python over.py DIR W H names..."""
-import sys, re, os, warnings
+import sys, re, os, json, warnings
 warnings.filterwarnings("ignore")
 from weasyprint import HTML
 import pymupdf
 from PIL import Image
 d, W, H, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 root = os.path.join(os.path.dirname(__file__), "../..")
-css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "look-bench", "look-sides", "look-ringers", "look-map")) + open(root + "/src/ui/hud.css").read()
+css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "look-bench", "look-sides", "look-ringers", "look-map", "look-win")) + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 OWN = ("g1", "g2", "edge", "fam", "tier", "p", "ink", "muted", "print2", "tint", "pi", "pa", "pb")  # set again further down the page: left to the cascade
@@ -48,7 +48,7 @@ def ev(c):
     return re.sub(r"([\d.]+)(d?vh|vw)\b", lambda q: f"{px(q[0]):.1f}px", c)
 fonts = os.path.abspath(root + "/node_modules/@fontsource")
 face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower().replace(' ','-')}/files/{n.lower().replace(' ','-')}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700), ("Barlow Condensed", 600), ("Barlow Condensed", 700)])
-css = ev(css).replace("position: fixed", "position: absolute")
+css = ev(css).replace("position: fixed", "position: absolute; margin-left: -@LEFTpx !important; margin-right: -@RIGHTpx !important")
 INNER = min(560, W) - 48
 def cols(m):
     k = px(m[1]) or 100
@@ -56,8 +56,9 @@ def cols(m):
 css = re.sub(r"repeat\(auto-fi[lt]+, minmax\((?:max\()?([\d.]+px)[^)]*\)?,?\s*1fr\)\)", cols, css)
 css = re.sub(r"(^|[\s,}>])button\b", r"\1xb", css)
 page = f"@page{{size:{W}px {H}px;margin:0}}html,body{{margin:0;height:{H}px}}[hidden]{{display:none!important}}#ui,#play{{position:absolute;left:0;top:0;width:{W}px;height:{H}px;overflow:hidden}}#ui{{background:#0e1718}}#ui.clear{{background:none}}#toast,#load,#view{{display:none}}.pad{{display:none}}xb{{display:block}}"
+if W > H and H > 500: css += ".mk-window{position:static!important}"
 if W > 560 and not os.environ.get("FREE"): css += ".scr{width:560px!important}.scr.home,.scr.see{width:460px!important}"
-ims = []
+ims = []; rects = {}
 for name in names:
     h = open(f"{d}/{name}.html").read()
     h = re.sub(r"<canvas[^>]*></canvas>", "", h)
@@ -68,7 +69,17 @@ for name in names:
     h = ev(h).replace('src="assets', f'src="file://{os.path.abspath(root)}/public/assets')
     sizes = "".join(f'img[width="{a}"][height="{b}"]{{width:{a}px;height:{b}px}}' for a, b in set(re.findall(r'<img[^>]*width="(\d+)" height="(\d+)"', h)))
     h = re.sub(r'<input[^>]*type="range"[^>]*>', '<div style="height:8px;border-radius:4px;background:#0a1414;margin:18px 0"><div style="width:60%;height:8px;background:#d9a04a;border-radius:4px"></div></div>', h)
-    doc = pymupdf.open(stream=HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{sizes}{css}{page}</style><body><div class='{"keys" if KEYS else ""}'>{h}</div></body>").write_pdf())
+    def lay(left, right):
+        c = css.replace("@LEFT", str(left)).replace("@RIGHT", str(right))
+        return HTML(string=f"<!doctype html><meta charset=utf-8><style>{face}{sizes}{c}{page}</style><body><div class='{"keys" if KEYS else ""}'>{h}</div></body>").render()
+    def boxes(b):
+        yield b
+        for k in getattr(b, "children", []) or []: yield from boxes(k)
+    r = lay(0, 0); scr = next((b for b in boxes(r.pages[0]._page_box) if b.element is not None and "scr" in (b.element.get("class") or "").split()), None)
+    if scr is not None and W > H: r = lay(scr.border_box_x(), max(0, W - scr.border_box_x() - scr.border_width()))
+    win = next((b for b in boxes(r.pages[0]._page_box) if b.element is not None and b.element.get("data-win") is not None), None)
+    if win is not None: rects[name] = [round(x, 1) for x in (win.border_box_x(), win.border_box_y(), win.border_width(), win.border_height())]
+    doc = pymupdf.open(stream=r.write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
     ui = Image.frombytes("RGBA", (p.width, p.height), p.samples)
     bg = Image.open(f"{d}/{name}.png").convert("RGBA").resize(ui.size)
@@ -76,3 +87,4 @@ for name in names:
 w, hh = ims[0].size; s = Image.new("RGB", ((w + 10) * len(ims), hh))
 for i, im in enumerate(ims): s.paste(im, (i * (w + 10), 0))
 s.save(f"{d}/ui.png"); print(s.size)
+json.dump(rects, open(f"{d}/rects.json", "w"))

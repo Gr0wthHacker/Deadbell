@@ -1,0 +1,47 @@
+/* The open part of each screen where someone stands in 3D. The element marked data-win is measured and the camera frames whoever stands there inside it, head to foot, so all these rules do is keep that part big enough and nothing over it. */
+
+/* Switch character: whoever is picked has at least two fifths of the screen, and the button to take over comes before the small print */
+.scr.scr.ringscr .parade { flex: 1 0 auto; min-height: max(230px, 40vh); min-height: max(230px, 40dvh); }
+@media (max-aspect-ratio: 1/1) { .scr.ringscr .rfoot { margin-bottom: 10px; } .scr.ringscr .rfoot .main { margin-top: 4px; } }
+/* a short phone: one row of faces that slides, in place of two */
+@media (max-height: 740px) {
+  .scr.scr.ringscr .faces.ten { flex-wrap: nowrap; justify-content: flex-start; gap: 9px; margin: 0 0 4px; padding: 10px 14px 22px; max-width: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } .scr.ringscr .faces.ten::-webkit-scrollbar { display: none; }
+  .scr.scr.scr.ringscr .faces.ten .plate { flex: none; width: 60px; max-width: none; height: 54px; } .scr.ringscr .faces.ten .fname { font-size: 15px; }
+  .scr.scr.ringscr .top { margin-bottom: 4px; }
+}
+@media (max-height: 640px) and (max-aspect-ratio: 1/1) { .scr.scr.ringscr .parade { min-height: 212px; } .scr.scr.ringscr { padding-bottom: 14px; } .scr.ringscr .nav { display: none; } .scr.ringscr .rlike { margin-bottom: 4px; } }
+
+/* store, wardrobe and the season's look: lights above, faces below */
+.mk-window > .mk-free { position: absolute; left: 4%; right: 4%; top: 24px; bottom: 4px; pointer-events: none; } .mk-window:has(.mk-faces) > .mk-free { bottom: 66px; } .mk-window.flat > .mk-free { display: none; }
+@media (max-aspect-ratio: 1/1) {
+  .scr.scr.mk > .mk-window { flex: 1 0 40%; min-height: 230px; } .scr.scr.mk > .mk-rack { flex: 0 1 auto; min-height: 122px; }
+  /* the faces stand in a column at the side, so whoever tries things on has the full height */
+  .scr.scr.mk .mk-window:has(.mk-faces) > .mk-free { bottom: 4px; right: 66px; left: 40px; } .scr.scr.scr .mk-faces { left: auto; right: 6px; top: 58px; bottom: 4px; width: 60px; flex-direction: column; gap: 6px; padding: 8px 0; overflow-x: hidden; overflow-y: auto; -webkit-mask: linear-gradient(transparent, #000 10px, #000 calc(100% - 22px), transparent); mask: linear-gradient(transparent, #000 10px, #000 calc(100% - 22px), transparent); } .scr.scr.scr .mk-faces .plate { flex: none; margin: 0 auto; }
+}
+/* clothes on the shelf are seen whole */
+.scr .mk-item .lk-outfit { height: 104px; } .scr .mk-item .lk-outfit img { width: 100%; height: 104px; margin: 0; object-fit: contain; }
+
+/* gear: the slots get out of the way of the feet on the shortest phones */
+@media (max-height: 620px) and (max-aspect-ratio: 1/1) { .scr.gearscr .doll .mid { height: 226px; } .scr.scr.gearscr .gpic.plate { width: 54px; height: 50px; } .scr.scr.gearscr .gpic.plate img { width: 50px; height: 50px; margin: -8px; } .scr.scr.gearscr .gslot { width: 62px; } .scr.scr.gearscr .doll { grid-template-columns: 62px minmax(0, 1fr) 62px; } .gearscr .gcol { gap: 3px; } }
+
+/* back at the depot: whoever rode stands beside the score */
+.homecome { display: flex; align-items: flex-end; margin: 0 8px 8px 12px; } .homecome > .score { flex: 1 1 54%; min-width: 0; justify-content: flex-start; align-content: flex-end; margin: 0; padding: 8px 4px 6px; border-radius: 8px; background: linear-gradient(90deg, rgba(10, 18, 19, .55), rgba(10, 18, 19, 0)); } .homecome > .hcwin { flex: 1 1 46%; height: max(168px, 27vh); max-height: 260px; } .scr.over3d.ride-haul:not(.home)::before { background: linear-gradient(rgba(12, 21, 22, .5), rgba(12, 21, 22, 0) 90px, rgba(12, 21, 22, 0) 230px, rgba(12, 21, 22, .8) 60%) !important; }
+
+/* wide windows: the column on one side, whoever stands there on the other */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) {
+  .scr { --edge: 620px; } .scr.scr.scr.ringscr .parade { display: flex; position: fixed; left: var(--edge); right: 8px; top: 8px; bottom: 8px; min-height: 0; margin: 0; pointer-events: none; } .scr.ringscr .parade > * { pointer-events: auto; }
+  .scr.see.see > .mk-window > .mk-free, .scr.see > .mk-window:has(.mk-faces) > .mk-free { position: fixed; left: var(--edge); right: 14px; top: 8px; bottom: 8px; }
+  .homecome > .hcwin { height: 220px; }
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 1100px) { .scr.s-store { --edge: 760px; } .scr.s-wardrobe { --edge: 680px; } }
+/* a phone on its side */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 500px) {
+  .scr { --edge: 58vw; } .scr.see.ringscr.ringscr:not(.home), .scr.see.s-peek.s-peek:not(.home) { width: calc(58vw - 96px); max-width: none; margin-right: 0; } .scr.scr.ringscr .rmid { display: block; border-top: 0; } .scr.scr.ringscr .rlike, .scr.scr.scr.ringscr .fname { display: none; } .scr.scr.scr.ringscr .faces.ten { padding: 9px 12px 8px; margin: 0; } .scr.scr.scr.ringscr .faces.ten .plate { height: 48px; } .scr.ringscr .rpanel .trait { font-size: calc(18px * var(--t)); margin: 2px 0; } .scr.ringscr .rpanel .main { margin-top: 2px; min-height: 50px; } .scr.ringscr .rname h2 { font-size: calc(28px * var(--t)); }
+  .scr.see.s-wardrobe.s-wardrobe:not(.home):not(.none) { width: calc(62vw - 96px); } .scr.s-wardrobe { --edge: 62vw; }
+  .scr.scr.scr.s-store > .mk-window { bottom: 116px; } .scr.scr.scr.s-store > .mk-counter { min-height: 100px; } .scr.see.s-store > .mk-window > .mk-free, .scr.scr.see.s-store > .mk-window:has(.mk-faces) > .mk-free { position: absolute; left: 6px; right: 66px; top: 6px; bottom: 2px; }
+  .scr.scr.scr.s-store .mk-faces { left: auto; right: 8px; top: 50px; bottom: 2px; width: 60px; flex-direction: column; gap: 6px; padding: 6px 0; overflow-x: hidden; overflow-y: auto; } .scr.scr.scr.s-store .mk-faces .plate { flex: none; margin: 0 auto; }
+  .scr.s-store .top .sub { display: none; }
+  /* gear: slots round the character on the left, what to do on the right */
+  .scr.see.gearscr.gearscr:not(.home) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; width: calc(100% - 98px); max-width: 760px; } .gearscr > * { grid-column: 2; min-width: 0; } .gearscr > .top { grid-column: 1; grid-row: 1; } .gearscr > .purse { grid-column: 2; grid-row: 1; align-self: center; } .gearscr > .doll { grid-column: 1; grid-row: 2 / span 12; align-self: start; }
+  .scr.scr.gearscr .doll { grid-template-columns: 64px minmax(0, 1fr) 64px; margin: 0 10px; } .scr.scr.gearscr .doll .mid { min-height: 0; height: calc(100vh - 88px); } .gearscr .gcol { gap: 2px; } .scr.scr.gearscr .gslot { width: 64px; } .scr.scr.gearscr .gpic.plate { width: 58px; height: 56px; } .scr.scr.gearscr .gpic.plate img { width: 54px; height: 54px; margin: -7px; } .scr.scr.gearscr .gname { font-size: 14px; margin-top: 1px; padding: 1px 5px 2px; white-space: nowrap; }
+}

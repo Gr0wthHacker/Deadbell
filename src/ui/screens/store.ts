@@ -49,17 +49,17 @@ export function dressUp(root: HTMLElement, app: App, l: Look, redo: () => void, 
   const done = isUsual(l) ? change(root, app, "", redo, "look", was!, 0) : l.kind === "title" ? change(root, app, "", redo, "title", on ? l.id.slice(6) : "") : change(root, app, "", redo, "look", l.kind === "outfit" && !l.ringer ? `${l.id}@${who}` : l.id, on ? 1 : 0);
   return done.then((ok) => { if (ok) { app.sound?.("uiconfirm"); app.stage?.play("equip", l.ringer ?? who); } return ok; });
 }
-/** Shows a look in the 3D set, in the open part of the screen. */
+/** Shows a look in the 3D set. It is framed inside the part of the screen marked data-win, see windowOf. */
 export function show(root: HTMLElement, app: App, l: Look, who?: RingerId): void {
-  const b = root.querySelector(".mk-window")?.getBoundingClientRect(), r = l.ringer ?? who, low = root.querySelector(".mk-faces") ? 68 : 8, W = globalThis.innerWidth || 0, H = globalThis.innerHeight || 0, open = !!b && b.height > 120 && b.width > 200, side = !open && W > H ? root.querySelector(".scr")?.getBoundingClientRect() : undefined; // on wide windows the set stands beside the panel
-  app.stage?.view("fitting", { ...(isUsual(l) ? {} : { look: l.id }), ...(r ? { ringer: r } : {}), ...(open ? { area: [(b!.left + b!.width * 0.04) / W, (b!.top + 30) / H, (b!.right - b!.width * 0.04) / W, (b!.bottom - low) / H] as [number, number, number, number] } : side && side.width > 0 && side.right < W * 0.8 ? { area: [side.right / W + 0.02, 0.05, 0.98, 0.96] as [number, number, number, number] } : {}) });
+  const r = l.ringer ?? who;
+  app.stage?.view("fitting", { ...(isUsual(l) ? {} : { look: l.id }), ...(r ? { ringer: r } : {}) });
 }
 /** One thing on a shelf: it stands on the board, its paper tag hangs from it. */
 export function ware(l: Look, o: { name?: string; tag: string; /** what it costs, when it can be bought */ cost?: { scrap: number; cash: string } | null; picked?: boolean; on?: boolean; say: string; press: () => void; own?: string; /** no Lord tag, where the shelf says it */ bare?: boolean }): HTMLElement {
   return h("button.mk-item", { class: `${o.picked ? "sel" : ""} ${o.on ? "on" : ""} ${l.tier ?? ""}`, style: l.tier ? `--tint:${l.tint}` : undefined, "aria-pressed": String(!!(o.picked ?? o.on)), "aria-label": o.say, onclick: o.press }, lookArt(l, o.own), l.tier && !o.bare && h("span.mk-lord", null, "Lord"), o.on && h("span.tickb", null, ic("check", 14)), h("span.mk-tag", null, h("b", null, o.name ?? l.name), o.cost ? [h("span.mk-cost", null, art("scrap", 20, "scrap"), n(o.cost.scrap)), h("i", null, o.cost.cash)] : h("span", null, o.tag)));
 }
 /** The 3D set shows through here. Without one the picture stands in its place. */
-export const windowOf = (app: App, l: Look, ...kids: Parameters<typeof h>[2][]): HTMLElement => h("div.mk-window", { class: app.stage ? "" : "flat" }, h("div.mk-lights", { "aria-hidden": "true" }), h("div.air", { "aria-hidden": "true" }, !app.stage && lookArt(l, app.save.name)), app.stage && (l.kind === "plate" || l.kind === "title") && h("div.mk-band", { "aria-hidden": "true" }, plated(l.kind === "plate" ? l.id : app.save.cosmetics.plate ?? "", app.save.name), l.kind === "title" && h("span", null, l.name)), kids);
+export const windowOf = (app: App, l: Look, ...kids: Parameters<typeof h>[2][]): HTMLElement => h("div.mk-window", { class: app.stage ? "" : "flat" }, h("div.mk-lights", { "aria-hidden": "true" }), h("div.air", { "aria-hidden": "true" }, !app.stage && lookArt(l, app.save.name)), h("div.mk-free", { "data-win": true, "aria-hidden": "true" }), app.stage && (l.kind === "plate" || l.kind === "title") && h("div.mk-band", { "aria-hidden": "true" }, plated(l.kind === "plate" ? l.id : app.save.cosmetics.plate ?? "", app.save.name), l.kind === "title" && h("span", null, l.name)), kids);
 /** Everyone who could wear it, in one row that slides. */
 export const faces = (list: readonly RingerId[], now: RingerId, pick: (r: RingerId) => void): HTMLElement => h("div.mk-faces", { role: "group", "aria-label": "Ringer" }, list.map((x) => h("button.plate", { class: x === now ? "t3 picked" : "t0", "aria-pressed": String(x === now), "aria-label": RINGERS[x].name, onclick: () => pick(x) }, art(`face_${x}`, 52, "person"))));
 /** Slides the rows that are wider than the screen so that the chosen one is in the middle. */
