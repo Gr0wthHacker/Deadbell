@@ -181,7 +181,8 @@ def wren():
     belts(c, BG, BT, hy + 0.045, LEATHER, h=0.02, seg=20, bw=0.05)
     belts(c, BG, BT, hy + 0.0, "#5e381e", h=0.012, t=0.005, bind="skirt0.8", buck=False, sag=0.02, seg=20)
     for s in (1, -1):
-        arms(c, s, (0.058, 0.05, 0.04), cloth_tone("#a8926a", low=0.0), seg=9, rows=9, to=0.6, drop=True)
+        a_, e_ = J[5 if s > 0 else 8], J[6 if s > 0 else 9]; ln, up = cloth_tone("#a8926a", low=0.0), e_ - a_   # the upper arm is red, as the cape falls over it when it is raised
+        arms(c, s, (0.058, 0.05, 0.04), lambda v, a_=a_, up=up: np.where((((v - a_) @ up) / (up @ up) < 0.56)[:, None], red(v), ln(v)), seg=9, rows=11, to=0.6, drop=True)
         o = 6 if s > 0 else 9; e, wr = J[o], J[o + 1]; dd = wr - e; L = "#7a4a28"
         pipe(c, [e + dd * 0.22, e + dd * 0.235, e + dd * 0.6, e + dd * 0.97, e + dd * 1.0], [0.045, 0.0515, 0.0475, 0.0415, 0.036], lambda v: hexc(L) * (0.88 + 0.2 * vnoise(v, 30, 2))[:, None], o, seg=10, caps=(False, False), kind="leather", rough=0.55, crease=50)
         for t in (0.32, 0.52, 0.72, 0.9): pipe(c, [e + dd * (t - 0.035), e + dd * t, e + dd * (t + 0.035)], [0.0505 - t * 0.011, 0.056 - t * 0.011, 0.0495 - t * 0.011], hexc(L) * 0.62, o, seg=9, caps=(False, False), kind="leather", rough=0.5, crease=50)
@@ -293,12 +294,12 @@ def odell():
         q, N = cg(7, j0 + s * 2), V([s * 0.75, 0, 0.65]); button(c, q + N * 0.002, N, 0.0135, "torso_noarm")
         q, N = cg(8, j0 + s * 2), V([s * 0.85, 0, 0.5]); button(c, q + N * 0.002, N, 0.0135, "torso_noarm")
         # epaulettes with a fringe
-        a = J[5 if s > 0 else 8]; bd = (2, 5 if s > 0 else 8); o = a + V([s * 0.022, 0.074, 0]); M = rotm(0, 0, -s * 24)
-        TT = np.linspace(0, 2 * math.pi, 14, endpoint=False); pl = lambda f_, y: [o + M @ V([math.sin(q) * 0.078 * f_ + s * 0.01 - s * 0.03 * (1 if s * math.sin(q) < 0 else 0) * f_, y, math.cos(q) * 0.066 * f_ * (1 if s * math.sin(q) > 0 else 0.8)]) for q in TT]
-        E = [pl(1.0, -0.012), pl(1.08, -0.004), pl(1.06, 0.006), pl(0.8, 0.011), pl(0.72, 0.008)]; cc = np.repeat(np.array([0.6, 0.95, 1.25, 1.1, 0.7])[:, None] * hexc("#d9a048"), 14, 0)
+        a = J[5 if s > 0 else 8]; bd = (2, 5 if s > 0 else 8); o = a + V([s * 0.012, 0.073, 0]); M = rotm(0, 0, -s * 27)
+        TT = np.linspace(0, 2 * math.pi, 14, endpoint=False); pl = lambda f_, y: [o + M @ V([math.sin(q) * 0.073 * f_ + s * 0.008 - s * 0.03 * (1 if s * math.sin(q) < 0 else 0) * f_, y, math.cos(q) * 0.068 * f_ * (1 if s * math.sin(q) > 0 else 0.8)]) for q in TT]
+        E = [pl(1.0, -0.012), pl(1.08, -0.004), pl(1.06, 0.006), pl(0.8, 0.018), pl(0.72, 0.017)]; cc = np.repeat(np.array([0.6, 0.95, 1.25, 1.1, 0.7])[:, None] * hexc("#d9a048"), 14, 0)
         sheet(c, E, np.clip(cc, 0, 1), bd, closed=True, caps=(False, True), ref=o - V([0, 0.05, 0]), wear=0, kind="metal", rough=0.35, metal=0.6, crease=50)
         for i in range(9):
-            q = -0.35 + i * (math.pi + 0.7) / 8; b = o + M @ V([s * (math.sin(q) * 0.08 + 0.01), -0.004, math.cos(q) * 0.068]); d = V([s * math.sin(q) * 0.012, -0.05, math.cos(q) * 0.006])
+            q = -0.35 + i * (math.pi + 0.7) / 8; b = o + M @ V([s * (math.sin(q) * 0.074 + 0.008), -0.004, math.cos(q) * 0.069]); d = V([s * math.sin(q) * 0.01, -0.038, math.cos(q) * 0.006])
             pipe(c, [b, b + d], [0.0105, 0.0115], hexc("#d9a048") * (0.85 + 0.2 * (i % 2)), bd, seg=3, caps=(False, True), kind="metal", metal=0.45, rough=0.4)
         arms(c, s, (0.088, 0.075, 0.06), wine, to=0.76)
         cf = cuffs(c, s, 0.06, cloth_tone("#d6a24a", low=0.0), l=0.085, flare=1.3, line="#efc673"); cuff_buttons(c, s, cf, n=2, step=0.028, r=0.0095)

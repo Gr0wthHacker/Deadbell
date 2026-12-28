@@ -75,6 +75,7 @@ const ICONS: Record<string, string> = {
   // interface
   ride: L("M6 4h12v13H6z") + L("M6 11h12M4 20l3-3M20 20l-3-3") + C(9, 14, .900, true) + C(15, 14, .900, true),
   gear: L("M8 3 4 6l1 15h14l1-15-4-3-4 4z") + A("M12 11v7"),
+  bench: L("M2 8h6V6h13c0 4-3 5-6 6v3h3v4H7v-4h3v-3c-4 0-7-1-8-4z") + A("M12 2.500 14 .8M16 3l2-1.200"),
   depot: L("M3 21V9l9-6 9 6v12") + L("M7 21v-9h10v9") + A("M7 15h10M7 18h10"),
   guild: L("M5 3h14v12l-7 6-7-6z") + A("M9 13c1-1 .5-2 1-4a2 2 0 0 1 4 0c.5 2 0 3 1 4z"),
   boards: L("M9 21V8h6v13M3 21v-7h6M21 21V11h-6") + A("M12 3v2.500M10.500 4.200h3"),

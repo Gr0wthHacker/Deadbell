@@ -6,6 +6,7 @@ import { award, collect, isSolo, titleOf, type Prize } from "../src/core/events"
 import { accept, addProgress, bracketOf, BRACKET_IDS, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, newGuild, pairGuilds, practiceGuild, raidHit, readCode, makeCode, remove, seasonAt, seasonOrder, setRole, setSettings, SIGNALS, startWar, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warStops, warSubmit, botWarScores, type BracketId, type Guild } from "../src/core/guild";
 import { newSave, NO_HALL, power, routeSwaps, type HallBonus, type Save } from "../src/core/meta";
 import { checkName, generatedName } from "../src/core/names";
+import { isMode, MODE_IDS, modeOpen } from "../src/core/modes";
 import { applyResult, bank, dayKey, pickOffer, rerollRoute, rideHome, runScore, startRun, weekday, weekKey, type Mode, type Run } from "../src/core/route";
 import { hashStr } from "../src/core/rng";
 import { moveSave } from "./move";
@@ -113,7 +114,7 @@ async function doAct(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
 }
 
 // ------------------------------------------------------------------ runs
-const MODES: Mode[] = ["line", "single", "deep", "daily", "weekly", "night", "war", "raid"];
+const MODES: Mode[] = ["line", "single", "deep", "daily", "weekly", "night", "war", "raid", ...MODE_IDS];
 async function start(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   const mode = b.mode as Mode;
   if (!MODES.includes(mode)) no(400, "No such mode");
@@ -121,6 +122,7 @@ async function start(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   if ((await c.store.hit(`start|${p.id}`, 3600, now)) > 80) no(429, "Too many runs started this hour");
   const m = await mine(c, p, now), level = Math.floor(Number(b.level) || p.save.lineOpen);
   if (mode === "deep" && (p.save.lineOpen <= 30 || level > 31 + p.save.deepest)) no(400, "That depth is not open");
+  if (isMode(mode) && !modeOpen(p.save, mode)) no(400, "That ride is not open yet");
   if ((mode === "line" || mode === "single") && level > p.save.lineOpen) no(400, "That line is not open");
   // the phone sends a mark of its own with each start. If the answer was lost it asks again with the same mark, and gets the same ticket for the same try
   const nonce = typeof b.nonce === "string" && /^[\w-]{16,64}$/.test(b.nonce) ? b.nonce : null, id = nonce ? sha(`${p.id}|${nonce}`) : randomBytes(16).toString("base64url");

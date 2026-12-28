@@ -4,6 +4,7 @@ import { DT } from "./data";
 import { walk } from "./gen/build";
 import type { FoeE, Sim, SiteE } from "./sim";
 import { St } from "./sim";
+import { playPoint, playText } from "./modeplay";
 
 interface P { x: number; y: number }
 export interface JobState {
@@ -169,7 +170,7 @@ function quiet(s: Sim, z: NonNullable<JobState["quiet"]>) {
 // ------------------------------------------------------------------ for the play screen
 /** one short line on how the job stands, and how far it is, 0 to 1 */
 export function jobText(s: Sim): { t: string; p?: number } | null {
-  if (s.exitOpen || s.over) return null; const j = s.jb;
+  if (s.md && !s.over) return playText(s, s.md); if (s.exitOpen || s.over) return null; const j = s.jb;
   if (j.hold) { const h = j.hold, n = Math.ceil(h.need - h.kept), p = h.kept / h.need; return { p, t: !h.begun ? (h.at ? "Get to the new ring" : "Get to the marked ring") : h.on ? `Hold on ${n} s` : h.crowd >= JAM ? "Too many in the ring" : "Get back in the ring" }; }
   if (j.lamps) { const q = mine(s), n = q.filter((l) => l.done).length; return { t: `Lamps ${n} of ${q.length}`, p: n / q.length }; }
   if (j.cart) { const c = j.cart, end = c.at[c.at.length - 1], left = Math.max(0, end - c.gone), p = 1 - Math.min(1, left / c.all), q = mine(s)[0]; return { p, t: c.fix === 1 ? "Mend the wheel. Stand by it" : c.crowd >= 4 ? "Clear them off the cart" : !q.on ? "Find the cart" : near2(q, s, REACH) ? `Cart, ${Math.ceil(left)} m to go` : "Stay close to the cart" }; }
@@ -179,7 +180,7 @@ export function jobText(s: Sim): { t: string; p?: number } | null {
 }
 /** where the player should go now */
 export function jobPoint(s: Sim): P | null {
-  if (s.exitOpen) return null; const j = s.jb, q = mine(s); if (!q.length) return null;
+  if (s.md && !s.md.quiet) return playPoint(s, s.md); if (s.exitOpen) return null; const j = s.jb, q = mine(s); if (!q.length) return null;
   if (j.hold) return q[j.hold.at] ?? null; if (j.pit) return s.sites.find((z) => z.k === "lever") ?? q[0];
   if (j.cart) return j.cart.fix !== 1 && near2(q[0], s, REACH) ? along(j.cart, j.cart.gone + 7) : q[0];
   let best: P | null = null, bd = 1e9; for (const z of q) if (!z.done) { const c = s.landing(z.x, z.y), f = s.playerField[s.cell(c.x, c.y)], d = f < 65535 ? f : 1e6 + (z.x - s.x) ** 2; if (d < bd) { bd = d; best = z; } } return best;

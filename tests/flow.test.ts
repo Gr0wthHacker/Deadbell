@@ -88,7 +88,7 @@ describe("going back", () => {
 describe("from one ride to the next", () => {
   it("the results lead straight into the next line, or into the same one again", async () => {
     put(); await boot(); press(/^Ride line 5/); for (let i = 1; i <= 4; i++) { await comes(i < 4 ? `Stop ${i} of 4` : "The terminus"); (ui().querySelector(".ride") as HTMLElement).click(); } await till(() => !!ui().querySelector(".ride-haul")); press("Ride line 6"); await comes("Stop 1 of 4"); expect(words()).toContain("Line 6");
-    g.zone = (async (c: any) => ({ result: fakeZone(c, "lose"), inputs: "", left: false })) as any; (ui().querySelector(".ride") as HTMLElement).click(); await till(() => !!ui().querySelector(".ride-haul")); press("Try line 6 again"); await comes("Stop 1 of 4"); expect(words()).toContain("Line 6");
+    g.zone = (async (c: any) => ({ result: fakeZone(c, "lose"), inputs: "", left: false })) as any; (ui().querySelector(".ride") as HTMLElement).click(); await till(() => !!ui().querySelector(".ride-haul")); press(/^Ride again/); await comes("Stop 1 of 4"); expect(words()).toContain("Line 6");
   });
   it("tabs carry a mark for what is new, and lose it when they are opened", async () => { put((s) => { s.scrap = 5000; s.bronze = 400; s.meds = 50; }); await boot(); const dots = () => [...ui().querySelectorAll(".nav button")].filter((b) => b.querySelector(".dot")).map((b) => b.querySelector(".tabname")!.textContent); expect(dots()).toEqual(["Gear", "Depot"]); app().go("gear"); app().go("home"); expect(dots()).toEqual(["Depot"]); await boot(); expect(dots()).toEqual(["Depot"]); app().go("depot"); app().go("home"); expect(dots()).toEqual([]); });
 });

@@ -1,0 +1,79 @@
+/** The bench at home: weld junk or a second gun onto a gun that is yours, take junk off again, and clear out the guns that are worse than yours.
+ *  The sums are those of the bench in the street, see parts.ts. Everything here changes a save, so it goes through applyChange. */
+import { might, verdict, type Verdict } from "./compare";
+import { attackValue, buildOf, isTool, itemName, levelCap, levelCost, setBuild, type Item, type SlotId } from "./gear";
+import { item, JUNK_ROOM, NO_HALL, power, storeJunk, type HallBonus, type Save } from "./meta";
+import { AT, gunOf, HYBRID, JUNK_SCRAP, merge, newKit, pairId, PARTS, slotsOf, tryWeld, type Build, type PartId } from "./parts";
+
+/** A thing on the bench: an item's number, or a piece in the junk box by its place. */
+export type OnBench = number | { part: number };
+export interface HomeWeld { ok: boolean; why: string; name: string; line: string; /** next to the gun as it is now */ verdict: Verdict | null; /** Power gained, when the gun is in hand */ gain: number; hybrid?: string; recipe?: string }
+const no = (why: string): HomeWeld => ({ ok: false, why, name: "", line: "", verdict: null, gain: 0 });
+export const guns = (s: Save): Item[] => s.items.filter(isTool);
+const gunBy = (s: Save, id: number) => s.items.find((i) => i.id === id && isTool(i)) ?? null;
+const held = (s: Save, it: Item) => s.equipped.tool === it.id || s.equipped.tool2 === it.id;
+
+/** The gun two of yours would make. The first keeps its number and its set, and the better of both levels, tiers and refining. */
+function joined(a: Item, b: Item): Item {
+  const hi = b.tier > a.tier ? b : a, lo = hi === a ? b : a, it: Item = { ...a, tier: hi.tier, lv: Math.max(hi.lv, Math.min(lo.lv, levelCap(hi.tier))), refine: Math.max(a.refine, b.refine), spent: a.spent + b.spent };
+  setBuild(it, merge(buildOf(a), buildOf(b))); return it;
+}
+/** What joining two things would make. x is a gun, y another gun or a piece of junk; the other way round works too. Changes nothing. */
+export function canWeldHome(s: Save, x: OnBench, y: OnBench, hall: HallBonus = NO_HALL): HomeWeld {
+  if (typeof x !== "number") { if (typeof y !== "number") return no("Junk needs a gun"); [x, y] = [y, x]; }
+  const a = gunBy(s, x); if (!a) return no("That gun is gone"); const was = buildOf(a), k = newKit([]); let it: Item, w: ReturnType<typeof tryWeld>;
+  k.builds = [was];
+  if (typeof y === "number") {
+    const b = gunBy(s, y); if (!b) return no("That gun is gone"); if (a === b) return no("Pick two things");
+    k.builds.push(buildOf(b)); w = tryWeld(k, "hand", null, 0, 1); if (!w.ok) return no(w.why); it = joined(a, b);
+  } else {
+    const p = s.junk[y.part]; if (!p) return no("Nothing there"); k.parts = [p]; w = tryWeld(k, "hand", null, AT.hand, AT.part); if (!w.ok) return no(w.why); it = { ...a }; setBuild(it, { ...was, parts: [...was.parts, p] });
+  }
+  const c: Save = { ...s, items: s.items.filter((i) => i.id !== y).map((i) => (i.id === x ? it : i)), equipped: { ...s.equipped } }; for (const h of ["tool", "tool2"] as SlotId[]) if (c.equipped[h] === y) c.equipped[h] = null;
+  return { ok: true, why: "", name: itemName(it), line: w.line, verdict: verdict(gunOf(buildOf(it)), gunOf(was)), gain: held(s, a) ? power(c, hall) - power(s, hall) : 0, ...(w.hybrid ? { hybrid: w.hybrid } : {}), ...(w.recipe ? { recipe: w.recipe } : {}) };
+}
+/** Joins two things for good. A second gun is used up, and what it was welded with goes along as far as it fits. */
+export function weldHome(s: Save, x: OnBench, y: OnBench): string {
+  const w = canWeldHome(s, x, y); if (!w.ok) return w.why; if (typeof x !== "number") [x, y] = [y, x]; const a = gunBy(s, x as number)!;
+  if (typeof y === "number") {
+    const b = gunBy(s, y)!, all = [...buildOf(a).parts, ...buildOf(b).parts]; Object.assign(a, joined(a, b)); const over = all.slice(buildOf(a).parts.length); s.items = s.items.filter((i) => i !== b); storeJunk(s, over);
+    if (s.equipped[b.slot] === b.id) { if (held(s, a)) s.equipped[b.slot] = null; else { a.slot = b.slot; s.equipped[b.slot] = a.id; } }
+  } else { const p = s.junk.splice(y.part, 1)[0], b = buildOf(a); b.parts.push(p); setBuild(a, b); }
+  return "";
+}
+/** scrap to take one piece of junk off again */
+export const pryCost = (it: Item) => 10 + it.tier * 5;
+/** Takes a piece of junk off a gun and puts it back in the box. Two guns in one stay that way. */
+export function pry(s: Save, id: number, at: number): string {
+  const it = gunBy(s, id); if (!it) return "That gun is gone"; const b = buildOf(it); if (!b.parts[at]) return "Nothing there";
+  if (s.junk.length >= JUNK_ROOM) return "The junk box is full"; const c = pryCost(it); if (s.scrap < c) return `Needs ${c - s.scrap} more scrap`;
+  s.scrap -= c; s.junk.push(b.parts.splice(at, 1)[0]); setBuild(it, b); return "";
+}
+/** Sells one piece from the box. */
+export function sellJunk(s: Save, at: number): string { if (!s.junk[at]) return "Nothing there"; s.junk.splice(at, 1); s.scrap += JUNK_SCRAP; return ""; }
+
+/** Guns at home that one of the two in hand beats in every way that counts: no stronger on the bench, no higher level or tier. */
+export function worseGuns(s: Save): Item[] {
+  const mine = (["tool", "tool2"] as SlotId[]).map((x) => item(s, x)).filter((i): i is Item => !!i);
+  return guns(s).filter((i) => !held(s, i) && mine.some((h) => i.tier <= h.tier && attackValue(i) <= attackValue(h) && ["Worse", "About even"].includes(verdict(gunOf(buildOf(i)), gunOf(buildOf(h))).word)));
+}
+/** What a gun is worth all told, for sorting: levels, tier and what the gun itself does. */
+export const gunWorth = (i: Item) => Math.log(attackValue(i)) + might(gunOf(buildOf(i)));
+
+/** Things the bench could do now: weld a piece that has come in, try a gun that has come in, raise a gun in hand. */
+function offers(s: Save, hall: HallBonus): string[] {
+  const out: string[] = [], room = guns(s).some((i) => buildOf(i).parts.length < slotsOf(buildOf(i))), n: Partial<Record<PartId, number>> = {};
+  if (room) for (const p of s.junk) { n[p] = (n[p] ?? 0) + 1; out.push(`j${p}${n[p]}`); }
+  const plainGuns = guns(s).filter((i) => !i.weld?.b); for (const i of guns(s)) if (i.found && !held(s, i) && (!i.weld?.b ? plainGuns.length > 1 : true)) out.push(`g${i.id}`);
+  for (const h of ["tool", "tool2"] as SlotId[]) { const i = item(s, h); if (i && i.lv < levelCap(i.tier) && s.scrap >= levelCost(i.lv, hall.discount)) out.push(`u${i.id}`); }
+  return out;
+}
+/** How many things can be welded or upgraded now that could not when the bench was last seen. For the badge on the way in. */
+export function benchNews(s: Save, hall: HallBonus = NO_HALL): number { return offers(s, hall).filter((k) => !s.bench.includes(k)).length; }
+export function benchSeen(s: Save, hall: HallBonus = NO_HALL): string { s.bench = offers(s, hall).slice(0, 400); return ""; }
+
+/** "part:3" is the fourth piece in the junk box, for changes that travel as text. */
+export function onBench(v: number | string | undefined): OnBench { const m = /^part:(\d+)$/.exec(String(v)); return m ? { part: Number(m[1]) } : Math.floor(Number(v)); }
+/** What a pair of guns is called, or "" when there is no such pair. */
+export const pairName = (a: Build, b: Build) => HYBRID[pairId(a.a, b.a)]?.name ?? "";
+export { PARTS };

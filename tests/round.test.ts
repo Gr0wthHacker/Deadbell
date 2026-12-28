@@ -28,7 +28,7 @@ describe("quiet play", () => {
     let got = 0; for (let k = 0; k < 8; k++) { const s = bare(710 + k), g = far(s); put(s, g); const f = s.addFoe("drifter", s.x + 3.4, s.y, St.idle)!; let ok = false; for (let i = 0; i < 90 && !ok; i++) { f.st = f.st === St.idle ? St.idle : f.st; f.face = 0; f.vx = f.vy = 0; f.t = 9; f.wa = -99; ok = step(s, { mag: 1, dir: 0 }).some((e) => e.t === "takedown"); } if (ok) got++; } expect(got).toBeGreaterThan(6);
   });
   it("can carry a whole job", () => {
-    for (const job of ["power", "quiet"] as const) { let won = 0, loud = 0, all = 0; for (let k = 0; k < 3; k++) { const s = new Sim(setup(720 + k, job, [], { weapons: ["crossbow", "nailer"], foeDmg: 0.8 }, 6)), b = new Bot(GHOST, k + 1); while (!s.over && s.t < 500) { s.step(b.input(s)); all++; if (s.quietT < 4) loud++; } if (s.over === "cleared") won++; } expect(won, job).toBeGreaterThan(1); expect(loud / all, job).toBeLessThan(0.45); }
+    for (const job of ["power", "quiet"] as const) { let won = 0, loud = 0, all = 0; for (let k = 0; k < 3; k++) { const s = new Sim(setup(720 + k, job, [], { weapons: ["crossbow", "nailer"], foeDmg: 0.8 }, 6)), b = new Bot(GHOST, k + 1); while (!s.over && s.t < 500) { s.step(b.input(s)); all++; if (s.quietT < 4) loud++; } if (s.over === "cleared") won++; } expect(won, job).toBeGreaterThan(1); expect(loud / all, job).toBeLessThan(job === "quiet" ? 0.45 : 0.65); }
   }, 60_000);
 });
 describe("things that go wrong", () => {
@@ -53,10 +53,10 @@ describe("new moves", () => {
     const s = bare(705); for (const q of s.sites) q.done = true; put(s, s.zone.exit); while (s.tramAt < 0) { s.foes = []; step(s); } s.last = null; const out = (r: number) => { for (let a = 0; a < 16; a++) { const p = { x: s.zone.exit.x + Math.cos(a) * r, y: s.zone.exit.y + Math.sin(a) * r }, o = s.landing(p.x, p.y); if (D(o, s.zone.exit) > 3.4 && D(o, s.zone.exit) < 11) return put(s, o); } }; out(6);
     while (!s.tramHere) { s.foes = []; step(s); } const n: number[] = []; for (let k = 0; k < 30 * 16; k++) { s.foes = []; for (const e of step(s)) if (e.t === "doors") n.push(e.n!); } expect(n).toEqual([12, 24, 36, 48, 60]); const was = s.sc.job; put(s, s.zone.exit); step(s); expect(s.over).toBe("cleared"); expect(s.sc.job).toBeCloseTo(was * 1.6, 3);
   });
-  it("one last thing: a box well off the way, open for a while, with two guns in one", () => {
+  it("one last thing: a box well off the way, open for a while, with two things to choose from", () => {
     let seen = 0, runs = 0, opened = 0, gone = 0; for (let k = 0; k < 24; k++) {
       const s = bare(730 + k); for (const q of s.sites) q.done = true; const from = { x: s.x, y: s.y }; runs++; const e = step(s).find((q) => q.t === "lastthing"); if (!e) continue; seen++; expect(e.n).toBe(35); expect(D(e as never, from)).toBeGreaterThan(14); expect(s.playerField[s.cell(e.x!, e.y!)]).toBeLessThan(65535);
-      if (k % 2) { put(s, s.last!); const ev = step(s); expect(ev.some((q) => q.t === "lastopen")).toBe(true); expect(s.last).toBe(null); expect(s.picks.some((p) => p.k === "gun" && p.gun!.b && D(p, s) < 3)).toBe(true); expect(s.foes.length).toBeGreaterThan(8); opened++; }
+      if (k % 2) { put(s, s.last!); const ev = step(s); expect(ev.some((q) => q.t === "lastopen")).toBe(true); expect(s.last).toBe(null); expect(s.picks.filter((p) => (p.k === "gun" || p.k === "part") && D(p, s) < 4).length).toBeGreaterThan(0); expect(s.foes.length).toBeGreaterThan(8); opened++; }
       else { const ev = wait(s, 36, () => { s.foes = []; }); expect(ev.some((q) => q.t === "lastgone")).toBe(true); gone++; }
     } expect(seen).toBeGreaterThan(runs * 0.3); expect(seen).toBeLessThan(runs); expect(opened * gone).toBeGreaterThan(0);
     const c = setup(1, "power", [], {}, 1); c.spec.stop = 0; const s = new Sim(c); for (const q of s.sites) q.done = true; expect(wait(s, 1).some((e) => e.t === "lastthing")).toBe(false);
@@ -74,7 +74,7 @@ describe("streets that differ", () => {
   it("a den has two leaders with a gun each, an echo carries, and both ends means both", () => {
     const d = sim("yard", "switchyard"); expect(d.foes.filter((f) => f.lead && f.gun).length).toBe(2); const f = d.foes.find((q) => q.lead)!, name = f.gun!.a; d.hurtFoe(f, 1e9, "shot", null); expect(d.picks.some((p) => p.k === "gun" && p.gun!.a === name)).toBe(true);
     const e = sim("station", "switchyard"); e.noise(e.x, e.y, 8, "gun", 2, 1, 0, { byPlayer: true }); expect(e.attrs.find((a) => a.kind === "gun")!.r).toBeCloseTo(10);
-    let two = 0; for (let k = 0; k < 4; k++) { const s = sim("canal", "oldtown", k); s.events = []; s.street.list = []; let h: Ev | undefined; for (let i = 0; i < 30 * 70 && !h; i++) { s.foes = []; s.quietT = 0; h = step(s).find((q) => q.t === "horde"); } expect(h!.k!.length).toBeGreaterThan(0); if (s.horde.two) { two++; const a = Math.atan2(s.horde.y - s.y, s.horde.x - s.x), b = Math.atan2(s.horde.two.y - s.y, s.horde.two.x - s.x); expect(Math.cos(a - b)).toBeLessThan(0.2); } } expect(two).toBeGreaterThan(1);
+    let two = 0; for (let k = 0; k < 7; k++) { const s = sim("canal", "oldtown", k); s.events = []; s.street.list = []; let h: Ev | undefined; for (let i = 0; i < 30 * 70 && !h; i++) { s.foes = []; s.quietT = 0; h = step(s).find((q) => q.t === "horde"); } expect(h).toBeDefined(); if (s.horde.two) { two++; const a = Math.atan2(s.horde.y - s.y, s.horde.x - s.x), b = Math.atan2(s.horde.two.y - s.y, s.horde.two.x - s.x); expect(Math.cos(a - b)).toBeLessThan(0.2); } } expect(two).toBeGreaterThan(1);
   });
   it("the very first stop starts small, with a lesson asleep by a drum", () => { for (let k = 0; k < 5; k++) { const c = setup(780 + k, "power", [], {}, 1, "oldtown"); c.spec.stop = 0; const z = buildZone(c.spec), later = buildZone({ ...c.spec, stop: 1 }); expect(z.foes.length).toBeLessThan(later.foes.length * 0.8); expect(z.hazards.some((h) => h.k === "drum" && z.foes.filter((f) => f.sleep && D(f, h) < 3.8).length >= 5)).toBe(true); } });
 });

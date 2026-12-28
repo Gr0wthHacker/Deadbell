@@ -12,3 +12,5 @@ Output: `public/assets/people.json` and `people.bin`. Per-character results are 
 Pictures: `xvfb-run -a -s "-ac -screen 0 1280x1024x24" node tools/people_shot.mjs OUT.png MODE [names]` with MODE `close`, `face`, `game`, `crowd`, or `clip NAME clip clip run+aim`. `LO=1` forces the light versions.
 
 All shapes, colors and motion are original and made by this code. No outside assets.
+
+Clothes added in the game, not in Blender: `src/render/outfits.ts` (store outfits and dyes), `src/render/padded.ts` (padded blast clothes for the four Ringers, and what each trade wears on survivor_a and survivor_b). `src/render/dress.ts` builds them into the person's own mesh. A dye finds paint by hue, height, bone and `kind`, so keep the colors and kinds of the main garments when changing a Ringer.

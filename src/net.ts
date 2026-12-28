@@ -21,7 +21,7 @@ export const NET = {
   practice: "Practice. It is not ranked, and pays nothing online",
 };
 /** Modes a player may ride for fun when the server can't be reached. Ranked and guild rides wait. */
-const FREE = ["line", "single", "deep"];
+const FREE = ["line", "single", "deep", "junk", "watch", "cavein", "quiet", "bosses"];
 
 export class Net implements Provider {
   private http: HttpProvider | null; private host: NetHost | null = null; private turned: ((id: string) => void) | null = null;

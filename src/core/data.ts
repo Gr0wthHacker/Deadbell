@@ -78,7 +78,7 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   burner: { id: "burner", name: "Burner", line: "A cone of fire that spreads", noise: 10, dmg: 5, rate: 10, range: 5.6, speed: 12, pellets: 1, spread: 0.24, pierce: 9, knock: 0, kind: "flame", mag: 60, reload: 2 },
   arcrod: { id: "arcrod", name: "Arc Rod", line: "Lightning that jumps", noise: 12, dmg: 24, rate: 1.9, range: 9, speed: 0, pellets: 1, spread: 0, pierce: 3, knock: 0.2, kind: "arc", mag: 12, reload: 1.7 },
   sawcaster: { id: "sawcaster", name: "Sawcaster", line: "A blade that bounces", noise: 11, dmg: 26, rate: 1.05, range: 16, speed: 17, pellets: 1, spread: 0.03, pierce: 99, knock: 0.3, kind: "saw", mag: 5, reload: 1.8 },
-  thumper: { id: "thumper", name: "Thumper", line: "Lobs a charge. Loud enough to lure", noise: 24, dmg: 70, rate: 0.7, range: 13, speed: 15, pellets: 1, spread: 0.02, pierce: 0, knock: 2, kind: "lob", blast: 3, mag: 4, reload: 2.4 },
+  thumper: { id: "thumper", name: "Thumper", line: "Lobs a charge. Loud enough to lure", noise: 24, dmg: 70, rate: 0.75, range: 13, speed: 15, pellets: 1, spread: 0.02, pierce: 0, knock: 2, kind: "lob", blast: 3, mag: 5, reload: 2.4 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
@@ -116,7 +116,7 @@ export const FOES: Record<FoeId, Foe> = {
   drifter: { id: "drifter", name: "Drifter", line: "Slow, and never alone", hp: 26, speed: 2.35, r: 0.38, dmg: 8, wind: 0.42, cd: 1, reach: 0.95, hear: 1, sight: 5, xp: 3, score: 3, cost: 1, heavy: 1 },
   skitter: { id: "skitter", name: "Skitter", line: "Fast, thin and hungry", hp: 24, speed: 5.1, r: 0.32, dmg: 7, wind: 0.3, cd: 0.9, reach: 0.9, hear: 1.1, sight: 7, xp: 4, score: 5, cost: 1.6, heavy: 0.7 },
   listener: { id: "listener", name: "Listener", line: "Hears three times further, sees nothing", hp: 60, speed: 3.6, r: 0.4, dmg: 18, wind: 0.5, cd: 1.2, reach: 1.15, hear: 3, sight: 0, xp: 8, score: 24, cost: 4, heavy: 1.4 },
-  blister: { id: "blister", name: "Blister", line: "Bursts when it drops", hp: 44, speed: 1.5, r: 0.5, dmg: 12, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 6, score: 16, cost: 3, heavy: 1.5 },
+  blister: { id: "blister", name: "Blister", line: "Bursts a moment after it drops", hp: 44, speed: 1.5, r: 0.5, dmg: 12, wind: 0.6, cd: 1.4, reach: 1, hear: 1, sight: 5, xp: 6, score: 16, cost: 3, heavy: 1.5 },
   slab: { id: "slab", name: "Slab", line: "Armored in front. Get behind it", hp: 150, speed: 1.65, r: 0.62, dmg: 24, wind: 0.7, cd: 1.7, reach: 1.35, hear: 0.9, sight: 5, xp: 14, score: 45, cost: 6, heavy: 5 },
   gob: { id: "gob", name: "Gob", line: "Spits from range", hp: 40, speed: 1.9, r: 0.42, dmg: 10, wind: 0.6, cd: 2.4, reach: 9, hear: 1, sight: 9, xp: 7, score: 20, cost: 3.5, heavy: 1.2 },
   crier: { id: "crier", name: "Crier", line: "Its scream wakes the zone", hp: 36, speed: 2.1, r: 0.38, dmg: 5, wind: 0.9, cd: 6, reach: 7, hear: 1.2, sight: 8, xp: 9, score: 30, cost: 4, heavy: 1 },

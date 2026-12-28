@@ -6,9 +6,10 @@ import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, 
 
 import { rankPay, RANKS } from "../src/core/ranks";
 import { holdBook } from "../src/core/book";
+import { PEOPLE_ROOM, PERSON_MAX } from "../src/core/people";
 import { contractSlots, LAND_IDS, LAND_LINE, LAND_MAX, landCost, readLand } from "../src/core/landmarks";
 
-const DAY = 864e5, FIRST_DAY = Date.UTC(2026, 11, 26), RUNS_A_DAY = 40, HALL_OFF = 0.2;
+const GUNS_A_RIDE = 5, DAY = 864e5, FIRST_DAY = Date.UTC(2026, 11, 26), RUNS_A_DAY = 40, HALL_OFF = 0.2;
 /** What a zone pays when every run of a whole career goes well. Bots bring home 26 scrap in a middling zone and 56 in a good one.
  *  EXTRA covers pay for hard lines, helpers and the hall. */
 const ZONE = { scrap: 80, bronze: 9, meds: 5, rescued: 2, xp: 1.4, mastery: 100 }, EXTRA = 1.3 * 1.35;
@@ -73,23 +74,25 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   const freeTier = Math.min(5, tierOfLine(Math.min(30, s.lineOpen)) + 1), freeLv = Math.max(1, Math.floor(Math.min(30, s.lineOpen) * 0.9) + 1);
   const worn = new Set(SLOT_IDS.map((x) => c!.equipped[x])), seen = new Set<number>(), items: Item[] = [];
   const claims = [...c.items].sort((a, b) => Number(worn.has(b.id)) - Number(worn.has(a.id)) || b.tier - a.tier || b.lv - a.lv);
+  /** guns and junk from the street: five guns and nine pieces of junk a ride at most */ let bits = runs * 9, best = 1;
   for (const q of claims) {
-    if (items.length >= 4 + 4 * runs + (runs ? shopped : 0) || seen.has(q.id) || !Number.isInteger(q.id) || q.id < 1) { trimmed = true; continue; }
+    if (items.length >= 4 + (4 + GUNS_A_RIDE) * runs + (runs ? shopped : 0) || seen.has(q.id) || !Number.isInteger(q.id) || q.id < 1) { trimmed = true; continue; }
     const tool = q.slot === "tool" || q.slot === "tool2";
     if (!SET_IDS.includes(q.set) || (tool ? !WEAPON_IDS.includes(q.kind as WeaponId) : q.slot === "bell" ? !BELL_IDS.includes(q.kind as never) : q.kind !== "")) { trimmed = true; continue; }
     seen.add(q.id);
-    const wantTier = Math.floor(q.tier), wantLv = Math.min(Math.floor(q.lv), levelCap(wantTier as Tier)), it: Item = { id: q.id, slot: q.slot, set: q.set, kind: q.kind, tier: Math.min(wantTier, freeTier) as Tier, lv: 1, refine: 0, spent: 0 };
+    const wantTier = Math.floor(q.tier), wantLv = Math.min(Math.floor(q.lv), levelCap(wantTier as Tier)), it: Item = { id: q.id, slot: q.slot, set: q.set, kind: q.kind, tier: Math.min(wantTier, freeTier) as Tier, lv: 1, refine: 0, spent: 0, ...(q.pad ? { pad: true } : {}), ...(q.found ? { found: q.found } : {}) };
+    if (q.weld) { const parts = q.weld.parts.slice(0, bits), b = runs ? q.weld.b : null; if (parts.length < q.weld.parts.length || b !== q.weld.b) trimmed = true; bits -= parts.length; if (b || parts.length) it.weld = { b, parts }; }
     while (it.tier < wantTier) { const k = tierCost(it.tier, HALL_OFF); if (k.bronze > pay.bronze || k.cores > pay.cores) { trimmed = true; break; } pay.bronze -= k.bronze; pay.cores -= k.cores; it.tier++; }
-    it.lv = Math.min(wantLv, freeLv, levelCap(it.tier));
+    it.lv = Math.min(wantLv, q.found && tool ? Math.max(freeLv, best) : freeLv, levelCap(it.tier)); // a gun from the street comes a little under the ones in hand
     while (it.lv < Math.min(wantLv, levelCap(it.tier))) { const k = levelCost(it.lv, HALL_OFF); if (k > pay.scrap) { trimmed = true; break; } pay.scrap -= k; it.spent += k; it.lv++; }
     const refine = it.tier === 5 && it.lv === 60 && typeof q.refine === "number" ? Math.floor(q.refine) : 0;
     while (it.refine < refine) { const k = refineCost(it.refine, HALL_OFF); if (k.scrap > pay.scrap || k.bronze > pay.bronze) { trimmed = true; break; } pay.scrap -= k.scrap; pay.bronze -= k.bronze; it.spent += k.scrap; it.refine++; }
     it.spent = Math.max(0, Math.min(Math.ceil(it.spent / (1 - HALL_OFF)), typeof q.spent === "number" && isFinite(q.spent) ? Math.floor(q.spent) : 0));
-    items.push(it);
+    items.push(it); if (tool) best = Math.max(best, it.lv - 1);
   }
   s.items = items;
   for (const sl of SLOT_IDS) { const id = c.equipped[sl]; s.equipped[sl] = items.some((i) => i.id === id && i.slot === sl) ? id : null; }
-  s.nextItem = Math.max(cap(c.nextItem, 5 + 4 * runs + (runs ? 4 * shopped : 0), 1), ...items.map((i) => i.id + 1), 1);
+  s.nextItem = Math.max(cap(c.nextItem, 5 + (4 + GUNS_A_RIDE) * runs + (runs ? 4 * shopped : 0), 1), ...items.map((i) => i.id + 1), 1);
   for (let lv = 1, going = true; going; lv++) { // floor by floor, so one tall claim can't starve the rest
     going = false;
     for (const d of DEPOT) {
@@ -105,6 +108,8 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
     pay.bronze -= k.bronze; pay.cores -= k.cores; most.marks -= k.marks; s.land[id] = lv;
   } }
   s.scrap = cap(c.scrap, pay.scrap); s.bronze = cap(c.bronze, pay.bronze); s.meds = cap(c.meds, pay.meds); s.cores = cap(c.cores, pay.cores); s.marks = cap(c.marks, most.marks);
+  s.junk = runs ? c.junk : []; s.bench = c.bench;
+  s.people = c.people.slice(0, Math.min(PEOPLE_ROOM, runs * 4 * ZONE.rescued)).map((p) => { const rides = cap(p.rides, runs); return { ...p, rides, lv: cap(p.lv, Math.min(PERSON_MAX, 6 + rides), 1) }; }); if (s.people.length < c.people.length) trimmed = true; s.mate = s.people.some((p) => p.id === c!.mate) ? c.mate : null; s.nextPerson = Math.max(1, ...s.people.map((p) => p.id + 1));
   s.pity = cap(c.pity, 7); s.shop = { ...s.shop, kit: runs ? c.shop.kit : [] }; // what is packed comes along. The shelves are filled again for the new record
   s.gadget = gadgetPool(s).includes(c.gadget) ? c.gadget : "firebomb";
   s.helpers = [...new Set(Array.isArray(c.helpers) ? c.helpers : [])].filter((h) => HELPERS.some((x) => x.id === h && s.rescued >= x.at)).slice(0, helperSlots(s));

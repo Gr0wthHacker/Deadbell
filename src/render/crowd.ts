@@ -1,7 +1,8 @@
 /** Draws every character. One draw call per character mesh, skinned on the GPU from the bone texture. */
 import { bytes } from "./bytes";
 import * as THREE from "three";
-import { dressOne } from "./dress";
+import { dressAs, wearKey, type Wear } from "./dress";
+import type { Pad } from "./padded";
 import { bake, BONES, CLIPS, frameAt, PER_ROW, type Baked, type ClipName } from "./anim";
 
 export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer }
@@ -28,6 +29,10 @@ export interface AddOpts {
   pitch?: number;
   /** the outfit this Ringer wears, from outfits.ts. One that does not exist or is someone else's gives the usual look */
   wear?: string;
+  /** padded clothes over whatever they wear, Ringers only */
+  pad?: Pad;
+  /** what someone who rides along does: survivor_a and survivor_b carry the things of that trade */
+  trade?: string;
   /** above 0 flattens and widens, below 0 stretches */
   squash?: number;
 }
@@ -83,7 +88,7 @@ vCol = pow(aCol.rgb, vec3(2.2));
   float bh = max(0.0, transformed.y - iPos.y), s = iTint.w, dull = 1.0 - aMat.z;
   if (s > 0.0) {
     vec3 hue = 0.5 + 0.5 * cos(6.2832 * (fract(s * 5.13) + vec3(0.0, 0.33, 0.67)));
-    if (vKind == 1 || vKind == 8) { float t = fract(s * 2.39); vCol *= mix(vec3(1.0), (t < 0.34 ? vec3(1.12, 1.1, 1.12) : t < 0.67 ? vec3(0.8, 0.98, 1.3) : vec3(0.92, 1.18, 0.82)) * (0.76 + 0.34 * fract(s * 9.7)), dull); }
+    if (vKind == 1 || vKind == 8) { float t = fract(s * 2.39); vCol *= mix(vec3(1.0), (t < 0.34 ? vec3(1.12, 1.1, 1.12) : t < 0.67 ? vec3(0.8, 0.98, 1.3) : vec3(0.92, 1.18, 0.82)) * (0.64 + 0.3 * fract(s * 9.7)), dull); }
     else if (vKind == 2 || vKind == 3) vCol *= mix(vec3(1.0), (0.62 + 0.76 * hue) * (0.8 + 0.5 * fract(s * 4.57)), 0.74 * dull);
     float d = (0.12 + 0.5 * fract(s * 6.91)) * smoothstep(0.95, 0.05, position.y) * dull;
     vCol = mix(vCol, vec3(0.055, 0.045, 0.034), d);
@@ -110,18 +115,21 @@ float kSee(float per, float px) { return 1.0 - smoothstep(0.22, 0.5, px / per); 
 /** sets kH, the height of the surface in meters, and returns what the color is multiplied by */
 vec3 kColor(float bn) {
   vec3 p = vRest; float px = max(length(dFdx(p)), length(dFdy(p))), m = bn - 0.5; vec3 c = vec3(1.0);
-  if (vKind == 2) {
-    float s = kSee(0.0062, px) * (0.55 + 0.9 * bn), w = sin(520.0 * (p.x + p.z + p.y)) * sin(520.0 * (p.x - p.z - p.y));
-    c *= 1.0 + m * 0.2; kH = bn * 0.0042 * kSee(0.03, px); if (s > 0.0) { kH += w * 0.00015 * s; c *= 1.0 + w * 0.034 * s; } kSoft = 0.34; // rumples, then threads
-  } else if (vKind == 3) {
-    float s = kSee(0.013, px), y = p.y * 58.8, r = fract(y), st = sin(330.0 * (p.x + p.z) + (r - 0.5) * 3.4), w = sin(3.1416 * r) * (0.62 + 0.38 * st);
-    c *= 1.0 + m * 0.16; if (s > 0.0) { kH = w * 0.0019 * s; c *= 1.0 + (w - 0.5) * 0.42 * s; } kSoft = 0.5;
-  } else if (vKind == 4) {
-    float s = kSee(0.012, px), g = s > 0.0 ? bNoise(p * 150.0) : 0.5, wear = smoothstep(0.62, 0.86, bn);
-    kH = (g - 0.5) * 0.0011 * s; kRough = (g - 0.5) * 0.25 * s - 0.14 - wear * 0.1; c *= 1.0 + m * 0.18 + wear * 0.32 + (g - 0.5) * 0.2 * s;
-  } else if (vKind == 5 || vKind == 7) {
-    float s = kSee(0.012, px), f = vKind == 7 ? 34.0 : 15.0, g = s > 0.0 ? bNoise(vec3(p.x * 130.0, p.y * f, p.z * 130.0) + m * 3.0) : 0.5, b = bNoise(vec3(p.x * 46.0, p.y * 7.0, p.z * 46.0));
-    kFine = (g - 0.5) * s + (b - 0.5) * 0.8; kH = (g - 0.5) * 0.0022 * s; c *= 1.0 + kFine * 0.62; kSoft = vKind == 7 ? 0.7 : 0.12; kRough = -0.12;
+  if (vKind == 2) { // rumples, then a felted nap. No woven grid: the threads of any grid beat against the pixels
+    float s = kSee(0.0075, px), g = s > 0.0 ? bNoise(p * 270.0) - 0.5 : 0.0, v = bNoise(p * vec3(9.0, 5.0, 9.0) + 3.0) - 0.5;
+    c *= 1.0 + m * 0.1 + v * 0.1 + g * 0.1 * s; kH = bn * 0.003 * kSee(0.03, px) + g * 0.0002 * s; kSoft = 0.34;
+  } else if (vKind == 3) { // ribs, each one a soft roll
+    float s = kSee(0.017, px), y = p.y * 58.8 + m * 0.5, w = 0.5 - 0.5 * cos(6.2832 * y), g = px < 0.0016 ? bNoise(p * 240.0) - 0.5 : 0.0;
+    c *= 1.0 + m * 0.12 + g * 0.1; if (s > 0.0) { kH = (w * 0.0009 + g * 0.0003) * s; c *= 1.0 + (w - 0.5) * 0.11 * s; } kSoft = 0.5;
+  } else if (vKind == 4) { // a fine grain and a broad polish
+    float s = kSee(0.009, px), g = s > 0.0 ? bNoise(p * 230.0) - 0.5 : 0.0, wear = bNoise(p * 8.0 + 5.0) - 0.5;
+    kH = g * 0.00032 * s; kRough = g * 0.14 * s - 0.1 - wear * 0.16; c *= 1.0 + m * 0.07 + wear * 0.16 + g * 0.08 * s;
+  } else if (vKind == 5) { // strands. The locks carry their own light and dark
+    float s = kSee(0.009, px), g = s > 0.0 ? bNoise(vec3(p.x * 210.0, p.y * 11.0, p.z * 210.0)) - 0.5 : 0.0;
+    kFine = g * s; kH = g * 0.0006 * s; c *= 1.0 + g * 0.26 * s; kSoft = 0.12; kRough = -0.06;
+  } else if (vKind == 7) {
+    float s = kSee(0.012, px), g = s > 0.0 ? bNoise(vec3(p.x * 130.0, p.y * 34.0, p.z * 130.0) + m * 3.0) - 0.5 : 0.0, b = bNoise(vec3(p.x * 46.0, p.y * 7.0, p.z * 46.0)) - 0.5;
+    kFine = g * s + b * 0.5; kH = g * 0.0018 * s; c *= 1.0 + kFine * 0.55; kSoft = 0.7; kRough = -0.12;
   } else if (vKind == 1) {
     float s = kSee(0.011, px); c *= mix(vec3(1.0), vec3(1.09, 0.95, 0.92), m * 1.1 + 0.1); if (s > 0.0) { float g = bNoise(p * 185.0); kH = (g - 0.5) * 0.00028 * s; kRough = (g - 0.5) * 0.14 * s; } kRough -= 0.1;
   } else if (vKind == 8) {
@@ -150,8 +158,8 @@ vec3 kLight(vec3 N, vec3 V, vec3 col, float rim) {
     if (vKind == 6) o += mix(col * 1.15, vec3(1.0), 0.03 + rim * rim * rim * 0.4) * e * (sky * 0.42 + sun * 0.1);
     else o += (0.06 + 0.8 * rim * rim * rim) * e * (sky + sun * 0.2);
   } else if (vKind == 5) {
-    vec3 T = normalize(viewMatrix[1].xyz + N * (kFine * 0.7 - 0.1)); float h = dot(T, normalize(L + V)), k = sqrt(max(0.0, 1.0 - h * h)); k *= k; k *= k; k *= k; k *= k;
-    o += (col * 1.6 + 0.02) * sun * k * k * saturate(dot(N, L) * 0.7 + 0.4) * 0.34;
+    vec3 T = normalize(viewMatrix[1].xyz + N * (kFine * 0.14 - 0.1)); float h = dot(T, normalize(L + V)), k = sqrt(max(0.0, 1.0 - h * h)); k *= k; k *= k; k *= k; k *= k;
+    o += (col * 1.6 + 0.02) * sun * k * k * saturate(dot(N, L) * 0.7 + 0.4) * 0.26;
   } else if (vKind == 1 || vKind == 8) {
     float d = dot(N, L), w = saturate((d + 0.42) / 1.42) - saturate(d); o += col * sun * uFlesh * w * 0.24 + col * sky * uFlesh * rim * rim * 0.16;
   }
@@ -260,25 +268,25 @@ export class Crowd {
   /** seconds one pass of a clip takes for this mesh */
   dur(name: string, clip: ClipName) { return this.baked.tracks[name]?.[clip]?.dur ?? CLIPS[clip].dur; }
 
-  /** The mesh of a Ringer in an outfit. Built the first time it is asked for: a few milliseconds, no new shader. Past KEEP of them, those not drawn for a while are let go. */
-  private outfit(name: string, id: string): Batch | null {
-    const hit = this.worn.get(id); if (hit !== undefined) return hit && hit.mesh.name.startsWith(name + "_") ? hit : null;
-    const base = this.batches.get(name); if (!base || !id.startsWith(name + "_")) return null; let b: Batch | null = null;
+  /** The mesh of someone with other clothes on. Built the first time it is asked for: a few milliseconds, no new shader. Past KEEP of them, those not drawn for a while are let go. */
+  private outfit(name: string, w: Wear): Batch | null {
+    const k = wearKey(w); if (!k) return null; const id = w.wear?.startsWith(name + "_") ? k : name + k, hit = this.worn.get(id); if (hit !== undefined) return hit;
+    const base = this.batches.get(name); if (!base) return null; let b: Batch | null = null;
     try {
-      const make = (lo: boolean, like: Batch) => { const d = dressOne(this.pack, id, lo); if (!d) return null; const m = like.mesh, q = new Batch(geometry(d.m, d.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
+      const make = (lo: boolean, like: Batch) => { const d = dressAs(this.pack, name, w, lo); if (!d) return null; const m = like.mesh, q = new Batch(geometry(d.m, d.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
       b = make(false, base); if (b && base.lo) b.lo = make(true, base.lo);
     } catch (e) { console.error("outfit", id, e); }
     this.worn.set(id, b); if (b) { b.used = this.turn; this.tidy(); } return b;
   }
   private tidy() { const L = [...this.worn].filter(([, b]) => b && b.used < this.turn - 120).sort((a, b) => a[1]!.used - b[1]!.used); let n = [...this.worn.values()].filter(Boolean).length; for (const [id, b] of L) { if (n-- <= KEEP) break; for (const q of [b!, b!.lo]) if (q) { q.mesh.removeFromParent(); q.geo.dispose(); this.order.splice(this.order.indexOf(q), 1); } this.worn.delete(id); } }
   /** makes an outfit's mesh ahead of time. True when this Ringer can wear it */
-  ready(name: string, id: string | undefined): boolean { return !!id && !!this.outfit(name, id); }
+  ready(name: string, id: string | undefined, pad?: Pad, trade?: string): boolean { return !!this.outfit(name, { wear: id, pad, trade }); }
   /** how many outfits are held in memory */
   get outfits(): number { let n = 0; for (const b of this.worn.values()) if (b) n++; return n; }
 
   begin(time = 0) { this.uTime.value = time; this.turn++; for (const b of this.order) b.n = 0; }
   add(name: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, o?: AddOpts) {
-    let b = this.batches.get(name); if (!b) return; if (o?.wear) { const w = this.outfit(name, o.wear); if (w) { b = w; b.used = this.turn; } }
+    let b = this.batches.get(name); if (!b) return; if (o && (o.wear || o.pad || o.trade)) { const w = this.outfit(name, o); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
     const t = this.baked.tracks[name], k = b.n++ * 4, own = this.many.has(name) ? seed(o) : 0;

@@ -1,6 +1,6 @@
 /** What is worth doing next: the real gain waiting in the bag, the nearest reward, the line that is a fair fight, and which tabs have something new. Plain sums, no screens. */
-import { SLOT_IDS, type SlotId } from "../../core/gear";
-import { CONTRACT_BY_ID, DEPOT, matchup, power, recommendedPower, type BuildingId, type Save } from "../../core/meta";
+import { type SlotId } from "../../core/gear";
+import { Act, bestWear, CONTRACT_BY_ID, DEPOT, matchup, power, recommendedPower, type BuildingId, type Save } from "../../core/meta";
 import type { Offer } from "../../core/route";
 import { dayKey } from "../../core/route";
 import { rankView } from "../../core/ranks";
@@ -15,7 +15,7 @@ let memo = "", last: GearNow | null = null;
 export function gearNow(app: App): GearNow {
   const s = app.save, key = JSON.stringify([s.id, s.scrap, s.items, s.equipped, s.depot, s.ringer, s.ringerXp, s.totalXp, s.book, app.hall]); if (last && key === memo) return last;
   const c = copy(s), start = power(c, app.hall), wear: GearNow["wear"] = [];
-  for (const sl of SLOT_IDS) { const was = c.equipped[sl], now = power(c, app.hall); let best = 0, most = now; for (const x of c.items) if (x.slot === sl && x.id !== was) { c.equipped[sl] = x.id; const p = power(c, app.hall); if (p > most) { most = p; best = x.id; } } if (best) { c.equipped[sl] = best; wear.push({ slot: sl, id: best }); } else c.equipped[sl] = was; }
+  for (const w of bestWear(s, app.hall)) { Act.equip(c, w.id, w.slot); wear.push({ slot: w.slot, id: w.id }); }
   const worn = power(c, app.hall) - start, more = plan(Object.create(app, { save: { value: c } })); for (const [id, k] of more.steps) c.items.find((i) => i.id === id)!.lv += k;
   memo = key; return (last = { wear, worn, all: power(c, app.hall) - start });
 }

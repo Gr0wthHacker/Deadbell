@@ -8,7 +8,9 @@ const q64 = (x: number, y: number) => steps(Math.atan2(y, x), 64);
 const far = (d: number) => Math.max(1, Math.min(FAR, Math.round(d * FAR)));
 export type Aimed = "bell" | "gadget";
 /** A throw being readied. auto: at the spot the game picks. aim: along dx, dy, d from 0 to 1 of the reach. cancel: let go now and nothing is thrown. */
-export interface AimState { what: Aimed; dx: number; dy: number; d: number; mode: "auto" | "aim" | "cancel"; by: "touch" | "mouse" | "keys" | "pad"; key?: string }
+export interface AimState { what: Aimed; dx: number; dy: number; d: number; mode: "auto" | "aim" | "cancel"; by: "touch" | "mouse" | "keys" | "pad"; key?: string; /** when it was pressed, ms */ at?: number }
+/** a press this short is a tap: it throws at the pointer at once, ms */
+const TAP = 200;
 /** The Set off button held down. tap: the thing that was chosen at the press. aim: the one that way. cancel: let go now and nothing goes off. */
 export interface Grip { id: number; x: number; y: number; moved: boolean; i: number; a: number; d: number; mode: "tap" | "aim" | "cancel" }
 interface Finger { id: number; x: number; y: number; moved: boolean }
@@ -55,6 +57,10 @@ export class Controls {
   onDeny: ((b: number) => void) | null = null;
   /** how far a throw can go, m */
   reach: (what: Aimed) => number = (w) => (w === "bell" ? 11 : 8);
+  /** what the right mouse button throws */
+  right: () => Aimed = () => "gadget";
+  /** how far out a quick tap may land, 0 to 1, so that nobody sets themself alight in a hurry */
+  tapped: (what: Aimed, d: number) => number = (_w, d) => d;
   /** used on the spot, with nothing to aim */
   instant: (what: Aimed) => boolean = () => false;
   /** where to shoot when fire is pressed with no direction: the nearest of them, or straight ahead */
@@ -77,7 +83,7 @@ export class Controls {
     on(window, "pointermove", (e: PointerEvent) => this.move(e));
     on(window, "pointerup", (e) => this.up(e, false)); on(window, "pointercancel", (e) => this.up(e, true));
     // pointer events say nothing of a second mouse button while the first is down, mouse events do
-    on(pad, "mousedown", (e: MouseEvent) => { if (this.touch || !this.enabled) return; if (e.button === 0) { if (this.aim) this.finish(); else this.mouseShoot(true); } else if (e.button === 2) this.ready("bell", "mouse"); else if (e.button === 1) { e.preventDefault(); this.pads = false; this.setOff(this.chosen); } });
+    on(pad, "mousedown", (e: MouseEvent) => { if (this.touch || !this.enabled) return; /* the button that is not holding the throw: the left one throws for a key and keeps what the right one aims, the right one keeps what a key aims */ if (e.button === 0) { if (this.aim?.by === "mouse") this.aim = null; else if (this.aim) this.finish(); else this.mouseShoot(true); } else if (e.button === 2) { if (this.aim) this.aim = null; else this.ready(this.right(), "mouse"); } else if (e.button === 1) { e.preventDefault(); this.pads = false; this.setOff(this.chosen); } });
     on(window, "mouseup", (e: MouseEvent) => { if (e.button === 0) this.mouseShoot(false); else if (e.button === 2 && this.aim?.by === "mouse") this.finish(); });
     on(window, "pointerdown", () => document.documentElement.classList.remove("stepping"), { capture: true });
     on(window, "contextmenu", (e) => { if (this.enabled) e.preventDefault(); });
@@ -180,7 +186,7 @@ export class Controls {
   /** starts readying a throw: it shows where it will land, and goes when the button, key or finger is let go */
   ready(what: Aimed, by: AimState["by"], key?: string) {
     if (!this.enabled || this.aim) return; if (this.can?.(what === "bell" ? B.bell : B.gadget) === "no" || this.instant(what)) { this.send(what); return; }
-    this.aim = { what, dx: 1, dy: 0, d: 0, mode: "auto", by, key }; this.track();
+    this.aim = { what, dx: 1, dy: 0, d: 0, mode: "auto", by, key, at: performance.now() }; this.track();
   }
   /** keeps a throw aimed by mouse or stick on what it points at */
   track() {
@@ -188,7 +194,7 @@ export class Controls {
     if (q.by === "pad") { const p = this.padAim; q.mode = p ? "aim" : "auto"; if (p) { q.dx = p.dx; q.dy = p.dy; q.d = p.d; } }
     else if (q.by !== "touch" && this.mouse.used) { const m = this.ground ?? this.mouse, l = Math.hypot(m.dx, m.dy); q.mode = "aim"; q.dx = l ? m.dx / l : 1; q.dy = l ? m.dy / l : 0; q.d = Math.min(1, l / this.reach(q.what)); }
   }
-  private finish() { this.track(); const q = this.aim; this.aim = null; if (!q || q.mode === "cancel") return; if (q.mode === "aim") this.send(q.what, steps(Math.atan2(q.dy, q.dx), AIM), far(q.d)); else this.send(q.what); }
+  private finish() { this.track(); const q = this.aim; this.aim = null; if (!q || q.mode === "cancel") return; if (q.mode === "aim" && (q.by === "mouse" || q.by === "keys") && performance.now() - (q.at ?? 0) < TAP) q.d = this.tapped(q.what, q.d); if (q.mode === "aim") this.send(q.what, steps(Math.atan2(q.dy, q.dx), AIM), far(q.d)); else this.send(q.what); }
   /** throws: at a point, or with no distance at the spot the game picks */
   send(what: Aimed, a = 0, d = 0) { const b = what === "bell" ? B.bell : B.gadget, old = this.throws.find((q) => q.b === b); if (old) { old.a = a; old.d = d; } else this.throws.push({ b, a, d }); }
 
@@ -208,6 +214,11 @@ export class Controls {
     if (this.mouseFire || (this.keys.has("Enter") && m.used)) return { a: Math.atan2(m.dy, m.dx), d: Math.min(1, Math.hypot(m.dx, m.dy) / this.range()) };
     if (this.padFire) return this.padAim ? { a: this.help(Math.atan2(this.padAim.dy, this.padAim.dx)), d: this.padAim.d } : { a: this.nearest(), d: 0 };
     return this.keys.has("Enter") ? { a: this.nearest(), d: 0 } : null;
+  }
+  /** where a shot would go now: by hand if fire is held, else where the mouse or the right stick points. d: share of the reach, 0 for no distance given */
+  get shot(): { a: number; d: number; held: boolean } | null {
+    const s = this.shooting(), p = this.padAim, m = this.mouse; if (s) return { ...s, held: true }; if (p) return { a: this.help(Math.atan2(p.dy, p.dx)), d: p.d, held: false };
+    return !this.touch && !this.pads && m.used ? { a: Math.atan2(m.dy, m.dx), d: Math.min(1, Math.hypot(m.dx, m.dy) / this.range()), held: false } : null;
   }
   /** the way the player means to face, in radians, or null to face where they walk */
   get look(): number | null {

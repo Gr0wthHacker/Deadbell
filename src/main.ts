@@ -4,7 +4,7 @@ import { GameAudio } from "./audio/audio";
 import { LocalProvider, type KV, type Submitted } from "./core/boards";
 import { Net } from "./net";
 import { hallBonus } from "./core/guild";
-import { loadSave, newSave, NO_HALL, type Save } from "./core/meta";
+import { loadSave, newSave, NO_HALL, padded, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
 import { applyResult, bank, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, runScore, startRun, weekKey, type Run } from "./core/route";
 import { Stage, type StageView } from "./render/stage";
@@ -126,7 +126,7 @@ async function boot() {
   const bring = (practice: boolean) => { if (!run) return; if (!run.played.length) return putOff(); run.over = "home"; void home(practice); };
   async function zone(i: number, practice: boolean) {
     if (at === "zone" || !run || run.over) return; const cur = run; app.resume = null; if (cur.played.length || cur.board) { if (!kept) keep(cur, practice); keep(cur, practice, ++starts); }
-    const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); view.wear(app.save.cosmetics); audio.tune(null); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
+    const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); };
     try {
       const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met, onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
@@ -136,7 +136,7 @@ async function boot() {
   /** shows a kept run again, stop by stop. It changes nothing in the save */
   async function watch(...[b, key, row]: Parameters<NonNullable<App["watch"]>>) {
     if (at === "zone" || busy || (run && !app.resume)) return; busy = true; const back = screen === "sheet" ? "boards" : screen; let p; try { p = await provider.replay(b, key, row); } catch (e) { console.error(e); } if (!p || !p.configs.length) { busy = false; app.toast("That run can't be watched any more"); return; }
-    at = "zone"; arm(); view.wear(app.save.cosmetics); audio.tune(null); ui.hidden = true; play.hidden = false;
+    at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false;
     try { for (let i = 0; i < p.configs.length; i++) { load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `${planOf(p.configs[i].spec).name}${p.configs.length > 1 ? `. Stop ${i + 1} of ${p.configs.length}` : ""}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); const z = playZone(p.configs[i], { root: play, view, audio, set: app.save.settings, teach: false, met, onMet() {}, onTaught() {}, autoQuality: app.save.settings.quality === "auto", saveSettings: store, watch: { title: p.configs.length > 1 ? `Watching stop ${i + 1} of ${p.configs.length}` : "Watching", inputs: p.inputs[i] } }); load.hidden = true; if ((await z).left) break; } } catch (e) { console.error(e); app.toast("That run stopped playing"); }
     load.hidden = true; at = "menu"; view.leave(); play.hidden = true; play.classList.remove("watching"); ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); busy = false; app.go(back as ScreenId, b);
   }

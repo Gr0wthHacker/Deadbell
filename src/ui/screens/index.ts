@@ -1,11 +1,14 @@
 import type { App, ScreenId } from "./app";
 import { mountDepot, mountGear, mountItem, mountRingers } from "./depot";
+import { mountBench } from "./bench";
 import { mountBook, mountLandmarks } from "./book";
 import { mountBoards, mountEvents } from "./boards";
 import { mountFindGuild, mountGuild, mountGuildSet, mountMembers, mountRaid, mountWar } from "./guild";
 import { mountContracts, mountHome, mountLines, mountPower } from "./play";
 import { mountGuide } from "./guide";
+import { mountPeople } from "./people";
 import { mountShop } from "./shop";
+import { mountSides } from "./sides";
 import { mountSeason } from "./season";
 import { mountStore } from "./store";
 import { mountWardrobe } from "./wardrobe";
@@ -40,6 +43,9 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "book": return mountBook(root, app, arg as any);
     case "guide": return mountGuide(root, app, arg as string | undefined);
     case "shop": return mountShop(root, app);
+    case "bench": return mountBench(root, app, arg);
+    case "people": return mountPeople(root, app, arg);
+    case "sides": return mountSides(root, app, arg);
     case "landmarks": return mountLandmarks(root, app, arg as any);
   }
 }

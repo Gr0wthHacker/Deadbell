@@ -6,14 +6,17 @@ import {
   BELLS, DRUM_R, DT, FOES, FOE_LINE, GADGETS, JOBS, LAST_TRAM_S, LEVEL_XP, MAX_FOES, MIXES, PEALS, PLAYER, RULES, STIR_MULT, STIR_WAVE, WEAPONS,
   type BellId, type Foe, type FoeId, type GadgetId, type RuleId, type WeaponId,
 } from "./data";
-import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, PARTS, type Build, type Gun, type Kit, type PartId } from "./parts";
+import { planOf, rollGun, rollPair, rollPart, softAt, type Plan, type Source } from "./loot";
+import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
 import { TRICKS, type TrickId } from "./tricks";
+import { BELLHOP, GUNNER, HAULER, LOOKOUT, MEDIC, type Mate, type TradeId } from "./people";
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
 import { FAMILIES, familyCount, FINDS, FIND_BY_ID, modsFrom, type Family, type Mods } from "./finds";
 import { buildZone, walk } from "./gen/build";
 import { LOW, OPEN, WALL, type Zone } from "./gen/zone";
 import { twistOf, type TwistId } from "./levels";
 import { calm, startJob, stepJob, type JobState } from "./jobs";
+import { startPlay, stepPlay, type PlayState } from "./modeplay";
 import { Rng } from "./rng";
 import { Street } from "./street";
 
@@ -23,21 +26,23 @@ export interface FoeE {
   st: St; t: number; cd: number; attr: number; prio: number; lost: number; sp: number; burn: number; burnDps: number; slow: number; stun: number; hitT: number;
   tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; gun?: Build; /** when a hazard last caught it */ hazT?: number; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number;
 }
-export interface Ally { id: number; k: "survivor_a" | "survivor_b" | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
+export interface Ally { id: number; k: "survivor_a" | "survivor_b" | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** rides along from home, by trade */ mate?: TradeId; lv?: number; name?: string; /** what they have given so far */ gave?: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
 export interface Attr { id: number; kind: "bell" | "gun" | "alarm" | "machine" | "echo" | "drop" | "tram" | "herd" | "scream"; x: number; y: number; r: number; prio: number; until: number; field: Uint16Array; bell: BellId | null; own: number; slow: number }
 export interface Shot { id: number; k: "shot" | "flame" | "saw" | "lob" | "spit"; w: WeaponId | null; x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; age: number; dmg: number; pierce: number; r: number; hits: number[]; tx: number; ty: number; T: number; back: boolean; foe: boolean; crit: boolean; blast: number; /** the gun it came from, walls it can still turn back from, and whether its first hit has been */ gun: Gun | null; bounce: number; split: boolean; look: string }
-export interface Fire { x: number; y: number; r: number; until: number; dps: number; haz: boolean }
+export interface Fire { x: number; y: number; r: number; until: number; dps: number; haz: boolean; /** the player stood in it when it was born by their own hand: until then, or until they step out, it leaves them alone */ spare?: number }
+/** A spot something would go off at, what it covers, and why it would be bad to stand where the player stands */
+export interface Reach { x: number; y: number; r: number; k: "blast" | "fire" | "pop"; /** you: the player is inside. drum, car: it would set that off beside them */ bad: "" | "you" | "drum" | "car" }
 export interface Haz { i: number; k: Zone["hazards"][number]["k"]; x: number; y: number; r: number; hp: number; st: number; t: number; charge: number; v: number; uses: number; /** a drum sent rolling */ vx: number; vy: number; /** cells it opens or covers */ cells: number[]; /** set off by another blast */ lit?: boolean; /** Hushed it has caught so far */ n?: number }
 /** Something to set off: its number in haz, how many Hushed it would catch, what it does next, how far off it is, and whether it would hurt you too */
 export interface Target { i: number; n: number; label: string; d: number; near: boolean }
 export interface Thrown { id: number; k: "bell" | GadgetId; bell: BellId; x: number; y: number; tx: number; ty: number; sx: number; sy: number; t: number; T: number; small: boolean }
 export interface BellE { id: number; b: BellId; x: number; y: number; t: number; until: number; attr: number; small: boolean; hurtT: number; hp: number }
 export interface Trap { id: number; k: "caltrops" | "smoke" | "barricade" | "mine"; x: number; y: number; r: number; until: number; t: number; cells: number[] }
-export interface Pick { id: number; k: "scrap" | "bronze" | "meds" | "find" | "part" | "gun"; x: number; y: number; n: number; t: number; /** which junk, or which gun */ part?: PartId; gun?: Build; /** put down on purpose: junk stays there until the player has walked off */ left?: boolean }
+export interface Pick { id: number; k: "scrap" | "bronze" | "meds" | "find" | "part" | "gun"; x: number; y: number; n: number; t: number; /** which junk, or which gun */ part?: PartId; gun?: Build; /** one of two on offer: taking it shuts the other with the same number */ two?: number; /** put down on purpose: junk stays there until the player has walked off */ left?: boolean }
 export interface SiteE { k: string; x: number; y: number; done: boolean; p: number; on: number; foe: number; side: boolean; need: number; /** seconds with a crowd against it, and whether it has paid */ bad?: number; paid?: boolean }
 export interface DraftOpt { kind: "find" | "weapon" | "bell" | "gadget"; id: string }
 /** What a trader has out. Paid in the scrap of this ride. */
-export interface Good { kind: "find" | "heal" | "junk" | "gun" | "refill" | "toll"; cost: number; name: string; line: string; gun?: Build; sold: boolean }
+export interface Good { kind: "find" | "heal" | "junk" | "gun" | "refill" | "toll"; cost: number; name: string; line: string; gun?: Build; part?: PartId; sold: boolean }
 export interface Ev { t: string; /** way and force a body is thrown */ b?: number; p?: number; x?: number; y?: number; a?: number; r?: number; n?: number; k?: string; id?: number }
 
 const PKEYS = ["scrap", "bronze", "meds", "find"] as const;
@@ -45,6 +50,8 @@ const PKEYS = ["scrap", "bronze", "meds", "find"] as const;
 const REACH = 1.9;
 const inside = (a: number, b: number, r: number) => a * a + b * b < r * r;
 
+/** what the player's own things do to the player: a mine and a clock left lying, at the middle. How long a fresh fire spares whoever stood there, s. How long a Blister swells before it bursts, s */
+export const OWN = { mine: 14, clock: 9, spare: 1.2, swell: 0.55 } as const;
 /** what a spirit and a returning blade are fired from */
 const SEEK: Gun = { ...gunOf(plain("nailer")), home: 0.16, knock: 0.4 }, HOME: Gun = { ...gunOf(plain("sawcaster")), ret: true };
 /** the last wait: how big the pushes are. And how much of the steady trickle runs between hordes */
@@ -55,14 +62,14 @@ export class Sim {
   // player
   x: number; y: number; px: number; py: number; vx = 0; vy = 0; face = 0; aimA = 0; hp: number; maxHp: number; mag = 0; hold = false; /** shooting by hand this tick, toward fireA */ firing = false; private fireA = 0; private fireD = 0;
   dashT = 0; dashCd = 0; dashA = 0; hurtT = 9; iT = 0; stillT = 0; carry = false; lockT = 0; tdCd = 0; quietT = 0; lastShot = 9; windUsed = 0; standUsed = false;
-  /** guns with what is welded to them, and the bag */ kit: Kit; private guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; /** the bag is open */ bag = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** the way last walked */ walkA = 0; /** who auto-fire is on */ private aimId = 0; /** seconds since the last running step */ softT = 9; /** where the player was last heard further than five meters off */ lastLoud: { x: number; y: number }; /** breakers that have tripped back, survivors lost, and what the street is like */ trips = 0; lost = 0; twist: TwistId | null = null; /** leaders who walk the street from the start */ private den: { id: number; attr: number; at: number }[] = []; private pushes: { at: number; from: number[]; n: number } | null = null; private nearTram = false; private doorT = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = [];
+  /** guns with what is welded to them, and the bag */ kit: Kit; guns: Gun[] = []; /** the bodies of the guns in hand */ weapons: WeaponId[] = []; /** the bench is open, or a trader's table */ bench = false; /** the bag is open */ bag = false; deal: Good[] | null = null; private dealt = false; shotN = 0; /** how far a flywheel has wound up */ wound = 0; /** the way last walked */ walkA = 0; /** who auto-fire is on */ private aimId = 0; /** seconds since the last running step */ softT = 9; /** where the player was last heard further than five meters off */ lastLoud: { x: number; y: number }; /** breakers that have tripped back, survivors lost, and what the street is like */ trips = 0; lost = 0; twist: TwistId | null = null; /** leaders who walk the street from the start */ private den: { id: number; attr: number; at: number }[] = []; private pushes: { at: number; from: number[]; n: number } | null = null; private nearTram = false; private doorT = 0; /** when each kind of extra may next happen, so that fast guns do not drown in them */ private rest: Record<string, number> = {}; sinceJunk = 0; sinceGun = 0; clocks: { x: number; y: number; at: number; attr: number }[] = []; pops: { x: number; y: number; at: number; r: number; dmg: number }[] = []; /** dropped Blisters about to burst */ swells: { x: number; y: number; at: number; r: number; dmg: number; f: FoeE }[] = [];
   /** the signature move: 0 to 1, then how long it still runs */ toll = 0; tollT = 0; tolls = 0; /** a gun on the ground within reach, while both hands are full */ floor: Pick | null = null; /** after the job: a last box somewhere off the way home, while it stays lit */ last: { x: number; y: number; until: number } | null = null; /** share added to the job score for staying while the tram waits */ doorBonus = 0; /** the bell in the street can be burst now */ get canShatter(): boolean { return this.bellCharges <= 0 && !!this.ripe(); } private carts = 0; tricks: Partial<Record<TrickId, number>> = {}; welds: string[] = []; private quietRun = 0; private burnRun: number[] = [];
   /** hordes: 0 trickle, 1 on their way, 2 here, 3 beaten and quiet */ horde = { st: 0 as 0 | 1 | 2 | 3, t: 0, x: 0, y: 0, n: 0, size: 0, ids: [] as number[], /** the one with the gun */ lead: 0, gun: null as Build | null, /** when they come from both ends */ two: null as { x: number; y: number } | null }; hordes = 0; private hordeB = 0; /** quiet needed before the next one */ private hordeDue = 30;
   wi = 0; ammo: number[]; fireCd = 0; reload = 0; hitN = 0;
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
   finds: string[]; mods: Mods; chimes = new Set<Family>(); level: number; xp: number; rerolls: number; draft: DraftOpt[] | null = null; drafts = 0; /** choices waiting for a quiet moment, and how long they have */ owed = 0; private owedT = 0;
   // world
-  foes: FoeE[] = []; allies: Ally[] = []; attrs: Attr[] = []; shots: Shot[] = []; fires: Fire[] = []; haz: Haz[] = []; thrown: Thrown[] = []; bells: BellE[] = []; traps: Trap[] = []; picks: Pick[] = []; sites: SiteE[] = []; caches: { x: number; y: number; k: string; open: boolean; p: number; /** behind a cracked wall that still stands */ sealed?: boolean }[] = [];
+  foes: FoeE[] = []; allies: Ally[] = []; /** who came along from home. Stays here when they are down */ mate: Ally | null = null; /** what a lookout has seen: for the map */ spots: { x: number; y: number; k: "foe" | "loot" }[] = []; /** seconds a lookout calls a horde ahead of time */ private early = 0; private called = new Set<string>(); private calledT = 0; attrs: Attr[] = []; shots: Shot[] = []; fires: Fire[] = []; haz: Haz[] = []; thrown: Thrown[] = []; bells: BellE[] = []; traps: Trap[] = []; picks: Pick[] = []; sites: SiteE[] = []; caches: { x: number; y: number; k: string; open: boolean; p: number; /** behind a cracked wall that still stands */ sealed?: boolean }[] = [];
   corpses: { x: number; y: number; k: FoeId; t: number }[] = []; spores: { x: number; y: number; vx: number; vy: number }[] = []; lampsOn: boolean[] = []; cutUntil = 0; danger: { x: number; y: number; r: number; at: number; dmg: number; by: number }[] = [];
   trams: { rail: number; x: number; dir: number; y: number; n: number }[] = []; nextTram: number[] = []; horned: boolean[] = [];
   playerField: Uint16Array; private pfCell = -1; private pfTick = -99; private pool: Uint16Array[] = [];
@@ -73,7 +80,7 @@ export class Sim {
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false;
   hint: Target | null = null; /** all that a shot could set off from here */ targets: Target[] = []; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean; goods: Good[]; /** step away before the table opens again */ away: boolean } | null = null;
   marker: { x: number; y: number; k: "cache" | "drop" | "ally" | "trader" } | null = null; supply: { x: number; y: number; at: number } | null = null;
-  /** the surprises of this zone, see street.ts */ street: Street; /** how the five later jobs stand, see jobs.ts */ jb: JobState = {};
+  /** the surprises of this zone, see street.ts */ street: Street; /** how the five later jobs stand, see jobs.ts */ jb: JobState = {}; /** a side ride and how it stands, see modeplay.ts */ md: PlayState | null = null;
 
   constructor(public cfg: ZoneConfig, zone?: Zone) {
     const z = (this.zone = zone ?? buildZone(cfg.spec));
@@ -104,13 +111,13 @@ export class Sim {
     this.nextTram = z.rails.map((r) => r.first); this.horned = z.rails.map(() => false);
     if (this.job === "gather") this.gatherGoal = cfg.spec.line < 3 ? [40, 50][Math.max(0, cfg.spec.line - 1)] : 60 + Math.floor(Math.min(30, cfg.spec.line) / 2);
     if (this.on("spores")) for (let i = 0; i < 6; i++) { const a = this.rng.f() * TAU; this.spores.push({ x: this.rng.range(8, this.w - 8), y: this.rng.range(8, this.h - 8), vx: dcos(a) * 0.7, vy: dsin(a) * 0.7 }); }
-    if (this.job !== "boss") {
+    if (this.job !== "boss" && !cfg.spec.play) {
       const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop", "trader"]); const n = this.job === "endless" ? 8 : 4;
       if (this.first) pool.splice(0, pool.length, "ally", "dog"); // the first ride teaches: no trader and no drop yet
       for (let i = 0; i < Math.min(n, pool.length); i++) this.events.push({ at: (this.first ? 60 : 22) + i * 32 + this.rng.range(-2, 2), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); this.jb = startJob(this); if (this.twist === "den") this.settleDen();
+    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); if (cfg.mate) this.joinMate(cfg.mate); else if (this.kit.sack) delete this.kit.sack; if (!cfg.spec.play || cfg.spec.play === "quiet") this.jb = startJob(this); this.md = startPlay(this); if (this.twist === "den") this.settleDen();
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it softer. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1;
@@ -125,7 +132,7 @@ export class Sim {
   get weapon(): Gun { return this.guns[this.wi]; }
   /** a choice is open, so the street stands still */
   get held() { return !!this.draft || this.bench || this.bag || !!this.deal; }
-  private sync() { this.guns = this.kit.builds.map(gunOf); this.weapons = this.guns.map((g) => g.id); if (this.wi >= this.guns.length) this.wi = 0; }
+  sync() { this.guns = this.kit.builds.map(gunOf); this.weapons = this.guns.map((g) => g.id); if (this.wi >= this.guns.length) this.wi = 0; }
   get creeping() { return this.mag === 1; }
   bellCdMax() { return BELLS[this.bell].cd * this.mods.bellCd * this.cfg.stats.bellCd * (this.cfg.ringer === "mara" ? 0.8 : 1); }
   dashCdMax() { return PLAYER.dashCd * this.mods.dashCd; }
@@ -234,10 +241,10 @@ export class Sim {
 
   // ================================================================ foes in and out
   /** in the Long Night the Hushed keep getting tougher */
-  press() { return this.cfg.spec.job === "endless" ? 1 + (this.t / 240) * (1 + this.t / 900) : 1; }
+  press() { return this.cfg.spec.job === "endless" && !this.md ? 1 + (this.t / 240) * (1 + this.t / 900) : 1; }
   addFoe(k: FoeId, x: number, y: number, st: St): FoeE | null {
     if (this.foes.length >= MAX_FOES && !FOES[k].boss && k !== "marked" && k !== "nest") return null;
-    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (this.cfg.spec.line < 2 ? 1 : 1.18 + (d.boss ? 0 : clamp((this.cfg.spec.line - 3) * 0.02, 0, 0.12))) * this.press() * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
+    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (this.cfg.spec.line < 2 ? 1 : 1.18 + (d.boss ? 0 : clamp((this.cfg.spec.line - 3) * 0.02, 0, 0.12))) * this.press() * softAt(this.cfg.spec.line, this.cfg.spec.stop) * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
     const f: FoeE = { id: this.nid++, k, d, x, y, px: x, py: y, vx: 0, vy: 0, face: g.f() * TAU, hp: max, max, st, t: g.f() * 3, cd: 0, attr: 0, prio: 0, lost: 0, sp: d.speed * g.range(0.88, 1.14), burn: 0, burnDps: 0, slow: 0, stun: 0, hitT: 9, tgt: 0, kx: 0, ky: 0, dead: false, hazard: false, env: 0, ai: 0, aiT: g.range(2, 5), mark: 0, ring: 0, by: null, byT: 0, paint: 0, cold: 0, plated: k === "haulback", vuln: 0, sepx: 0, sepy: 0, wa: g.f() * TAU };
     this.foes.push(f); return f;
   }
@@ -271,16 +278,16 @@ export class Sim {
     this.charge((f.d.cost > 20 ? 0.25 : f.d.cost / 125) * (real ? 2 : 1)); if (how === "fire") { this.burnRun.push(this.t); while (this.burnRun[0] < this.t - 2.5) this.burnRun.shift(); if (this.burnRun.length >= 9) { this.burnRun = []; this.trick("fry", f.x, f.y); } }
     if (f.by && this.t - f.byT < 0.7) this.parting(f, f.by);
     if (f.k !== "nest" && !f.d.boss) { this.corpses.push({ x: f.x, y: f.y, k: f.k, t: this.t }); if (this.corpses.length > 60) this.corpses.shift(); }
-    if (f.k === "blister") this.blast(f.x, f.y, 2.6, 46 * this.cfg.foeHp, "acid");
+    if (f.k === "blister") { this.swells.push({ x: f.x, y: f.y, at: this.t + OWN.swell, r: 2.6, dmg: 46 * this.cfg.foeHp, f }); this.emit({ t: "swell", x: f.x, y: f.y, r: 2.6, n: OWN.swell }); }
     if (f.burn > 0 && this.mods.burnBurst) this.near(f.x, f.y, 1.7, (o) => { if (o !== f) this.hurtFoe(o, this.mods.burnBurst * this.cfg.stats.dmg, "fire", null); });
     if (f.d.boss) { this.drop("bronze", f.x, f.y, 4); this.drop("scrap", f.x, f.y, 16); this.drops++; this.emit({ t: "bossdown", x: f.x, y: f.y, k: f.k }); this.sc.peals += 0; }
     else if (f.k === "marked") { this.drop("bronze", f.x, f.y, 2); this.drop("scrap", f.x, f.y, 8); }
     else if (this.rng.f() < 0.075 * (1 + this.cfg.stats.luck)) this.drop("scrap", f.x, f.y, 2);
     // junk and guns: by luck, and never too long without
     this.sinceJunk++; this.sinceGun++; const rich = f.d.xp >= 6 ? 4 : 1, luck = 1 + this.cfg.stats.luck;
-    if (f.lead) { this.dropGun(f.x, f.y, f.gun); this.dropPart(f.x, f.y); this.near(f.x, f.y, 8, (o) => { if (o !== f) o.stun = Math.max(o.stun, o.d.boss || o.k === "marked" ? 0.5 : 2); }); this.sc.kills += 60 * this.mult; this.emit({ t: "leaddown", x: f.x, y: f.y }); }
-    else if (f.k === "marked" || f.d.boss) { this.dropGun(f.x, f.y); this.dropPart(f.x, f.y); this.dropPart(f.x, f.y); }
-    else if (this.sinceJunk > 34 || this.rng.f() < 0.018 * rich * luck) this.dropPart(f.x, f.y); else if (this.sinceGun > 150 || (this.sinceGun > 25 && this.rng.f() < 0.004 * rich * luck)) this.dropGun(f.x, f.y);
+    if (f.lead) { this.either(f.x, f.y, { gun: f.gun ?? this.rollGun(true) }, { part: this.rollPart("lead") }); this.near(f.x, f.y, 8, (o) => { if (o !== f) o.stun = Math.max(o.stun, o.d.boss || o.k === "marked" ? 0.5 : 2); }); this.sc.kills += 60 * this.mult; this.emit({ t: "leaddown", x: f.x, y: f.y }); }
+    else if (f.k === "marked" || f.d.boss) { this.either(f.x, f.y, { gun: this.rollGun(true) }, { part: this.rollPart("lead") }); if (f.d.boss) this.dropPart(f.x, f.y); }
+    else if (this.more() && (this.sinceJunk > this.plan.every || this.rng.f() < 0.0015 * rich * luck)) this.dropPart(f.x, f.y); else if (this.more(true) && this.sinceGun > 25 && this.rng.f() < this.plan.gunKill * rich * luck) this.dropGun(f.x, f.y);
   }
   drop(k: Pick["k"], x: number, y: number, n: number) { const a = this.rng.f() * TAU, o = { x: x + dcos(a) * 0.6, y: y + dsin(a) * 0.6 }; this.collide(o, 0.3); this.picks.push({ id: this.nid++, k, x: o.x, y: o.y, n, t: 0 }); }
   /** what the gun that did it makes of whoever drops */
@@ -294,21 +301,29 @@ export class Sim {
   private spirit(x: number, y: number) { const a = this.rng.f() * TAU; this.shots.push({ id: this.nid++, k: "shot", w: null, x, y, px: x, py: y, vx: dcos(a) * 9, vy: dsin(a) * 9, life: 1.5, age: 0, dmg: 34 * this.cfg.stats.dmg, pierce: 0, r: 0.3, hits: [], tx: 0, ty: 0, T: 0, back: false, foe: false, crit: false, blast: 0, gun: SEEK, bounce: 2, split: true, look: "ghost" }); }
   /** the junk that can turn up here: every kind on the equal-kit boards */
   private get junk(): PartId[] { return this.cfg.ranked ? PART_IDS : partsAt(this.cfg.spec.line); }
-  dropPart(x: number, y: number, part?: PartId) { this.sinceJunk = 0; this.drop("part", x, y, 1); this.picks[this.picks.length - 1].part = part ?? this.rng.pick(this.junk); }
-  dropGun(x: number, y: number, gun?: Build) { this.sinceGun = 0; this.drop("gun", x, y, 1); this.picks[this.picks.length - 1].gun = gun ?? this.rollGun(); }
-  /** a gun someone left behind: often with junk on it already, now and then two guns in one */
-  private rollGun(): Build {
-    const g = this.rng, ids = Object.keys(WEAPONS) as WeaponId[], mine = new Set(this.kit.builds.map((b) => b.a)), pick = () => g.weighted(ids, (w) => (mine.has(w) ? 0.35 : 1)); let b = plain(pick());
-    if (g.f() < 0.1) b = merge(b, plain(pick())); if (g.f() < 0.4) b.parts.push(g.pick(this.junk)); if (b.parts.length && g.f() < 0.2) b.parts.push(g.pick(this.junk)); return b;
+  /** how much lands here, see loot.ts, and how much has */
+  private get plan(): Plan { return (this.planned ??= planOf(this.cfg.spec.line)); } private planned?: Plan; /** is there room for one more piece, or one more gun */ private more(gun = false): boolean { const on = this.job === "endless" ? Math.floor(this.t / 150) : 0; return gun ? this.gunN < this.plan.guns + (on >> 1) : this.junkN < this.plan.most + on; } private junkN = 0; private gunN = 0; private leads = 0;
+  private rollPart(from: Source): PartId { return rollPart(this.rng, this.cfg.spec.line, from, this.cfg.ranked); }
+  /** a gun someone left behind. fine: a leader's, a boss's or the last one */
+  private rollGun(fine = false): Build { return rollGun(this.rng, this.cfg.spec.line, new Set(this.kit.builds.map((b) => b.a)), fine, this.cfg.ranked); }
+  dropPart(x: number, y: number, part?: PartId) { this.sinceJunk = 0; if (!part) this.junkN++; this.drop("part", x, y, 1); this.picks[this.picks.length - 1].part = part ?? this.rollPart("street"); }
+  dropGun(x: number, y: number, gun?: Build) { this.sinceGun = 0; this.gunN++; this.drop("gun", x, y, 1); this.picks[this.picks.length - 1].gun = gun ?? this.rollGun(); }
+  /** Two things side by side, one to take. They lie left and right of the way you came, both in the open, and where there is no room for two only the first falls. */
+  private either(x: number, y: number, a: { gun?: Build; part?: PartId }, b: { gun?: Build; part?: PartId }) {
+    const way = datan2(y - this.y, x - this.x) + TAU / 4, two = this.nid++, put = (q: { gun?: Build; part?: PartId }, X: number, Y: number, n?: number) => this.picks.push({ id: this.nid++, k: q.gun ? "gun" : "part", x: X, y: Y, n: 1, t: 0, ...q, ...(n ? { two: n } : {}) });
+    for (const t of [0, 0.5, -0.5, 1, -1]) { const cx = dcos(way + t) * 1.75, cy = dsin(way + t) * 1.75, ok = (X: number, Y: number) => this.playerField[this.cell(X, Y)] < 65535 && this.los(x, y, X, Y); if (!ok(x + cx, y + cy) || !ok(x - cx, y - cy)) continue; put(a, x + cx, y + cy, two); put(b, x - cx, y - cy, two); this.emit({ t: "either", x, y, k: a.gun || b.gun ? "gun" : "part" }); return; }
+    const o = { x, y }; this.collide(o, 0.3); put(a, o.x, o.y);
   }
-  /** junk lying about, most of it indoors, so that a look around pays */
+  /** one of two has been taken: the other is gone */
+  private shut(q: Pick) { if (!q.two) return; const n = q.two; delete q.two; for (const o of this.picks) if (o.two === n && o !== q) this.emit({ t: "shut", x: o.x, y: o.y }); this.picks = this.picks.filter((o) => o.two !== n); if (this.floor && !this.picks.includes(this.floor)) this.floor = null; }
+  /** a piece or two of junk lying about, now and then a gun, and scrap, most of it indoors, so that a look around pays */
   private scatter() {
-    const g = this.rng, z = this.zone, rich = this.twist === "rich", want = (this.job === "boss" ? 6 : this.first ? 5 : 10) * (rich ? 2 : 1); let guns = rich ? 2 : 1; const spots: { x: number; y: number }[] = [];
+    const g = this.rng, z = this.zone, rich = this.twist === "rich", want = (this.job === "boss" ? 6 : this.first ? 5 : 10) * (rich ? 2 : 1); let guns = g.f() < this.plan.gunLie * (rich ? 2 : 1) ? 1 : 0, junk = Math.max(this.first ? 1 : 0, this.plan.lie) * (rich ? 2 : 1); const spots: { x: number; y: number }[] = [];
     for (let t = 0; t < 900 && spots.length < want + guns; t++) {
       const x = g.int(3, this.w - 4), y = g.int(3, this.h - 4), c = y * this.w + x; if (this.solid[c] !== OPEN || this.playerField[c] === 65535 || (t < 600 && !z.room[c] && g.f() < 0.62)) continue;
       if (inside(x - this.x, y - this.y, spots.length ? 9 : 5) || spots.some((q) => inside(q.x - x, q.y - y, rich ? 6 : 9)) || this.haz.some((h) => inside(h.x - x, h.y - y, 1.6))) continue; spots.push({ x: x + 0.5, y: y + 0.5 });
     }
-    for (const q of spots) { const p: Pick = { id: this.nid++, k: "part", x: q.x, y: q.y, n: 1, t: 1 }; if (guns && inside(q.x - this.x, q.y - this.y, 40) && spots.indexOf(q) > 1) { guns--; p.k = "gun"; p.gun = this.rollGun(); } else p.part = g.pick(this.junk); this.picks.push(p); }
+    for (const q of spots) { const p: Pick = { id: this.nid++, k: "part", x: q.x, y: q.y, n: 1, t: 1 }; if (guns && inside(q.x - this.x, q.y - this.y, 40) && spots.indexOf(q) > 1) { guns--; this.gunN++; p.k = "gun"; p.gun = this.rollGun(); } else if (junk > 0 && (this.first || spots.indexOf(q) > 0)) { junk--; this.junkN++; p.part = this.rollPart("street"); } else { p.k = "scrap"; p.n = g.int(1, 3); } this.picks.push(p); }
   }
   addXp(n: number) {
     this.xp += n;
@@ -350,7 +365,7 @@ export class Sim {
   /** a new gun goes in the bag. With the bag full it takes the place of the one in hand, which is left in the street */
   private takeGun(b: Build) {
     if (this.kit.builds.length < 2) { this.kit.builds.push(b); this.ammo.push(gunOf(b).mag); } else if (this.kit.guns.length < BAG_GUNS) this.kit.guns.push(b);
-    else { const old = this.kit.builds[this.wi]; this.kit.builds[this.wi] = b; this.ammo[this.wi] = gunOf(b).mag; this.reload = 0; this.drop("gun", this.x, this.y, 1); this.picks[this.picks.length - 1].gun = old; } this.sync();
+    else { const old = this.kit.builds[this.wi]; this.kit.builds[this.wi] = b; this.ammo[this.wi] = gunOf(b).mag; this.reload = 0; this.drop("gun", this.x, this.y, 1); const q = this.picks[this.picks.length - 1]; q.gun = old; q.left = true; } this.sync();
   }
   takeFind(id: string) {
     this.finds.push(id); const old = this.mods; this.mods = modsFrom(this.finds);
@@ -448,7 +463,7 @@ export class Sim {
     this.stillT = inp.mag || this.dashT > 0 ? 0 : this.stillT + DT;
     // footsteps
     if (inp.mag && this.tick % (inp.mag === 2 ? 9 : 14) === 0) {
-      const r = (inp.mag === 2 ? PLAYER.runHear : PLAYER.creepHear) * m.quietStep * (this.twist === "echo" ? 1.25 : 1);
+      const r = (inp.mag === 2 ? PLAYER.runHear : PLAYER.creepHear) * m.quietStep * (this.cfg.stats.step ?? 1) * (this.twist === "echo" ? 1.25 : 1);
       if (inp.mag === 2) { this.softT = 0; if (r > 5) this.lastLoud = { x: this.x, y: this.y }; this.noiseSum += r * 0.3; if (!this.inSmoke(this.x, this.y)) this.stir = Math.min(5.99, this.stir + 0.0012 * m.stirGain); }
       this.emit({ t: "step", x: this.x, y: this.y, r, n: inp.mag });
     }
@@ -473,7 +488,7 @@ export class Sim {
     if (how === "fire" && (this.mods.fireProof || this.cfg.ringer === "ash")) return;
     let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * this.bite() * this.odds * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
     if (by && this.mercy && this.hp < this.maxHp * 0.4) v *= 1 - this.mercy;
-    v *= (1 - Math.min(0.6, this.mods.resist)) * (1 - this.cfg.stats.resist) * (this.stillT > 0.5 ? 1 - this.mods.armorStill : 1);
+    v *= (1 - Math.min(0.6, this.mods.resist)) * (1 - this.cfg.stats.resist) * (this.stillT > 0.5 ? 1 - this.mods.armorStill : 1) * (how === "boom" || how === "acid" || how === "fire" ? 1 - Math.min(0.6, this.cfg.stats.blast ?? 0) : 1);
     this.hp -= v; if (how !== "cold" && v > 0.015 * this.maxHp) { this.hurtT = 0; this.iT = Math.max(this.iT, by ? 0.5 : 0); this.emit({ t: "hurt", x: from ? from.x : this.x, y: from ? from.y : this.y, n: v, k: how, a: from ? datan2(from.y - this.y, from.x - this.x) : undefined }); }
     if (this.hp < this.maxHp * 0.3 && this.hp > 0 && this.chimes.has("grit") && !this.standUsed) { this.standUsed = true; this.near(this.x, this.y, 6, (f) => { f.stun = Math.max(f.stun, 3); }); this.emit({ t: "laststand", x: this.x, y: this.y, r: 6 }); }
     if (this.hp <= 0 && this.mods.secondWind > this.windUsed) { this.windUsed++; this.hp = this.maxHp * 0.35; this.iT = 2; this.near(this.x, this.y, 4, (f) => { f.stun = Math.max(f.stun, 1.6); const a = datan2(f.y - this.y, f.x - this.x); f.kx += dcos(a) * 9 / f.d.heavy; f.ky += dsin(a) * 9 / f.d.heavy; }); this.emit({ t: "secondwind", x: this.x, y: this.y }); }
@@ -499,7 +514,7 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- guns
-  private startReload() { if (this.reload <= 0) { this.reload = this.weapon.reload * this.mods.reload; this.emit({ t: "reload", n: this.reload }); } }
+  private startReload() { if (this.reload <= 0 && !this.md?.junk) { this.reload = this.weapon.reload * this.mods.reload; this.emit({ t: "reload", n: this.reload }); } }
   dmgMul(f?: FoeE): number {
     const m = this.mods;
     let k = m.dmg * this.cfg.stats.dmg * (1 + (m.dmgPerStir + (this.cfg.ringer === "odell" ? 0.06 : 0)) * Math.floor(this.stir));
@@ -520,6 +535,7 @@ export class Sim {
     return best;
   }
   private stepGun() {
+    if (this.md?.quiet) return; // no guns on a quiet round
     const w = this.weapon, m = this.mods;
     this.fireCd -= DT;
     if (this.reload > 0) { this.reload -= DT; if (this.reload <= 0) { this.ammo[this.wi] = w.mag; this.emit({ t: "reloaded", k: w.id }); } else { if (this.firing && this.due("dry", 0.25)) this.emit({ t: "dryfire", x: this.x, y: this.y }); return; } }
@@ -564,9 +580,30 @@ export class Sim {
     for (let i = 0; i < w.pellets; i++) {
       const b = a + g.range(-w.spread, w.spread);
       const s: Shot = { id: this.nid++, k: w.kind === "flame" ? "flame" : w.kind === "saw" ? "saw" : w.kind === "lob" ? "lob" : "shot", w: w.id, x: mx, y: my, px: mx, py: my, vx: dcos(b) * w.speed, vy: dsin(b) * w.speed, life: w.kind === "saw" ? 2.6 : (w.range * m.range) / w.speed, age: 0, dmg: dm, pierce: w.pierce + (w.kind === "shot" ? m.pierce : 0), r: w.kind === "flame" ? 0.45 : w.kind === "saw" ? 0.42 : 0.14, hits: [], tx: 0, ty: 0, T: 0, back: false, foe: false, crit, blast: w.blast ?? 0, gun: w, bounce: w.bounce, split: false, look: w.look };
-      if (s.k === "lob") { const D = clamp(d, 2.5, w.range); s.tx = this.x + dcos(b) * D; s.ty = this.y + dsin(b) * D; s.T = Math.max(0.35, D / w.speed); s.life = s.T; s.vx = (s.tx - mx) / s.T; s.vy = (s.ty - my) / s.T; }
+      if (s.k === "lob") { const D = this.lobD(d), near = D < this.ownR(w); s.tx = this.x + dcos(b) * D; s.ty = this.y + dsin(b) * D; s.T = near ? Math.max(0.1, D / 26) : Math.max(0.35, D / w.speed); s.life = s.T; s.vx = (s.tx - mx) / s.T; s.vy = (s.ty - my) / s.T; }
       this.shots.push(s);
     }
+  }
+  /** how far off a lobbed charge comes down when it is meant for d */
+  private lobD(d: number) { return clamp(d, 0.9, this.weapon.range); }
+  /** a charge that lands nearer than this would catch whoever fired it, so it does not go off. 0 for a gun that lobs nothing */
+  ownR(w: Gun = this.weapon) { return w.kind !== "lob" ? 0 : Math.max((w.blast ?? 0) * this.mods.blastR, w.stove ? 2.3 : 0) + 0.3; }
+  /** where a shot toward a, d meters out, would go off, or null for a gun that makes no blast. Small pops never hurt you, so they are never bad */
+  lands(a: number, d: number): Reach | null {
+    const w = this.weapon; if (w.kind === "lob") { const D = this.lobD(d); return this.reachAt(this.x + dcos(a) * D, this.y + dsin(a) * D, (w.blast ?? 0) * this.mods.blastR, "blast"); }
+    if (!w.pop) return null; const f = this.inLine(a), D = f ? Math.sqrt((f.x - this.x) ** 2 + (f.y - this.y) ** 2) : 0; return f && D ? this.reachAt(f.x, f.y, w.pop * this.mods.blastR, "pop") : null;
+  }
+  /** what a blast or a fire at a spot covers, and whether the player would stand in it, or beside a drum or car it sets off */
+  reachAt(x: number, y: number, r: number, k: Reach["k"]): Reach {
+    let bad: Reach["bad"] = k !== "pop" && inside(x - this.x, y - this.y, r + 0.3) ? "you" : "";
+    if (!bad) for (const h of this.haz) if ((h.k === "drum" ? h.st === 0 : h.k === "car" && (h.st === 1 || h.st === 2) && k === "blast") && inside(h.x - x, h.y - y, r + (h.k === "car" ? 1.6 : 0.4)) && inside(h.x - this.x, h.y - this.y, (h.k === "car" ? 5.5 : DRUM_R) * this.mods.blastR + 0.2)) bad = h.k as "drum" | "car";
+    return { x, y, r, k, bad };
+  }
+  /** Fired point blank: the charge has no room to go off, so it hits like a thrown brick and shoves whoever is there out of arm's reach. */
+  private thud(s: Shot, w: Gun | null) {
+    const a = datan2(s.ty - this.y, s.tx - this.x); let f: FoeE | null = null, bd = 99; this.near(s.x, s.y, 1, (q, d2) => { if (d2 < bd) { bd = d2; f = q; } }); const hit = f as FoeE | null; this.emit({ t: "thud", x: s.x, y: s.y, a, r: 2, n: hit ? 1 : 0 });
+    this.near(s.x, s.y, 2, (q) => { const own = q === hit, b = own ? a : datan2(q.y - this.y, q.x - this.x), v = (own ? 21 : 16) / q.d.heavy; if (!q.d.boss && q.k !== "nest") { q.kx += dcos(b) * v; q.ky += dsin(b) * v; q.stun = Math.max(q.stun, own ? 0.7 : 0.4); } if (w) { q.by = w; q.byT = this.t; } this.hurtFoe(q, s.dmg * (own ? 1.25 : 0.5), "blade", b); });
+    if (hit && w) { this.hitN++; this.extras(hit, s.dmg * 0.6, w, a, null); }
   }
   private due(k: string, secs: number) { if ((this.rest[k] ?? 0) > this.t) return false; this.rest[k] = this.t + secs; return true; }
   /** a thrown blade that comes off walls */
@@ -583,12 +620,14 @@ export class Sim {
     if (w.tick && this.hitN % w.tick === 0 && this.clocks.length < 3 && this.due("clock", 2.8)) this.clock(f.x, f.y);
     if (s && w.split && !s.split && this.shots.length < 160) { s.split = true; for (let i = 0; i < w.split; i++) { const q = a + (i % 2 ? -1 : 1) * (0.42 + 0.3 * (i >> 1)), v = Math.max(12, w.speed * 0.8); this.shots.push({ ...s, id: this.nid++, k: s.k === "saw" || s.k === "flame" ? "shot" : s.k, px: s.x, py: s.y, vx: dcos(q) * v, vy: dsin(q) * v, life: Math.max(0.3, (w.range * 0.6) / v), age: 0, dmg: s.dmg * 0.5, hits: [f.id], split: true, look: s.k === "saw" ? "saw" : s.look }); } }
   }
-  /** a small bang that can set things off, but never hurts the player */
+  /** a small bang that can set things off. Only a clock left ticking hurts the player */
   pop(x: number, y: number, r: number, dmg: number, k: "pop" | "bang" | "clock" | "fireworks") {
     const R = r * this.mods.blastR; this.emit({ t: "pop", x, y, r: R, k }); this.noise(x, y, 11, "gun", 2, 1.2, 0.002, {}); this.near(x, y, R, (f, d2) => { this.hurtFoe(f, dmg * this.mods.blastDmg * (1 - 0.4 * Math.min(1, Math.sqrt(d2) / R)), "blast", datan2(f.y - y, f.x - x), false, 1.3); }); for (const h of this.haz) if (inside(h.x - x, h.y - y, R + 0.3)) this.hurtHaz(h, k === "pop" ? 6 : 20, 0.05);
+    if (k === "clock" && this.iT <= 0 && inside(x - this.x, y - this.y, R)) this.damage(OWN.clock * (1 - 0.6 * (Math.sqrt((x - this.x) ** 2 + (y - this.y) ** 2) / R)), null, "boom", { x, y });
   }
   private clock(x: number, y: number) { const a = this.noise(x, y, 11, "bell", 3, 2.6, 0, {}); this.clocks.push({ x, y, at: this.t + 2.6, attr: a?.id ?? 0 }); this.emit({ t: "clock", x, y, n: 2.6 }); }
   private stepClocks() {
+    for (let i = this.swells.length - 1; i >= 0; i--) { const q = this.swells[i]; if (this.t < q.at) continue; this.swells.splice(i, 1); this.blast(q.x, q.y, q.r, q.dmg, "acid"); }
     for (let i = this.clocks.length - 1; i >= 0; i--) { const q = this.clocks[i]; if (this.t < q.at) continue; this.clocks.splice(i, 1); this.pop(q.x, q.y, 2.5, 48 * this.cfg.stats.dmg, "clock"); }
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; if (this.t < q.at) continue; this.pops.splice(i, 1); this.pop(q.x, q.y, q.r, q.dmg, "fireworks"); }
   }
@@ -658,10 +697,12 @@ export class Sim {
     if (inp.pick === 5) { this.bench = false; this.emit({ t: "benchend" }); return; }
     if (inp.pick === 1) { const w = weld(k, this.bell, this.gadget, i, j); if (!w.ok) return; const made = w.hybrid ?? w.recipe; if (made) { if (!this.welds.includes(made)) this.welds.push(made); this.trick("weld", this.x, this.y); } this.emit({ t: "weld", k: w.name, x: this.x, y: this.y, n: made ? 1 : 0, r: w.recipe ? 1 : 0 }); }
     else if (inp.pick === 2) { const a = k.guns[i - AT.spare], b = k.builds[j]; if (!a || j > 1) return; if (b) { k.guns[i - AT.spare] = b; k.builds[j] = a; } else { k.guns.splice(i - AT.spare, 1); k.builds.push(a); } this.emit({ t: "swap", k: gunOf(a).id }); }
-    else if (inp.pick === 3) { const a = k.guns[i - AT.spare]; if (!a) return; k.guns.splice(i - AT.spare, 1); for (const p of a.parts) if (k.parts.length < BAG_PARTS) k.parts.push(p); this.scrap += a.b ? 14 : 7; this.emit({ t: "apart", n: a.b ? 14 : 7 }); }
+    else if (inp.pick === 3) { const a = k.guns[i - AT.spare]; if (!a) return; k.guns.splice(i - AT.spare, 1); if (a.own) { this.sendHome(a); this.sync(); return; } for (const p of a.parts) if (k.parts.length < BAG_PARTS) k.parts.push(p); this.scrap += a.b ? 14 : 7; this.emit({ t: "apart", n: a.b ? 14 : 7 }); }
     else if (inp.pick === 4) { if (k.guns.length >= BAG_GUNS && k.builds.length > 1) return; const m = melt(k, this.rng, [], this.junk); if (!m) return; if (k.builds.length < 2) k.builds.push(m); else k.guns.push(m); const hy = hybridOf(m); if (hy && !this.welds.includes(hy.id)) this.welds.push(hy.id); this.emit({ t: "weld", k: gunOf(m).name, x: this.x, y: this.y, n: 2 }); }
     this.sync(); this.ammo = this.guns.map((g, n) => (was[n] === g ? this.ammo[n] ?? g.mag : g.mag)); if (was[this.wi] !== this.guns[this.wi]) this.reload = 0;
   }
+  /** A gun from home is never scrapped in the street: it goes back as it was, and pays nothing. */
+  private sendHome(b: Build) { this.emit({ t: "senthome", k: gunOf(b).name, x: this.x, y: this.y }); }
   // ---------------------------------------------------------------- the bag
   private openBag() { this.bag = true; this.emit({ t: "bag" }); }
   /** the gun at a place: the bench's numbers, and from AT.ground on the guns lying within reach */
@@ -678,27 +719,28 @@ export class Sim {
       if (inp.pick === 3) { this.scrap += JUNK_SCRAP; this.emit({ t: "scrapped", n: JUNK_SCRAP, k: "junk" }); } else { this.dropPart(this.x, this.y, p); this.picks[this.picks.length - 1].left = true; this.emit({ t: "putdown", k: PARTS[p].name, x: this.x, y: this.y }); } return;
     }
     const a = this.gunIn(i); if (!a || (inp.pick === 1 && i === j)) return; const lone = k.builds.length < 2 && !k.guns.length;
-    const set = (n: number, b: Build | null) => { if (n >= AT.ground) { const q = this.ground()[n - AT.ground]; if (b) q.gun = b; else { this.picks.splice(this.picks.indexOf(q), 1); if (this.floor === q) this.floor = null; } } else { const l = n < 2 ? k.builds : k.guns, o = n < 2 ? n : n - AT.spare; if (b) l[Math.min(o, l.length)] = b; else l.splice(o, 1); } };
+    const set = (n: number, b: Build | null) => { if (n >= AT.ground) { const q = this.ground()[n - AT.ground]; this.shut(q); if (b) q.gun = b; else { this.picks.splice(this.picks.indexOf(q), 1); if (this.floor === q) this.floor = null; } } else { const l = n < 2 ? k.builds : k.guns, o = n < 2 ? n : n - AT.spare; if (b) l[Math.min(o, l.length)] = b; else l.splice(o, 1); } };
     if (inp.pick === 1) {
       if (j > 1 && j !== AT.spare && j !== AT.spare + 1 && !(j >= AT.ground && this.gunIn(j))) return; const b = this.gunIn(j); if (!b && i < 2 && k.builds.length < 2) return;
       // into an empty place: it goes there first and leaves the old one after
       if (b) { set(i, b); set(j, a); } else { set(i, null); set(j, a); } this.emit({ t: "swap", k: gunOf(a).id });
     } else if (inp.pick === 2 || inp.pick === 3) {
       if (i >= AT.ground || (i < 2 && lone)) return; set(i, null); if (!k.builds.length) k.builds.push(k.guns.shift()!);
-      if (inp.pick === 3) { const n = a.b ? 14 : 7; for (const p of a.parts) if (k.parts.length < BAG_PARTS) k.parts.push(p); this.scrap += n; this.emit({ t: "scrapped", n, k: gunOf(a).name }); }
+      if (inp.pick === 3 && a.own) this.sendHome(a); else if (inp.pick === 3) { const n = a.b ? 14 : 7; for (const p of a.parts) if (k.parts.length < BAG_PARTS) k.parts.push(p); this.scrap += n; this.emit({ t: "scrapped", n, k: gunOf(a).name }); }
       else { this.drop("gun", this.x, this.y, 1); const q = this.picks[this.picks.length - 1]; q.gun = a; q.t = 1; this.emit({ t: "putdown", k: gunOf(a).name, x: this.x, y: this.y }); }
     } else return;
     this.sync(); const old = this.guns.map((g) => was.indexOf(g)); this.ammo = this.guns.map((g, n) => (old[n] >= 0 ? had[old[n]] ?? g.mag : g.mag)); if (held !== this.guns[this.wi]) { const n = this.guns.indexOf(held); if (n >= 0) this.wi = n; else this.reload = 0; } this.offerFloor();
   }
   private stock(): Good[] {
-    const g = this.rng, all: Good[] = [{ kind: "heal", cost: 8, name: "Bandages", line: "Restores 45 health", sold: false }, { kind: "junk", cost: 8, name: "A box of junk", line: "Three pieces for the bench", sold: false }, { kind: "refill", cost: 6, name: "Bell and gadget refill", line: "Both full again", sold: false }, { kind: "toll", cost: 12, name: "A tuning fork", line: "Your big move is ready at once", sold: false }];
-    const b = this.rollGun(); if (!b.b && g.f() < 0.5) b.parts.push(g.pick(this.junk)); const gun: Good = { kind: "gun", cost: b.b ? 20 : 12, name: gunOf(b).name, line: gunOf(b).line, gun: b, sold: false }; return [{ kind: "find", cost: 14, name: "A find of your choice", line: "Pick one of three", sold: false }, gun, ...g.shuffle(all).slice(0, 2)];
+    const g = this.rng, all: Good[] = [{ kind: "heal", cost: 12, name: "Bandages", line: "Restores 45 health", sold: false }, { kind: "refill", cost: 10, name: "Bell and gadget refill", line: "Both full again", sold: false }, { kind: "toll", cost: 18, name: "A tuning fork", line: "Your big move is ready at once", sold: false }];
+    const p = this.rollPart("chest"), junk: Good = { kind: "junk", cost: { plain: 16, good: 26, rare: 40 }[TIER_OF[p]], name: PARTS[p].name, line: PARTS[p].gun, part: p, sold: false }, b = this.rollGun(true), gun: Good = { kind: "gun", cost: (b.b ? 48 : 32) + b.parts.length * 8, name: gunOf(b).name, line: gunOf(b).line, gun: b, sold: false };
+    return [{ kind: "find", cost: 26, name: "A find of your choice", line: "Pick one of three", sold: false }, gun, junk, g.pick(all)];
   }
   /** pick: 1 to 4 buys, 5 leaves */
   private atTable(p: number) {
     const d = this.deal!; if (!p) return; if (p === 5 || !this.trader) { this.deal = null; if (this.trader) this.trader.away = true; this.emit({ t: "dealend" }); return; } const q = d[p - 1]; if (!q || q.sold || this.scrap < q.cost) return;
     this.scrap -= q.cost; q.sold = true; this.emit({ t: "traded", x: this.trader.x, y: this.trader.y, k: q.kind, n: q.cost });
-    if (q.kind === "find") this.openDraft(); else if (q.kind === "heal") this.heal(45); else if (q.kind === "junk") for (let i = 0; i < 3; i++) this.dropPart(this.x, this.y); else if (q.kind === "gun") this.takeGun(q.gun!); else if (q.kind === "refill") { this.bellCharges = this.bellMax(); if (this.gadget) this.gadgets = Math.max(this.gadgets, GADGETS[this.gadget].count + this.mods.gadgets + this.cfg.stats.gadget); } else this.charge(1);
+    if (q.kind === "find") this.openDraft(); else if (q.kind === "heal") this.heal(45); else if (q.kind === "junk") this.dropPart(this.x, this.y, q.part); else if (q.kind === "gun") this.takeGun(q.gun!); else if (q.kind === "refill") { this.bellCharges = this.bellMax(); if (this.gadget) this.gadgets = Math.max(this.gadgets, GADGETS[this.gadget].count + this.mods.gadgets + this.cfg.stats.gadget); } else this.charge(1);
     if (d.every((o) => o.sold)) { this.trader.used = true; this.deal = null; this.emit({ t: "dealend" }); }
   }
   private onHit(f: FoeE, dm: number, a: number, how: "shot" | "blade", w: Gun | null, s: Shot) {
@@ -768,9 +810,11 @@ export class Sim {
   autoGadget(k: GadgetId): { x: number; y: number } {
     const G = GADGETS[k];
     let f: FoeE | null = null, bv = 0; if (k !== "smoke") this.near(this.x, this.y, G.throwR + 1, (q) => { let n = 0; this.near(q.x, q.y, 1.8, () => n++); if (n > bv) { bv = n; f = q; } });
-    const q = f as FoeE | null; const a = q ? datan2(q.y - this.y, q.x - this.x) : this.face; const d = q ? Math.min(G.throwR, Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2)) : k === "smoke" ? 0.1 : G.throwR * 0.6; 
+    const q = f as FoeE | null; const a = q ? datan2(q.y - this.y, q.x - this.x) : this.face; let d = q ? Math.min(G.throwR, Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2)) : k === "smoke" ? 0.1 : G.throwR * 0.6; d = Math.max(d, this.clearOf(k));
     return { x: this.x + dcos(a) * d, y: this.y + dsin(a) * d };
   }
+  /** the nearest a tapped throw comes down, so that you never set yourself alight, m */
+  clearOf(k: GadgetId): number { return k === "firebomb" ? 2.6 + 0.4 : 0; }
   private useGadget(inp: Input) {
     const k = this.gadget!, G = GADGETS[k];
     if (k === "medkit") { if (this.hp >= this.maxHp - 1) return; this.gadgets--; this.heal(40); this.emit({ t: "gadget", k, x: this.x, y: this.y }); if (this.kit.gadget) this.burst(this.kit.gadget, this.x, this.y, 1); return; }
@@ -841,17 +885,17 @@ export class Sim {
     if (by !== "acid") this.noise(x, y, 28, "gun", 2, 2.5, 0.045, {});
     const got = this.count(() => this.near(x, y, R, (f, d2) => { const d = Math.sqrt(d2); this.hurtFoe(f, dmg * (1 - 0.5 * Math.min(1, d / R)), haz ? "hazard" : "blast", datan2(f.y - y, f.x - x), haz, 2.4 - Math.min(1, d / R)); }));
     if (by !== "acid") { if (got >= 7) this.trick("house", x, y); if (got >= 7 && this.due("encore", 10)) { this.bellCharges = Math.max(this.bellCharges, Math.min(this.bellMax(), this.bellCharges + 1)); this.charge(0.2); this.emit({ t: "encore", x, y, n: got }); } if (got >= 5 && this.bells.some((q) => inside(q.x - x, q.y - y, 3.8))) this.trick("dinner", x, y); if (by === "car" && got >= 6) this.trick("alarm", x, y); }
-    const pd = Math.sqrt((this.x - x) ** 2 + (this.y - y) ** 2); if (pd < R + 0.2 && this.iT <= 0) this.damage((by === "acid" ? 15 : by === "drum" || by === "car" ? 26 : 0) * (1 - 0.6 * (pd / R)), null, by === "acid" ? "acid" : "boom", { x, y });
+    const pd = Math.sqrt((this.x - x) ** 2 + (this.y - y) ** 2); if (pd < R + 0.2 && this.iT <= 0) this.damage((by === "acid" ? 15 : by === "drum" || by === "car" ? 26 : by === "mine" ? OWN.mine : 0) * (1 - 0.6 * (pd / R)), null, by === "acid" ? "acid" : "boom", { x, y });
     for (const a of this.allies) if (!a.dead && inside(a.x - x, a.y - y, R * 0.8)) a.hp -= 14;
     if (by === "acid") return;
     for (const h of this.haz) if (h.k === "wall" && !h.st && inside(h.x - x, h.y - y, R + 0.4)) this.breach(h);
     for (const h of this.haz) { const d = Math.sqrt((h.x - x) ** 2 + (h.y - y) ** 2); if (d < R + (h.k === "car" ? 1.6 : 0.4)) { const was = h.st; this.hurtHaz(h, 60, 0.12 + d * 0.03); if (was !== h.st && (h.k !== "car" || h.st === 3)) h.lit = true; } }
   }
-  fire(x: number, y: number, r: number, secs: number, dps: number, haz = false) { this.fires.push({ x, y, r, until: this.t + secs * this.mods.fireTime * (this.cfg.ringer === "ash" ? 1.2 : 1), dps: dps * this.mods.fireDmg, haz }); this.emit({ t: "fire+", x, y, r, n: this.fires[this.fires.length - 1].until - this.t }); }
+  fire(x: number, y: number, r: number, secs: number, dps: number, haz = false) { this.fires.push({ x, y, r, until: this.t + secs * this.mods.fireTime * (this.cfg.ringer === "ash" ? 1.2 : 1), dps: dps * this.mods.fireDmg, haz, ...(!haz && inside(x - this.x, y - this.y, r) ? { spare: this.t + OWN.spare } : {}) }); this.emit({ t: "fire+", x, y, r, n: this.fires[this.fires.length - 1].until - this.t }); }
   private stepFires() {
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const q = this.fires[i]; if (this.t >= q.until) { this.fires.splice(i, 1); continue; }
-      if (this.tick % 6 === i % 6) { this.near(q.x, q.y, q.r - 0.3, (f) => { this.hurtFoe(f, q.dps * 0.2, "fire", null, q.haz); if (!f.dead) this.ignite(f, 9, 2); }); if (inside(q.x - this.x, q.y - this.y, q.r)) this.damage(1.9, null, "fire", q); for (const h of this.haz) if (h.k !== "crane" && h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && inside(h.x - q.x, h.y - q.y, q.r + (h.k === "oil" ? 2 : 0.3))) this.hurtHaz(h, h.k === "oil" ? 99 : 4, 0); }
+      if (this.tick % 6 === i % 6) { this.near(q.x, q.y, q.r - 0.3, (f) => { this.hurtFoe(f, q.dps * 0.2, "fire", null, q.haz); if (!f.dead) this.ignite(f, 9, 2); }); if (!inside(q.x - this.x, q.y - this.y, q.r)) q.spare = 0; else if (!(q.spare && this.t < q.spare)) this.damage(1.9, null, "fire", q); for (const h of this.haz) if (h.k !== "crane" && h.k !== "cable" && h.k !== "wall" && h.k !== "hydrant" && inside(h.x - q.x, h.y - q.y, q.r + (h.k === "oil" ? 2 : 0.3))) this.hurtHaz(h, h.k === "oil" ? 99 : 4, 0); }
     }
     if (this.tick % 15 === 0) for (const f of this.foes) if (f.burn > 0 && !f.dead && this.rng.f() < 0.2) { const R = this.chimes.has("fire") ? 2.2 : 1.05; this.near(f.x, f.y, R, (o) => { if (o !== f && o.burn <= 0 && this.rng.f() < 0.5) this.ignite(o); }); }
   }
@@ -983,7 +1027,7 @@ export class Sim {
   private stepShots() {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]; s.age += DT; s.life -= DT; let gone = false; if (s.gun?.home && !s.foe && s.k !== "lob") this.bend(s, s.gun.home);
-      if (s.k === "lob") { s.x += s.vx * DT; s.y += s.vy * DT; if (s.life <= 0) { const g = s.gun; if (g) this.near(s.x, s.y, s.blast * this.mods.blastR, (f) => { f.by = g; f.byT = this.t; }); this.blast(s.x, s.y, s.blast, s.dmg, "thumper"); gone = true; if (s.gun) this.landed(s, s.gun); } }
+      if (s.k === "lob") { s.x += s.vx * DT; s.y += s.vy * DT; if (s.life <= 0) { s.x = s.tx; s.y = s.ty; } if (s.life <= 0 && inside(s.x - this.x, s.y - this.y, this.ownR(s.gun ?? undefined))) { gone = true; this.thud(s, s.gun); } else if (s.life <= 0) { const g = s.gun; if (g) this.near(s.x, s.y, s.blast * this.mods.blastR, (f) => { f.by = g; f.byT = this.t; }); this.blast(s.x, s.y, s.blast, s.dmg, "thumper"); gone = true; if (s.gun) this.landed(s, s.gun); } }
       else {
         const sp = Math.sqrt(s.vx * s.vx + s.vy * s.vy) * DT, n = Math.max(1, Math.ceil(sp / 0.45));
         for (let q = 0; q < n && !gone; q++) {
@@ -1015,7 +1059,7 @@ export class Sim {
   private sense(f: FoeE, d: number, dx: number, dy: number): boolean {
     const keen = f.st === St.lure && f.prio < 2 && this.quietT < 3 && !this.on("fog"); // whoever follows the shots is looking for you
     if (this.veiled) return false; if (this.inSmoke(this.x, this.y)) return d < 1.4;
-    const step = this.mag === 2 || this.dashT > 0 ? PLAYER.runHear * this.mods.quietStep : this.mag === 1 ? PLAYER.creepHear * this.mods.quietStep : 0.9;
+    const st = this.mods.quietStep * (this.cfg.stats.step ?? 1), step = this.mag === 2 || this.dashT > 0 ? PLAYER.runHear * st : this.mag === 1 ? PLAYER.creepHear * st : 0.9;
     const soft = this.mag <= 1 && this.dashT <= 0, back = soft && this.behind(f), hr = step * f.d.hear * (this.twist === "echo" ? 1.25 : 1) * (this.on("downpour") ? 0.6 : 1) * (f.st === St.sleep ? (soft ? 0.4 : 0.6) : back ? 0.4 : 1); // a careful step behind someone goes unheard
     if (keen && d < 14) return true; if (d > Math.max(hr, f.d.sight)) return false;
     const see = this.los(f.x, f.y, this.x, this.y);
@@ -1056,7 +1100,7 @@ export class Sim {
       if (f.st !== St.hunt && f.st !== St.wind && this.tick % 4 === f.id % 4 && d < 26) {
         const lured = f.st === St.lure && f.prio >= 2.4;
         if ((!lured || d < 1.5) && this.sense(f, d, dx, dy)) { if (f.st === St.sleep || f.st === St.idle) { this.quietRun = 0; this.emit({ t: "notice", x: f.x, y: f.y, k: f.k, id: f.id }); } f.st = St.hunt; f.lost = 0; f.tgt = 0; if (f.k === "crier" && f.cd <= 0) { f.st = St.wind; f.t = f.d.wind; this.emit({ t: "wind", x: f.x, y: f.y, k: f.k, id: f.id }); } }
-        else if (!lured) for (const a of this.allies) if (a.found && !a.dead && !a.safe && inside(a.x - f.x, a.y - f.y, f.d.sight + 1) && this.los(f.x, f.y, a.x, a.y)) { f.st = St.hunt; f.lost = 0; f.tgt = a.id; break; }
+        else if (!lured) for (const a of this.allies) if (a.found && !a.mate && !a.dead && !a.safe && inside(a.x - f.x, a.y - f.y, f.d.sight + 1) && this.los(f.x, f.y, a.x, a.y)) { f.st = St.hunt; f.lost = 0; f.tgt = a.id; break; }
       }
       if (f.k === "echo" && f.ai === 1) { f.aiT -= DT; if (f.aiT <= 0) { f.ai = 0; this.noise(f.x, f.y, 17, "echo", 3.1, 2.6, 0.02, {}); this.emit({ t: "echo", x: f.x, y: f.y, r: 17 }); } }
       if (f.k === "mender" && f.cd <= 0 && this.corpses.length) { const c = this.corpses.find((q) => this.t - q.t < 14 && this.t - q.t > 1 && inside(q.x - f.x, q.y - f.y, 6)); if (c) { this.corpses.splice(this.corpses.indexOf(c), 1); const n = this.addFoe(c.k === "mender" ? "drifter" : c.k, c.x, c.y, St.hunt); if (n) { n.hp *= 0.5; n.stun = 0.8; } f.cd = 3.2; f.stun = 0.5; this.emit({ t: "raise", x: c.x, y: c.y, id: f.id }); } }
@@ -1077,9 +1121,9 @@ export class Sim {
           break;
         }
         case St.hunt: {
-          let tx = this.x, ty = this.y, td = d, ally: Ally | null = null;
+          let tx = this.x, ty = this.y, td = d, ally: Ally | null = null; const pal = this.mate; if (pal && !pal.dead && !f.tgt && d > 2.6 && this.tick % 12 === f.id % 12 && inside(pal.x - f.x, pal.y - f.y, 1.7)) f.tgt = pal.id; // whoever is after you may turn on them on the way
           if (f.tgt) { ally = this.allies.find((a) => a.id === f.tgt && !a.dead && !a.safe) ?? null; if (!ally) f.tgt = 0; else { tx = ally.x; ty = ally.y; td = Math.sqrt((tx - f.x) ** 2 + (ty - f.y) ** 2); if (d < td - 1.5) { f.tgt = 0; ally = null; tx = this.x; ty = this.y; td = d; } } }
-          if (this.tick % 6 === f.id % 6) { if ((this.quietT < 3 && d < 18 && !ally) || (td < 9 && (ally || this.sense(f, d, dx, dy) || (d < 7 && this.los(f.x, f.y, tx, ty) && !this.inSmoke(this.x, this.y))))) f.lost = 0; else f.lost += DT * 6; if (f.lost > (d > 14 ? 2.5 : 5)) { f.st = St.idle; f.t = 1; f.lost = 0; break; } }
+          if (this.tick % 6 === f.id % 6) { if ((this.quietT < 3 && d < 18 && !ally) || (td < 9 && ((ally && !ally.mate) || this.sense(f, d, dx, dy) || (d < 7 && this.los(f.x, f.y, tx, ty) && !this.inSmoke(this.x, this.y))))) f.lost = 0; else f.lost += DT * 6; if (f.lost > (d > 14 ? 2.5 : 5)) { f.st = St.idle; f.t = 1; f.lost = 0; break; } }
           const ranged = f.k === "gob"; const reach = ranged ? f.d.reach : f.d.reach + PLAYER.r;
           if (td < reach && f.cd <= 0 && (!ranged || (td > 1.5 && this.los(f.x, f.y, tx, ty)))) { f.st = St.wind; f.t = f.d.wind; f.wa = datan2(ty - f.y, tx - f.x); this.emit({ t: "wind", x: f.x, y: f.y, k: f.k, id: f.id }); break; }
           if (ranged && td < 5 && td > 1) { f.vx += ((-(tx - f.x) / td) * sp * 0.8 - f.vx) * 0.15; f.vy += ((-(ty - f.y) / td) * sp * 0.8 - f.vy) * 0.15; } else if (f.k === "low" && td > 1.5 && td < 4.5) this.follow(f, this.playerField, sp * 1.5, tx, ty, 0.5);
@@ -1183,7 +1227,7 @@ export class Sim {
       if (a.dead || a.safe) continue; a.hurtT += DT; a.cd -= DT;
       const d = Math.sqrt((a.x - this.x) ** 2 + (a.y - this.y) ** 2);
       if (!a.found) { if (d < 2.2) { a.found = true; this.emit({ t: "found", x: a.x, y: a.y, k: a.k }); if (a.k !== "ringer") this.beat(9); this.noise(a.x, a.y, 9, "gun", 1.6, 2, 0.02, {}); if (a.k === "ringer") this.sc.side += 150 * this.mult; } else continue; }
-      const sp = a.k === "dog" ? 5.4 : a.k === "ringer" ? 4.5 : 3.7;
+      const sp = a.k === "dog" ? 5.4 : a.mate ? 4.9 : a.k === "ringer" ? 4.5 : 3.7;
       if (d > 2.1) {
         const cx = Math.floor(a.x), cy = Math.floor(a.y); let bv = this.playerField[cy * this.w + cx], bx = 0, by = 0;
         for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { if ((!ox && !oy) || this.sol(cx + ox, cy + oy) || (ox && oy && (this.sol(cx + ox, cy) || this.sol(cx, cy + oy)))) continue; const v = this.playerField[(cy + oy) * this.w + cx + ox]; if (v < bv) { bv = v; bx = ox; by = oy; } }
@@ -1192,11 +1236,49 @@ export class Sim {
       if (this.tick % 30 === 0) this.keepUp(a, d);
       for (const o of this.allies) if (o !== a && !o.dead && inside(o.x - a.x, o.y - a.y, 0.7)) { const q = o.x - a.x || 0.01; a.x -= q > 0 ? 0.02 : -0.02; }
       this.keepOut(a);
-      if (a.k.startsWith("survivor") && this.tick % 24 === 0 && a.sp > 1) this.noise(a.x, a.y, 5.5, "gun", 1.4, 1.2, 0.0008, {});
+      if (a.k.startsWith("survivor") && !a.mate && this.tick % 24 === 0 && a.sp > 1) this.noise(a.x, a.y, 5.5, "gun", 1.4, 1.2, 0.0008, {});
       if (a.k === "ringer" && a.cd <= 0) { let f: FoeE | null = null, bd = 99; this.near(a.x, a.y, 9, (q, d2) => { if (d2 < bd && (q.st === St.hunt || q.st === St.wind) && this.los(a.x, a.y, q.x, q.y)) { bd = d2; f = q; } }); if (f) { const q = f as FoeE; a.cd = 0.55; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, 17 * this.cfg.stats.dmg, "shot", a.face, false, 0.3); } }
       if (a.k === "dog" && this.tick % 30 === 0) { let c: { x: number; y: number } | null = null, bd = 1e9; for (const q of this.caches) if (!q.open && !q.sealed) { const D = (q.x - this.x) ** 2 + (q.y - this.y) ** 2; if (D < bd) { bd = D; c = q; } } this.marker = c ? { x: (c as { x: number; y: number }).x, y: (c as { x: number; y: number }).y, k: "cache" } : null; }
-      if (a.hp <= 0 && a.k !== "dog") { a.dead = true; this.emit({ t: "allydown", x: a.x, y: a.y, k: a.k }); }
+      if (a.hp <= 0 && a.k !== "dog") { a.dead = true; if (a.mate) this.mateFalls(a); else this.emit({ t: "allydown", x: a.x, y: a.y, k: a.k }); }
+      else if (a.mate) this.stepMate(a);
     }
+  }
+
+  /** Someone from home gets on. They make no sound of their own and nobody quiet takes notice of them. */
+  private joinMate(m: Mate) {
+    const o = this.landing(this.x - dcos(this.face) * 1.3, this.y - dsin(this.face) * 1.3), hp = Math.round((80 + m.lv * 5) * this.cfg.stats.hp);
+    this.mate = { id: this.nid++, k: m.look, x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp, max: hp, found: true, safe: false, dead: false, cd: 3, sp: 0, hurtT: 9, mate: m.trade, lv: m.lv, name: m.name, gave: 0 }; this.allies.push(this.mate);
+    if (m.trade === "lookout") this.early = LOOKOUT.warn(m.lv); if (m.trade === "hauler") this.kit.sack ??= { parts: [], guns: [] }; else delete this.kit.sack;
+  }
+  private mateFalls(a: Ally) {
+    this.emit({ t: "matedown", x: a.x, y: a.y, k: a.name }); this.early = 0; this.spots = []; const s = this.kit.sack; if (!s) return; delete this.kit.sack; // what a hauler carried lies in the street
+    for (const p of s.parts) { this.drop("part", a.x, a.y, 1); this.picks[this.picks.length - 1].part = p; } for (const b of s.guns) { this.drop("gun", a.x, a.y, 1); this.picks[this.picks.length - 1].gun = b; }
+  }
+  private stepMate(a: Ally) {
+    const lv = a.lv ?? 1; if (a.hurtT > 6 && a.hp < a.max && this.tick % 30 === 0) a.hp = Math.min(a.max, a.hp + a.max * 0.015);
+    if (this.over || a.cd > 0) return;
+    if (a.mate === "gunner") {
+      let f: FoeE | null = null, bd = 99; this.near(a.x, a.y, GUNNER.reach, (q, d2) => { if (d2 < bd && (q.st === St.hunt || q.st === St.wind) && this.los(a.x, a.y, q.x, q.y)) { bd = d2; f = q; } }); const q = f as FoeE | null; if (!q) { a.cd = 0.2; return; }
+      a.cd = GUNNER.every; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, GUNNER.hit(lv) * this.cfg.stats.dmg, "shot", a.face, false, 0.2);
+    } else if (a.mate === "medic") {
+      a.cd = 0.5; if (this.hurtT < MEDIC.calm || this.hp >= this.maxHp - 1 || this.hp <= 0 || (a.gave ?? 0) >= MEDIC.most(lv) || !inside(a.x - this.x, a.y - this.y, 6) || this.pressed(7)) return;
+      a.cd = MEDIC.every; a.gave = (a.gave ?? 0) + MEDIC.heal; this.heal(MEDIC.heal);
+    } else if (a.mate === "lookout") { a.cd = 0.5; this.lookAround(LOOKOUT.sight(lv)); }
+    else if (a.mate === "bellhop") {
+      a.cd = 0.5; if (this.bells.length || this.tramHere) return; let n = 0, cx = 0, cy = 0; this.near(this.x, this.y, BELLHOP.reach, (q) => { if ((q.st === St.hunt || q.st === St.wind) && !q.d.boss) { n++; cx += q.x; cy += q.y; } }); if (n < BELLHOP.crowd) return;
+      // behind the crowd, so that it turns round
+      const w = datan2(cy / n - this.y, cx / n - this.x), o = this.landing(this.x + dcos(w) * BELLHOP.away, this.y + dsin(w) * BELLHOP.away); if (inside(o.x - this.x, o.y - this.y, 5)) return;
+      a.cd = BELLHOP.every(lv); a.face = datan2(o.y - a.y, o.x - a.x); a.gave = (a.gave ?? 0) + 1; this.thrown.push({ id: this.nid++, k: "bell", bell: "hand", x: a.x, y: a.y, sx: a.x, sy: a.y, tx: o.x, ty: o.y, t: 0, T: 0.55, small: true }); this.emit({ t: "matebell", x: a.x, y: a.y, k: a.name });
+    } else a.cd = 1;
+  }
+  /** What a lookout sees goes on the map. Now and then they point out one good thing you have not been to: a gun first, then a box. */
+  private lookAround(R: number) {
+    this.spots = []; let best: { x: number; y: number } | null = null, bv = 1e9, key = "", kind = ""; const at = (x: number, y: number) => inside(x - this.x, y - this.y, R), want = (x: number, y: number, id: string, k: string, w: number) => { const v = Math.sqrt((x - this.x) ** 2 + (y - this.y) ** 2) + w; if (v < bv && !this.called.has(id)) { bv = v; best = { x, y }; key = id; kind = k; } };
+    for (const f of this.foes) if (!f.dead && f.k !== "nest" && this.spots.length < 60 && at(f.x, f.y)) this.spots.push({ x: f.x, y: f.y, k: "foe" });
+    for (const c of this.caches) if (!c.open && !c.sealed && at(c.x, c.y)) { this.spots.push({ x: c.x, y: c.y, k: "loot" }); want(c.x, c.y, `c${Math.floor(c.x)}.${Math.floor(c.y)}`, "cache", 12); }
+    for (const q of this.picks) if ((q.k === "gun" || q.k === "part") && at(q.x, q.y)) { this.spots.push({ x: q.x, y: q.y, k: "loot" }); if (q.k === "gun") want(q.x, q.y, `g${q.id}`, "gun", 0); }
+    if (this.marker || !best || this.t < this.calledT || this.pressed(9)) return; const b = best as { x: number; y: number }; this.called.add(key); this.calledT = this.t + 25;
+    if (inside(b.x - this.x, b.y - this.y, 6)) return; this.marker = { x: b.x, y: b.y, k: "cache" }; this.emit({ t: "spotted", x: b.x, y: b.y, k: kind });
   }
 
   /** A friend who gets nowhere for two seconds is set straight on its cell; after six, out of sight, it catches up. */
@@ -1237,7 +1319,7 @@ export class Sim {
     const l = this.last;
     if (l && this.t > l.until) { this.last = null; this.emit({ t: "lastgone", x: l.x, y: l.y }); }
     else if (l && inside(l.x - this.x, l.y - this.y, 1.6) && !this.carry) {
-      this.last = null; const g = this.rng, ids = Object.keys(WEAPONS) as WeaponId[], a = g.pick(ids), gun = merge(plain(a), plain(g.pick(ids.filter((w) => w !== a)))); this.dropGun(l.x, l.y, gun); this.emit({ t: "lastopen", x: l.x, y: l.y });
+      this.last = null; const [a, b] = rollPair(this.rng, this.cfg.spec.line, "lead", this.kit.builds.flatMap((q) => q.parts), this.cfg.ranked); this.either(l.x, l.y, this.more(true) ? { gun: this.rollGun(true) } : { part: a }, { part: b }); this.emit({ t: "lastopen", x: l.x, y: l.y });
       const e = this.edge(15); if (e) for (let left = this.hordeSize(Math.floor(this.stir)) * 0.5; left > 0; left -= 14) this.spawnPack(Math.min(14, left), e, true);
     }
     const p = this.pushes; if (!p || this.tramAt < 0) return; const line = this.cfg.spec.line, wait = this.tramAt - p.at, k = Math.min(1, wait / 24), due = [2, 9, 16][p.n];
@@ -1251,7 +1333,7 @@ export class Sim {
     }
   }
   private stepSites() {
-    let left = 0, total = 0; stepJob(this);
+    let left = 0, total = 0; stepJob(this); if (this.md) stepPlay(this, this.md);
     for (const s of this.sites) {
       if (!s.side) total++;
       const d2 = (s.x - this.x) ** 2 + (s.y - this.y) ** 2, close = d2 < 2.1 * 2.1;
@@ -1277,11 +1359,11 @@ export class Sim {
           if (this.carry) { s.x = this.x; s.y = this.y; if (inside(this.x - this.zone.exit.x, this.y - this.zone.exit.y, 3)) { this.carry = false; s.done = true; this.emit({ t: "cellhome", x: this.x, y: this.y }); } else if (this.tick % 30 === 0) this.noise(this.x, this.y, 7, "gun", 1.6, 1.4, 0.005, {}); }
           else if (d2 < 1.3 * 1.3 && this.t > s.on) { this.carry = true; if (!this.gatherN++) this.beat(3); /* only the first lift draws a crowd, so putting it down to fight is never punished */ this.emit({ t: "carry", x: this.x, y: this.y }); } break;
         }
-        case "survivor": { const i = this.sites.filter((q) => q.k === "survivor").indexOf(s), a = this.allies.filter((q) => q.k.startsWith("survivor"))[i]; if (!a || a.dead) { s.done = true; this.lost++; } else if (a.found && inside(a.x - this.zone.exit.x, a.y - this.zone.exit.y, 5.2)) { s.done = true; a.safe = true; this.rescued++; this.sc.job += 200 * this.mult; this.emit({ t: "safe", x: a.x, y: a.y }); } break; }
+        case "survivor": { const i = this.sites.filter((q) => q.k === "survivor").indexOf(s), a = this.allies.filter((q) => q.k.startsWith("survivor") && !q.mate)[i]; if (!a || a.dead) { s.done = true; this.lost++; } else if (a.found && inside(a.x - this.zone.exit.x, a.y - this.zone.exit.y, 5.2)) { s.done = true; a.safe = true; this.rescued++; this.sc.job += 200 * this.mult; this.emit({ t: "safe", x: a.x, y: a.y }); } break; }
         case "nest": case "marked": case "boss": { const f = this.foes.find((q) => q.id === s.foe); if (!f || f.dead) { s.done = true; if (s.k === "nest") this.emit({ t: "nestdown", x: s.x, y: s.y }); } else { s.x = f.x; s.y = f.y; } break; }
       }
     }
-    if (!this.jobDone && this.job !== "endless") {
+    if (!this.jobDone && this.job !== "endless" && !this.md) {
       if (this.job === "gather" && !this.spent && this.tick % 30 === 0 && this.haz.every((h) => h.k === "cable" || h.k === "wall" || h.k === "hydrant" || (h.k === "car" ? h.st > 3 : h.k === "gas" ? h.st > 1 : h.st > 0))) { this.spent = true; this.emit({ t: "spent" }); }
       if (this.job === "gather") { if (this.gatherN >= this.gatherGoal) this.finishJob(true); }
       else if (total && !this.sites.some((s) => !s.side && !s.done)) this.finishJob(this.job !== "escort" || this.rescued > 0);
@@ -1289,12 +1371,14 @@ export class Sim {
     // caches
     for (const c of this.caches) if (!c.open && inside(c.x - this.x, c.y - this.y, 1.35)) {
       c.p += DT; if (c.p < 0.4) continue; c.open = true; this.sc.caches += 40 * this.mult; this.emit({ t: "cache", x: c.x, y: c.y, k: c.k });
-      this.dropPart(c.x, c.y); if (c.sealed === false || c.k === "find" ? this.rng.f() < (c.sealed === false ? 0.8 : 0.45) : this.rng.f() < 0.12) this.dropGun(c.x, c.y);
+      const P = this.plan, big = c.sealed === false || c.k === "find", all = this.cfg.ranked, held = [...this.kit.parts, ...this.kit.builds.flatMap((b) => b.parts)];
+      if (this.more() && (big || this.rng.f() < P.crate)) { const [a, b] = rollPair(this.rng, this.cfg.spec.line, big ? "chest" : "street", held, all); this.sinceJunk = 0; this.junkN++; if (big) this.either(c.x, c.y, { part: a }, { part: b }); else this.drop("part", c.x, c.y, 1), (this.picks[this.picks.length - 1].part = a); }
+      if (this.more(true) && big && this.rng.f() < (c.sealed === false ? P.gunWall : P.gunChest)) this.dropGun(c.x, c.y);
       if (c.k === "meds") { this.heal(24); this.meds += 2; } else if (c.k === "find") { this.openDraft(); this.drop("bronze", c.x, c.y, 1); } else { this.drop("scrap", c.x, c.y, this.rng.int(5, 8)); if (this.rng.f() < 0.4) this.drop("bronze", c.x, c.y, 1); }
     }
     this.stepFinale();
     // the tram home
-    if (this.exitOpen && this.job !== "endless") {
+    if (this.exitOpen && this.job !== "endless" && !this.md) {
       const e = this.zone.exit, at = inside(e.x - this.x, e.y - this.y, 3);
       if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 13.5 : this.job === "cell" ? 18 : 24) /* a fresh cell brings the tram sooner */; this.pushes = { at: this.t, from: [], n: 0 }; this.noise(e.x, e.y, 34, "tram", 2.3, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
       else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 17; this.nearTram = false; this.doorT = 0; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at && this.owed) { this.owed--; this.owedT = 0; this.offer(); return; } if (at) { this.over = "cleared"; this.sc.job *= 1 + this.doorBonus; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.doorBonus = 0; this.pushes = null; this.emit({ t: "tramgone" }); } }
@@ -1305,15 +1389,15 @@ export class Sim {
   // ================================================================ Stir, waves, events
   private stepStir() {
     const endless = this.job === "endless";
-    let floor = endless ? Math.min(5, this.t / 95) : 0;
+    let floor = endless && !this.md ? Math.min(5, this.t / 95) : 0;
     this.stir += DT * (endless ? 0.006 : 0.013) * this.mods.stirGain;
     if (this.quietT > 4 && !this.on("restless")) this.stir = Math.max(Math.floor(this.stir) + 0.001, this.stir - DT * 0.02);
     if (this.stir < floor) this.stir = floor; if (this.stir > 5.99) this.stir = 5.99;
     const b = Math.min(5, Math.floor(this.stir));
-    while (this.stirBell < b) { this.stirBell++; this.emit({ t: "stir", n: this.stirBell }); if (this.job !== "boss") this.spawnPack(this.cfg.spec.line < 2 ? 5 : this.cfg.spec.line < 3 ? 7 : 10); if (this.chimes.has("loud")) { this.bellCharges = Math.max(this.bellCharges, this.bellMax()); this.gadgets = Math.max(this.gadgets, this.gadget ? GADGETS[this.gadget].count : 0); } if (this.stirBell === 5 && this.job !== "boss" && this.sextonAt < 0) this.sextonAt = this.t + 5; }
+    while (this.stirBell < b) { this.stirBell++; this.emit({ t: "stir", n: this.stirBell }); if (this.job !== "boss" && (!this.md || this.md.junk)) this.spawnPack(this.cfg.spec.line < 2 ? 5 : this.cfg.spec.line < 3 ? 7 : 10); if (this.chimes.has("loud")) { this.bellCharges = Math.max(this.bellCharges, this.bellMax()); this.gadgets = Math.max(this.gadgets, this.gadget ? GADGETS[this.gadget].count : 0); } if (this.stirBell === 5 && this.job !== "boss" && !this.md && this.sextonAt < 0) this.sextonAt = this.t + 5; }
     this.stirMax = Math.max(this.stirMax, this.stir);
     if (this.sextonAt > 0 && this.t > this.sextonAt) { this.sextonAt = -2; const e = this.edge(20); if (e) { const f = this.addFoe("sexton", e.x, e.y, St.hunt); if (f) { f.hp = f.max = Math.round(f.max * 0.7); this.emit({ t: "boss", x: e.x, y: e.y, k: "sexton", id: f.id }); } } }
-    const extra = endless ? 0.8 + this.t / 500 : this.tramAt > 0 ? 1.6 : 1;
+    const extra = endless && !this.md ? 0.8 + this.t / 500 : this.tramAt > 0 ? 1.6 : 1;
     const trickle = this.stepHorde(b, extra) * calm(this) * TRICKLE * (this.twist === "full" ? 0.4 : 1) * (this.first && this.t < 25 ? 0.35 : 1); this.stepDen();
     this.waveB += trickle * STIR_WAVE[b] * DT * (1 + Math.min(0.5, this.cfg.spec.line * 0.02)) * extra * (this.foes.length > 120 ? 0.45 : 1);
     if (this.waveB >= this.packNeed) { this.spawnPack(this.packNeed); this.waveB = 0; this.packNeed = this.rng.range(8, 13 + b * 2.6); if (b >= 4) this.spawnPack(this.packNeed * 0.5); }
@@ -1325,23 +1409,23 @@ export class Sim {
   }
   /** Fights come in waves with a breath between them: a trickle, a horde with a warning and a side it comes from, then quiet. Returns how much of the trickle runs. */
   private stepHorde(b: number, extra: number): number {
-    const h = this.horde; h.t += DT; if (this.job === "boss" || this.over) return 1;
+    const h = this.horde; h.t += DT; if (this.md) return this.md.junk ? 1 : this.md.quiet ? 0.25 : this.md.bosses ? 0.5 : 0; if (this.job === "boss" || this.over) return 1;
     if (h.st === 0) {
       this.hordeB += DT * calm(this) * (0.8 + 0.12 * b) * (this.job === "endless" ? 1.3 : 1);
-      if (this.first && !this.hordes ? this.t < 75 && !this.sites.some((q) => !q.side && q.done) : this.hordeB < this.hordeDue) return 1; if (this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
-      this.hordeB = 0; this.hordeDue = this.twist === "open" ? this.rng.range(25, 31) : this.rng.range(24, 48); h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; h.gun = this.cfg.spec.line > 1 ? this.rollGun() : null; h.two = null;
+      if (this.first && !this.hordes ? this.t < 75 && !this.sites.some((q) => !q.side && q.done) : this.hordeB < this.hordeDue - this.early) return 1; if (this.tramAt > 0 || this.foes.length > 150 || this.carry) return 1; const e = this.edge(17, true); if (!e) return 1; this.refuel(e);
+      this.hordeB = 0; this.hordeDue = this.twist === "open" ? this.rng.range(25, 31) : this.rng.range(24, 48); h.st = 1; h.t = 0; h.x = e.x; h.y = e.y; h.gun = this.leads < this.plan.leads && this.more(true) && this.rng.f() < this.plan.lead ? this.rollGun(true) : null; if (h.gun) { this.leads++; this.gunN++; } h.two = null;
       if (this.twist === "ends") { const way = datan2(e.y - this.y, e.x - this.x); let bv = 1.6; for (const q of this.zone.edges) if (!inside(q.x - this.x, q.y - this.y, 14)) { const v = Math.abs(angDiff(way, datan2(q.y - this.y, q.x - this.x))) - Math.sqrt((q.x - this.x) ** 2 + (q.y - this.y) ** 2) * 0.02; if (v > bv) { bv = v; h.two = q; } } }
       this.emit({ t: "horde", x: e.x, y: e.y, n: 6, k: h.gun ? gunOf(h.gun).name : "", ...(h.two ? { a: h.two.x, r: h.two.y } : {}) }); return 0.3;
     }
     if (h.st === 1) {
-      if (h.t < 6) return 0.3; h.st = 2; h.t = 0; this.hordes++; const line = this.cfg.spec.line, size = this.hordeSize(b), first = this.nid; let k = 0; for (let left = size * extra; left > 0; left -= 14) this.spawnPack(Math.min(14, left), h.two && k++ % 2 ? h.two : h);
+      if (h.t < 6 + this.early) return 0.3; h.st = 2; h.t = 0; this.hordes++; const line = this.cfg.spec.line, size = this.hordeSize(b), first = this.nid; let k = 0; for (let left = size * extra; left > 0; left -= 14) this.spawnPack(Math.min(14, left), h.two && k++ % 2 ? h.two : h);
       if (b >= 3) this.spawnPack(size * 0.35); const pack = this.foes.filter((f) => f.id >= first); h.lead = 0; if (h.gun && pack.length) { const f = pack.find((q) => q.k === "drifter" || q.k === "skitter") ?? pack[0]; this.crown(f, h.gun); h.lead = f.id; }
       for (const f of pack) if (f.k === "drifter") { f.sp *= 1.15; if (line > 2 && this.rng.f() < 0.25 + b * 0.06) f.sp *= 1.3; } // some of them run
       h.ids = pack.map((f) => f.id); h.size = h.ids.length; this.emit({ t: "hordein", x: h.x, y: h.y, n: h.size }); return 0.2;
     }
     if (h.st === 2) {
       let led = h.lead > 0; if (this.tick % 10 === 0) { const live = new Set<number>(); for (const f of this.foes) live.add(f.id); h.n = 0; for (const i of h.ids) if (live.has(i)) h.n++; if (h.lead && !live.has(h.lead)) h.lead = -1; led = h.lead > 0; } const won = h.t > 2 && h.n <= h.size * (led || !h.lead ? 0.35 : 0.55); if (!won && h.t < 40) return 0.25;
-      h.st = 3; h.t = 0; h.ids = []; if (won) { this.sc.side += 90 * this.mult; this.heal(15); this.charge(0.12); this.drop("scrap", this.x, this.y, 12); this.dropPart(this.x, this.y); this.dropPart(this.x, this.y); } this.emit({ t: "lull", x: this.x, y: this.y, n: won ? 90 * this.mult : 0 }); return 0;
+      h.st = 3; h.t = 0; h.ids = []; if (won) { this.sc.side += 90 * this.mult; this.heal(15); this.charge(0.12); this.drop("scrap", this.x, this.y, 12); if (this.more() && this.rng.f() < this.plan.horde) this.dropPart(this.x, this.y); } this.emit({ t: "lull", x: this.x, y: this.y, n: won ? 90 * this.mult : 0 }); return 0;
     }
     if (h.t > 7) { h.st = 0; h.t = 0; } return 0;
   }
@@ -1351,13 +1435,14 @@ export class Sim {
   /** two leaders with a few of their own walk from place to place, and go back to it when they lose you */
   private settleDen() {
     const gs = this.zone.gathers.filter((q) => !inside(q.x - this.x, q.y - this.y, 18) && this.playerField[this.cell(q.x, q.y)] < 65535 && !this.sol(Math.floor(q.x), Math.floor(q.y))); if (!gs.length) return;
-    for (let i = 0; i < 2; i++) { const p = gs[(i * (gs.length >> 1)) % gs.length], a: Attr = { id: this.nid++, kind: "herd", x: p.x, y: p.y, r: 0, prio: 1, until: 1e9, field: new Uint16Array(this.w * this.h), bell: null, own: 0, slow: 1 }; this.fillField(a.field, p.x, p.y); this.attrs.push(a); for (let k = 0; k < 6; k++) { const f = this.addFoe("drifter", p.x + this.rng.range(-1.5, 1.5), p.y + this.rng.range(-1.5, 1.5), St.march); if (!f) break; this.settle(f, p.x, p.y); f.attr = a.id; f.prio = 1; f.sp *= 1.1; if (!k) this.crown(f, this.rollGun()); this.den.push({ id: f.id, attr: a.id, at: 0 }); } }
+    for (let i = 0; i < 2; i++) { const p = gs[(i * (gs.length >> 1)) % gs.length], a: Attr = { id: this.nid++, kind: "herd", x: p.x, y: p.y, r: 0, prio: 1, until: 1e9, field: new Uint16Array(this.w * this.h), bell: null, own: 0, slow: 1 }; this.fillField(a.field, p.x, p.y); this.attrs.push(a); for (let k = 0; k < 6; k++) { const f = this.addFoe("drifter", p.x + this.rng.range(-1.5, 1.5), p.y + this.rng.range(-1.5, 1.5), St.march); if (!f) break; this.settle(f, p.x, p.y); f.attr = a.id; f.prio = 1; f.sp *= 1.1; if (!k) this.crown(f, this.rollGun(true)); this.den.push({ id: f.id, attr: a.id, at: 0 }); } }
   }
   private stepDen() {
     if (!this.den.length || this.tick % 30) return; const by = new Map<number, FoeE>(); for (const f of this.foes) by.set(f.id, f); this.den = this.den.filter((q) => by.has(q.id));
     for (const q of this.den) { const f = by.get(q.id)!, a = this.attrById(q.attr); if (!a) continue; if (f.st === St.idle && f.t < 1) { f.st = St.march; f.attr = a.id; f.prio = 1; } if (f.lead && inside(f.x - a.x, f.y - a.y, 3) && this.t > q.at) { q.at = this.t + 14; const o = this.rng.pick(this.zone.gathers); if (!this.sol(Math.floor(o.x), Math.floor(o.y))) { a.x = o.x; a.y = o.y; this.fillField(a.field, a.x, a.y); } } }
   }
   /** A horde with nothing left to use is only a chase. When most things close by are spent, two drums are thrown off a passing cart on the side it comes from. Up to three times a stop, never on a street that is bare on purpose. */
+  bring(e: { x: number; y: number }) { this.carts = 0; this.refuel(e); }
   private refuel(e: { x: number; y: number }) {
     const feed = this.job === "gather"; if ((this.cfg.spec.line < 2 && !feed) || this.cfg.spec.mood === "bare" || this.carts > (feed ? 5 : 2)) return; let live = 0; for (const h of this.haz) if (h.k !== "wall" && h.k !== "cable" && (h.k === "car" ? h.st < 3 : h.st === 0) && inside(h.x - this.x, h.y - this.y, 17)) live++; if (live > 2) return;
     const z = this.zone, a0 = datan2(e.y - this.y, e.x - this.x); let made = 0; this.carts++;
@@ -1410,10 +1495,10 @@ export class Sim {
     const R = PLAYER.pickup;
     for (let i = this.picks.length - 1; i >= 0; i--) {
       const q = this.picks[i]; q.t += DT; const dx = this.x - q.x, dy = this.y - q.y, d2 = dx * dx + dy * dy; if (q.left && d2 > R * R) q.left = false; if (q.t < 0.35 || d2 > R * R || q.left) continue;
-      if (q.k === "gun") continue; // it stays on the ground until the player says what to do with it
-      const d = Math.sqrt(d2) || 0.01; if (d > 0.5) { const s = Math.min(d, 9 * DT); q.x += (dx / d) * s; q.y += (dy / d) * s; continue; }
-      this.picks.splice(i, 1); if (q.k === "scrap") this.scrap += q.n; else if (q.k === "bronze") this.bronze += q.n; else if (q.k === "meds") this.meds += q.n;
-      else if (q.k === "part") { if (this.kit.parts.length < BAG_PARTS) { this.kit.parts.push(q.part!); this.emit({ t: "junk", x: q.x, y: q.y, k: q.part, n: this.kit.parts.length }); } else { this.scrap += 3; this.emit({ t: "pickup", x: q.x, y: q.y, k: "scrap", n: 3 }); } continue; }
+      if (q.k === "gun" || (q.two && (d2 > 0.7 * 0.7 || this.kit.parts.length >= BAG_PARTS))) continue; // it stays on the ground until the player says what to do with it
+      const d = Math.sqrt(d2) || 0.01; if (d > 0.5 && !q.two) { const s = Math.min(d, 9 * DT); q.x += (dx / d) * s; q.y += (dy / d) * s; continue; }
+      this.picks.splice(i, 1); if (q.two) { this.shut(q); i = Math.min(i, this.picks.length); } if (q.k === "scrap") this.scrap += q.n; else if (q.k === "bronze") this.bronze += q.n; else if (q.k === "meds") this.meds += q.n;
+      else if (q.k === "part") { if (this.kit.parts.length < BAG_PARTS) { this.kit.parts.push(q.part!); this.emit({ t: "junk", x: q.x, y: q.y, k: q.part, n: this.kit.parts.length }); } else if (this.kit.sack && this.mate && this.kit.sack.parts.length < HAULER.junk(this.mate.lv ?? 1)) { this.kit.sack.parts.push(q.part!); this.emit({ t: "stowed", x: q.x, y: q.y, k: "junk", n: this.kit.sack.parts.length }); } else { this.scrap += 3; this.emit({ t: "pickup", x: q.x, y: q.y, k: "scrap", n: 3 }); } continue; }
       this.emit({ t: "pickup", x: q.x, y: q.y, k: q.k, n: q.n });
     }
     void PKEYS; this.offerFloor();
@@ -1425,7 +1510,8 @@ export class Sim {
   /** the gun on the ground: into the hand, with the old one left in its place, or into the bag. hand: 0 the gun in use, 1 or 2 that hand. A full bag opens, to make room */
   private grab(bag: boolean, hand: number) {
     const q = this.floor, k = this.kit; if (!q || this.carry) return; const g = copyBuild(q.gun!), name = gunOf(g).name;
-    if (bag && k.guns.length >= BAG_GUNS) { this.openBag(); return; }
+    if (bag && k.guns.length >= BAG_GUNS && k.sack && k.sack.guns.length < HAULER.guns) { k.sack.guns.push(g); this.picks.splice(this.picks.indexOf(q), 1); this.floor = null; this.emit({ t: "stowed", x: q.x, y: q.y, k: name, n: 0 }); return; }
+    if (bag && k.guns.length >= BAG_GUNS) { this.openBag(); return; } this.shut(q);
     if (bag || k.builds.length < 2) { if (bag) k.guns.push(g); else { k.builds.push(g); this.ammo.push(gunOf(g).mag); this.wi = k.builds.length - 1; this.reload = 0; this.fireCd = 0.18; } this.picks.splice(this.picks.indexOf(q), 1); this.emit({ t: "gotgun", x: q.x, y: q.y, k: name, n: bag ? 1 : 0 }); }
     else { const i = hand === 1 || hand === 2 ? hand - 1 : this.wi, old = k.builds[i]; k.builds[i] = g; q.gun = copyBuild(old); q.t = 0; this.wi = i; this.ammo[i] = gunOf(g).mag; this.reload = 0; this.fireCd = 0.18; this.emit({ t: "took", x: q.x, y: q.y, k: name, n: i }); }
     this.floor = null; this.sync();
@@ -1447,7 +1533,7 @@ export class Sim {
   }
   result(): ZoneResult {
     const s = this.score();
-    return { cleared: this.over === "cleared", died: this.over === "down", seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), weapons: [...this.weapons], kit: copyKit(this.kit), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, bell: this.bell, gadget: this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
+    return { cleared: this.over === "cleared", died: this.over === "down", ...(this.mate?.dead ? { mateDown: true } : {}), seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), ...(this.md?.junk ? { weapons: [...this.cfg.weapons], ...(this.cfg.kit ? { kit: copyKit(this.cfg.kit) } : {}) } : { weapons: [...this.weapons], kit: copyKit(this.kit) }), ...(this.md ? { goal: Math.round(this.md.got * 1000) / 1000 } : {}), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, bell: this.bell, gadget: this.md ? this.cfg.gadget : this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
   }
   /** a fingerprint of the whole state, for repeatability tests */
   hash(): number {

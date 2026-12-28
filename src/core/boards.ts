@@ -2,6 +2,7 @@
  *  HttpProvider talks to the server in /server and is a drop-in replacement. */
 import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
+import { benchSeen, onBench, pry, sellJunk, weldHome, worseGuns } from "./homebench";
 import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
 import { collectStep, setLimit, wear } from "./looks";
@@ -10,6 +11,8 @@ import { award, collect, hasTitle, isSolo, prizeSteps, titleOf, type Prize } fro
 import { parScores } from "./par";
 import { replayZone } from "./replay";
 import { accept, addProgress, botDay, botWarScores, botWeek, BRACKETS, bracketOf, canDo, claim, decline, donate, endSeason, guildBracket, guildPower, hallBonus, join, leave, liftGuild, newGuild, practiceCaller, practiceGuild, practicePoints, raidHit, remove, seasonAt, setRole, setSettings, SIGNALS, startWar, startWeek, takeRaidTry, takeWarTry, turnWeek, upgradeRoom, vote, warSubmit, type Banner, type BracketId, type Guild, type GuildPatch, type Member, type Role, type RoomId } from "./guild";
+import { isMode, modesOf, putAway, tellMode } from "./modes";
+import { PART_IDS, type PartId } from "./parts";
 import { checkName } from "./names";
 
 export type BoardId = "daily" | "hush" | "weekly" | "night" | "deep" | "ladder" | "raid" | "season";
@@ -39,7 +42,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "step" | "limit" | "rank";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "step" | "limit" | "rank" | "weldHome" | "pry" | "sellJunk" | "scrapWorse" | "benchSeen" | "mate" | "mode";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -65,12 +68,24 @@ export interface Provider {
 export function applyChange(s: Save, hall: HallBonus, name: string, args: ChangeArg[], now = Date.now()): Outcome {
   const [x, y] = args, id = Math.floor(Number(x)), times = y === undefined ? 1 : Math.floor(Number(y)) || 1;
   switch (name as Change) {
-    case "equip": return Act.equip(s, id);
+    case "equip": return Act.equip(s, id, y === "tool" || y === "tool2" ? y : undefined);
+    case "weldHome": return y === undefined ? "Pick two things" : weldHome(s, onBench(x), onBench(y));
+    case "pry": return pry(s, id, Math.floor(Number(y)));
+    case "sellJunk": return sellJunk(s, id);
+    case "scrapWorse": { const w = worseGuns(s); for (const i of w) Act.salvage(s, i.id); return w.length ? "" : "No gun here is worse than yours"; }
+    case "benchSeen": return benchSeen(s, hall);
+    case "mate": { if (!id) { s.mate = null; return ""; } const p = s.people.find((q) => q.id === id); if (!p) return "They are not here"; if (p.hurt) return `${p.name} is hurt and rests for one ride`; s.mate = id; return ""; }
+    case "mode": { // side rides: a card put away for today, or the junk asked for
+      const v = String(y); if (x === "want") { if (!PART_IDS.includes(v as PartId)) return "No such junk"; modesOf(s).want = v as PartId; return ""; }
+      if (!isMode(v)) return "No such ride"; if (x === "away") putAway(s, dayKey(now), v); else tellMode(s, v); return "";
+    }
     case "levelItem": return Act.levelItem(s, id, times, hall);
     case "raiseTier": return Act.raiseTier(s, id, hall);
     case "refine": return Act.refine(s, id, hall);
     case "move": return Act.move(s, id, Math.floor(Number(y)));
     case "salvage": return Act.salvage(s, id);
+    case "pad": return Act.pad(s, id);
+    case "unpad": return Act.unpad(s, id);
     case "salvageAll": { let n = 0; for (const i of args.slice(0, 400)) if (!Act.salvage(s, Math.floor(Number(i)))) n++; return n ? "" : "Those items are gone"; }
     case "build": return Object.prototype.hasOwnProperty.call(s.depot, String(x)) ? Act.build(s, x as never) : "No such building";
     case "ringer": return Act.ringer(s, String(x) as never);
@@ -325,7 +340,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "5";
+export const GAME_VERSION = "6";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }

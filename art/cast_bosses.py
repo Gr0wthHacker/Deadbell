@@ -623,8 +623,9 @@ def haulback():
         chainrun(c, [m + n * .05 + x * .1, m + n * .2 + x * .14 + V([0, -.06, 0]), m + V([g * .1, -.42, 0])], 2, .016, .042, o + 1, "#8a857c", 3, 5)
         bhand(c, g, "#8d9c90", 2.45, 280, .5, .12, nail="#3a352b", thick=1.25, tips="#4b4a40")
         # chain from the shoulder down the back to the ground
-        pts = [B_.ray(o_, d_, .035)[0] for o_, d_ in (((g * .38, 4, .04), (0, -1, 0)), ((g * .38, 4, -.1), (0, -1, 0)), ((g * .36, ny - .06, -3), (0, 0, 1)), ((g * .34, cy + .1, -3), (0, 0, 1)))] + [V([g * .32, hy + .1, -.42]), V([g * .33, .5, -.5]), V([g * .36, .07, -.72]), V([g * .42, .04, -1.02])]
-        chainrun(c, pts, 14, .019, .046, "torso_noarm", steel("#8a857c", RUST, .8, 14), 3, 5)
+        pts = [B_.ray(o_, d_, .05)[0] for o_, d_ in (((g * .38, 4, .04), (0, -1, 0)), ((g * .38, 4, -.1), (0, -1, 0)), ((g * .36, ny - .06, -3), (0, 0, 1)), ((g * .34, cy + .1, -3), (0, 0, 1)))] + [V([g * .32, hy + .1, -.42]), V([g * .33, .5, -.5]), V([g * .36, .07, -.72]), V([g * .42, .04, -1.02])]
+        pts = list(curve(pts, 30))
+        chainrun(c, pts, 14, .019, .042, "torso_noarm", steel("#8a857c", RUST, .8, 14), 3, 5)
         c.tube([V([g * .42, .05, -1.0]), V([g * .44, .05, -1.12]), V([g * .5, .06, -1.17]), V([g * .56, .05, -1.1]), V([g * .53, .05, -1.03])], [.03, .03, .028, .022, .004], iron, (0,), seg=5, metal=.6, rough=.45, kind="metal", crease=80)
 
     # tram bumper: sprung beam with worn paint, bolts, coupling, two lamps
@@ -779,7 +780,7 @@ def choir():
 def lamplighter():
     J = skel(2.85, sh=0.15, hip=0.07, up=0.31, fo=0.31, leg=0.55, neck=0.1, ang=22)
     c = Char("lamplighter", J)
-    CO, BRASS, OCH, SOOT, TEAL = "#786a52", "#c79a45", "#cf8f2e", "#24211e", "#4f9496"
+    CO, BRASS, OCH, SOOT, TEAL = "#a08a62", "#c79a45", "#cf8f2e", "#24211e", "#4f9496"
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
     s = 1.47; hc = J[4] + V([0, .105, .022]) * 1.45
     P = visage(c, hc, s, "#c2c9b8", 4, tris=790, jaw=.82, chin=-.03, nose=2.3, hook=.006, hollow=1.6, cheek=1.15, brow=.9, mouth=(.036, .0105, -.076), teeth=9, tl=.95, lip=.9, lid=0, eyes=None, neck=(J[3] + V([0, -.03, 0]), .062), drop=lambda q: q[:, 1] > .082, emis=.09, dark="#33302a", tcol="#d8c98e",
@@ -797,7 +798,7 @@ def lamplighter():
     c.tube([P(-.012, .013, .106), P(0, .017, .11), P(.012, .013, .106)], [.005 * s] * 3, brass, 4, seg=5, metal=.7, rough=.3, kind="metal")
     locks(c, hc, s, "#4c4a40", 12, .3, r=.012, a0=.34, a1=1.66, wave=.016, tip="#23221e")
     # stovepipe hat, dented and scorched, matches in the band
-    t = P(0, .068, -.012); silk = lambda v: mix_(hexc("#45403a") * (.7 + .5 * vnoise(v * V([1, .3, 1]), 14, 1))[:, None], SOOT, .8 * ss(t[1] + .3, t[1] + .42, v[:, 1] + .08 * vnoise(v, 14, 3)))
+    t = P(0, .068, -.012); silk = lambda v: mix_(hexc("#5a5348") * (.75 + .5 * vnoise(v * V([1, .3, 1]), 14, 1))[:, None], SOOT, .8 * ss(t[1] + .3, t[1] + .42, v[:, 1] + .08 * vnoise(v, 14, 3)))
     br = [(.135, .153, .004), (.2, .22, -.006), (.245, .268, .012), (.25, .273, .022), (.244, .266, .026), (.2, .22, .01), (.137, .155, .02)]
     c.loft([(t + V([0, y, 0]), a, b, -5) for a, b, y in br], silk, 4, seg=20, cap=(False, False), kind="cloth", crease=70, fold=lambda a, u: 1 + (.03 * math.sin(3 * a + 1) if .3 < u < .8 else 0)); q = c.parts[-1]; q["v"][:, 1] += .022 * np.abs(q["v"][:, 0] / .24) ** 2
     cr = [(0, 0, 0, .138, .156, -5), (0, .08, 0, .137, .154, -5), (.004, .15, -.006, .13, .145, -7), (.012, .2, -.012, .136, .15, -9), (.024, .265, -.02, .134, .148, -12), (.038, .34, -.034, .152, .165, -17), (.048, .405, -.048, .165, .176, -22), (.05, .412, -.05, .155, .166, -22), (.044, .385, -.042, .14, .15, -20)]
@@ -807,7 +808,7 @@ def lamplighter():
         p = t + V([math.sin(a) * .15, .03, math.cos(a) * .168]); u = V([math.sin(a) * .15, 1, .05 * i]); c.tube([p, p + u * (.12 + .012 * i)], [.005, .005], "#d9c79a", 4, seg=4, cap=(False, False)); c.blob(ell(p + u * (.125 + .012 * i), [.009, .013, .009]), 14, "#c63a26", 4, vox=.009, crease=100)
 
     # long coat: fitted, double row of buttons, hem burnt into strips
-    wool = cloth(CO, "#4c3d2c", .75, 1.7, .6, var=.18, streak=.16); b = "skirt0.8"
+    wool = cloth(CO, "#6a5238", .6, 1.5, .5, var=.16, streak=.14); b = "skirt0.8"
     def wl(v): k = wool(v); return mix_(k, SOOT, ss(1.3, .95, v[:, 1] + .16 * (vnoise(v, 9, 4) - .5)) * .92)
     def fold(a, u):
         k = ss(.42, 1, u); q = 1 + (.03 + .11 * k) * pleat(a + .12 * math.sin(2 * a + 1), 10) * (.3 + .7 * k)

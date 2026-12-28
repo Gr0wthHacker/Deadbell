@@ -4,18 +4,21 @@ import type { ZoneSpec } from "./gen/zone";
 import type { StreetId } from "./street";
 import type { Kit } from "./parts";
 import type { TrickId } from "./tricks";
+import type { Mate } from "./people";
 
 /** Lasting growth, already added up. Everything is 1 (or 0) on equal-kit boards. */
 export interface Stats {
   dmg: number; hp: number; resist: number; crit: number; critDmg: number;
   bellCd: number; bellTime: number; bellReach: number; gadget: number; hazard: number; run: number; heal: number; luck: number; xp: number;
+  /** padded clothes: share taken off blasts, acid bursts and fire, 0 to 0.6, and how much louder a step is. Missing: none */ blast?: number; step?: number;
+  /** what the welds on the guns in hand add to Power. The street never reads it: there the gun itself is stronger */ arms?: number;
 }
 export const FLAT_STATS: Stats = { dmg: 1, hp: 1, resist: 0, crit: 0, critDmg: 1.5, bellCd: 1, bellTime: 1, bellReach: 1, gadget: 0, hazard: 1, run: 1, heal: 1, luck: 0, xp: 1 };
 
 export interface ZoneConfig {
   spec: ZoneSpec;
   ringer: RingerId; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
-  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit;
+  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit; /** who rides along */ mate?: Mate;
   /** finds carried in from earlier stops */
   finds: string[]; level: number; xp: number; rerolls: number;
   /** health on arrival, 0 to 1 */
@@ -34,8 +37,8 @@ export interface ZoneResult {
   noise: number; stirMax: number; bestPeal: number;
   scrap: number; bronze: number; meds: number; rescued: number; drops: number;
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
-  /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
-  kit?: Kit; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
+  /** how far a side ride got, 0 to 1 */ goal?: number; /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
+  kit?: Kit; /** the one who rode along was hurt */ mateDown?: boolean; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
 }
 /** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */
 export const AIM = 256, FAR = 63;

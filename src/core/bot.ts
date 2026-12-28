@@ -1,5 +1,6 @@
 /** A stand-in player for balance tests and for the "Par" scores. It only sees what a player could see. */
 import { AIM, B, FAR, type Input } from "./contract";
+import { GADGETS } from "./data";
 import { angDiff, datan2, dcos, dsin, TAU } from "./dmath";
 import { walk } from "./gen/build";
 import type { FoeE, Sim } from "./sim";
@@ -48,6 +49,20 @@ function laterGoal(s: Sim, hunted: number): Goal | null {
     const near = d(p) < 14; return { ...p, k, stay: full ? 1.3 : 2.8, roam: full ? 1.6 : 3.6, busy: near && about >= 4, bell: near && j.pit.shut < 2.5 && !j.pit.open && !bell && about >= 5 && d(q) > 4.6 && d(q) < 11 * s.mods.bellThrow ? { x: q.x, y: q.y } : undefined };
   }
   return { ...p, k, stay: 0.7, roam: 1.1, busy: d(p) < 9, soft: !hunted && d(p) < 11 };
+}
+/** What a person who has read the ticket would do on a side ride. */
+function playGoal(s: Sim, hunted: number): Goal | null {
+  const m = s.md; if (!m || m.out > 0) return null; const d = (q: { x: number; y: number }) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2;
+  if (m.cave) { const q = m.cave.marks[m.cave.at]; return { x: q.x, y: q.y, k: `pcave${m.cave.at}`, stay: m.cave.rest > 0 ? 3 : 1, roam: m.cave.rest > 0 ? 4.5 : undefined, busy: true }; }
+  if (m.watch) { const w = m.watch, o = w.from[Math.floor(s.t / 4) % w.from.length], L = Math.sqrt((o.x - w.bell.x) ** 2 + (o.y - w.bell.y) ** 2) || 1, k = w.st === "build" && w.t < 14 ? 4 : w.crowd > 2 ? 2.5 : 1.5, q = s.landing(w.bell.x + ((o.x - w.bell.x) / L) * k, w.bell.y + ((o.y - w.bell.y) / L) * k); return { x: q.x, y: q.y, k: "pwatch", stay: 2.5, roam: 5, busy: true }; }
+  if (m.quiet) { const q = s.exitOpen ? s.zone.exit : jobPoint(s); return q ? { x: q.x, y: q.y, k: `jquiet${Math.round(q.x / 3)},${Math.round(q.y / 3)}`, stay: 0.7, roam: 1.1, busy: true, soft: !hunted } : null; }
+  if (m.junk) { let b: Goal | null = null, bd = 260; for (const q of s.picks) if (q.k === "gun" && s.kit.guns.length + s.kit.builds.length < 4) { const v = d(q); if (v < bd) { bd = v; b = { x: q.x, y: q.y, k: `p${q.id}`, stay: 0.8 }; } } return b; }
+  return null;
+}
+/** building before a wave: something from the tray, a few steps out on a side they will come from */
+function buildAt(s: Sim, f: () => number): Input | null {
+  const w = s.md?.watch; if (!w || w.st !== "build" || w.t > 12 || !w.tray.length || s.tick % 24 || f() < 0.35) return null; const e = w.from[Math.floor(f() * w.from.length)], a = datan2(e.y - w.bell.y, e.x - w.bell.x), D = 4.5 + f() * 3, o = s.landing(w.bell.x + dcos(a) * D, w.bell.y + dsin(a) * D), G = GADGETS[s.gadget!].throwR;
+  return { dir: 0, mag: 0, b: B.gadget, aim: Math.round((datan2(o.y - s.y, o.x - s.x) / TAU) * AIM + AIM * 2) % AIM, dist: Math.max(1, Math.min(FAR, Math.round((Math.sqrt((o.x - s.x) ** 2 + (o.y - s.y) ** 2) / G) * FAR))), pick: 0 };
 }
 /** turns a spot into the aim and distance of a throw */
 function throwAt(s: Sim, o: Input, q: { x: number; y: number }) { const D = Math.sqrt((q.x - s.x) ** 2 + (q.y - s.y) ** 2); o.aim = Math.round((datan2(q.y - s.y, q.x - s.x) / TAU) * AIM + AIM * 2) % AIM; o.dist = Math.max(1, Math.min(FAR, Math.round((D / (11 * s.mods.bellThrow)) * FAR))); }
@@ -193,7 +208,7 @@ export class HumanBot {
   }
   private goal(s: Sim, hunted: number): Goal {
     const e = s.zone.exit, d = (q: { x: number; y: number }) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2, low = s.hp < s.maxHp * 0.5, greed = this.st.greed;
-    const ok = (k: string) => !this.skip.has(k);
+    const ok = (k: string) => !this.skip.has(k); const play = playGoal(s, hunted); if (play) return play;
     if (s.carry) return { ...e, k: "exit", stay: 1 };
     let cache: { x: number; y: number; k: string } | null = null, med: { x: number; y: number } | null = null, cd = 1e9, md = 1e9;
     for (const c of s.caches) { if (c.open || c.sealed || !ok("c" + c.x)) continue; const q = d(c); if (q < cd) { cd = q; cache = c; } if (c.k === "meds" && q < md) { md = q; med = c; } }
@@ -202,14 +217,14 @@ export class HumanBot {
     if (s.tramAt >= 0) return { ...e, k: "exit", stay: s.tramAt - s.t < 5 ? 1.2 : 2.6 };
     const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     // scrap on the ground is hard to walk past
-    if (hunted < 5) { let p: { x: number; y: number; id: number } | null = null, pd = (3 + 5 * greed) ** 2; for (const q of s.picks) { if (q.k === "gun" && s.kit.guns.length > 1) continue; const v = d(q); if (v < pd && v > 1 && ok("p" + q.id)) { pd = v; p = q; } } if (p) return { x: p.x, y: p.y, k: "p" + p.id, stay: 0.4 }; }
+    if (hunted < 5) { let p: { x: number; y: number; id: number } | null = null, pd = (3 + 5 * greed) ** 2; for (const q of s.picks) { if ((q.k === "gun" && s.kit.guns.length > 1) || (q.two && q.k === "part" && s.kit.parts.length > 5)) continue; const v = d(q); if (v < pd && v > 1 && ok("p" + q.id)) { pd = v; p = q; } } if (p) return { x: p.x, y: p.y, k: "p" + p.id, stay: 0.4 }; }
     if (s.exitOpen) return cache && cd < 90 * greed ? { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 } : { ...e, k: "exit", stay: 1.2 };
     if (cache && cd < 40 + 420 * greed) return { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 };
     let side: { x: number; y: number } | null = null, sd = 520 * greed; for (const q of s.sites) if (q.side && !q.done && ok("s" + q.x)) { const v = d(q); if (v < sd) { sd = v; side = q; } }
     if (side) return { x: side.x, y: side.y, k: "s" + side.x, stay: 1.2 };
     if (later) return later;
     if (s.job === "escort") {
-      const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.dead && !q.safe), lost = a.find((q) => !q.found) ?? a.find((q) => d(q) > 60);
+      const a = s.allies.filter((q) => q.k.startsWith("survivor") && !q.mate && !q.dead && !q.safe), lost = a.find((q) => !q.found) ?? a.find((q) => d(q) > 60);
       return lost ? { x: lost.x, y: lost.y, k: "a" + lost.id, stay: 1 } : { ...e, k: "exit", stay: 1.5 };
     }
     let js: (typeof s.sites)[number] | null = null, jd = 1e9; for (const q of s.sites) if (!q.side && !q.done) { const v = d(q); if (v < jd) { jd = v; js = q; } }
@@ -224,7 +239,7 @@ export class HumanBot {
   }
   input(s: Sim): Input {
     const st = this.st, o = this.out;
-    const q = benchwork(s, st.tools, () => this.f()); if (q) return q;
+    const q = benchwork(s, st.tools, () => this.f()) ?? (s.held ? null : buildAt(s, () => this.f())); if (q) return q;
     if (s.draft) {
       let pick = 1 + Math.floor(this.f() * s.draft.length); const good = s.draft.findIndex((q) => WANTED.has(q.id)); if (good >= 0 && this.f() < st.care) pick = good + 1;
       return { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick };
@@ -265,7 +280,7 @@ export class HumanBot {
     if (s.carry && this.dropAt < 0 && (gdExit(s) > 5 || close >= 4) && (close >= 2 || (hurt && hunted > 1)) && this.f() < 0.25 + st.care * 0.5) this.dropAt = s.tick + Math.floor(this.rng(3, 12));
     if (!this.g || s.tick >= this.nextGoal || (this.g.k[0] === "c" && s.caches.some((c) => c.open && "c" + c.x === this.g!.k))) { this.g = this.goal(s, hunted); this.nextGoal = s.tick + 14 + Math.floor(this.f() * 14); }
     const g = this.g;
-    if (g.k !== this.key || s.tick - this.fieldAt > 300) { if (g.k !== this.key) { this.goalAt = this.gainAt = s.t; this.nearest = 1e9; if (g.k[0] !== "p" && this.f() < st.lost) { this.lostTo = s.t + this.rng(1, 3.5); this.lostA = this.f() * TAU; } } this.key = g.k; this.fieldAt = s.tick; const [cx, cy] = open(s, g.x, g.y); this.field = walk(s.solid, s.w, s.h, cx, cy, this.field.length ? this.field : undefined);
+    if (g.k !== this.key || s.tick - this.fieldAt > 300) { if (g.k !== this.key) { this.goalAt = this.gainAt = s.t; this.nearest = 1e9; if (g.k[0] !== "p" && !s.md && this.f() < st.lost) { this.lostTo = s.t + this.rng(1, 3.5); this.lostA = this.f() * TAU; } } this.key = g.k; this.fieldAt = s.tick; const [cx, cy] = open(s, g.x, g.y); this.field = walk(s.solid, s.w, s.h, cx, cy, this.field.length ? this.field : undefined);
       if ("cps".includes(g.k[0]) && this.field[Math.floor(s.y) * s.w + Math.floor(s.x)] > 150 + 22 * Math.sqrt((g.x - s.x) ** 2 + (g.y - s.y) ** 2)) { this.skip.add(g.k); this.nextGoal = 0; } } // the long way round: leave it
     if (s.t > this.recall) { this.recall = s.t + 90; this.skip.clear(); }
     if (s.t - this.goalAt > 28 && !"ja".includes(g.k[0]) && g.k !== "exit") this.skip.add(g.k);
@@ -294,11 +309,11 @@ export class HumanBot {
     for (const c of s.spores) if ((c.x - s.x) ** 2 + (c.y - s.y) ** 2 < 64) bad.push({ x: c.x, y: c.y, r: 4.1, w: 1.2 * st.care });
 
     // weigh sixteen ways to go, and standing still
-    const run = 4.8 * s.mods.run * s.cfg.stats.run * (s.carry ? 0.75 : 1), T = [0.22, st.look * 0.55, st.look], fear = (0.55 + st.care * 0.6) * (low ? 1.5 : 1), works = gd <= g.stay && !fire;
+    const run = 4.8 * s.mods.run * s.cfg.stats.run * (s.carry ? 0.75 : 1), T = [0.22, st.look * 0.55, st.look], fear = (0.55 + st.care * 0.6) * (low ? 1.5 : 1), works = gd <= g.stay && !fire, haste = s.md?.cave && !s.md.cave.rest ? 1.9 : 1; // no time to be careful
     let best = -1e9, ba = -1;
     const straight = gd > g.stay && (gx || gy) ? datan2(gy, gx) : 0, n = gd > g.stay ? 17 : 16; // the seventeenth way is the path itself, which is known to be open
     for (let k = -1; k < n; k++) {
-      const q = k === 16 ? straight : (k / 16) * TAU, ux = k < 0 ? 0 : dcos(q), uy = k < 0 ? 0 : dsin(q); let v = k < 0 ? (works ? 1.5 : gx || gy ? -0.5 : 0.15) : (ux * gx + uy * gy) * 1.25 - (works ? 0.7 : 0) + (this.a >= 0 ? 0.22 * (1 - Math.abs(angDiff(this.a, q)) / 1.6) : 0);
+      const q = k === 16 ? straight : (k / 16) * TAU, ux = k < 0 ? 0 : dcos(q), uy = k < 0 ? 0 : dsin(q); let v = k < 0 ? (works ? 1.5 : gx || gy ? -0.5 : 0.15) : (ux * gx + uy * gy) * 1.25 * haste - (works ? 0.7 : 0) + (this.a >= 0 ? 0.22 * (1 - Math.abs(angDiff(this.a, q)) / 1.6) : 0);
       if (works && k >= 0) { const X = s.x + ux * 1.2, Y = s.y + uy * 1.2; const R = g.roam ? g.roam * g.roam : 3.2; if ((X - g.x) ** 2 + (Y - g.y) ** 2 < R) v += g.roam && g.roam > 3 ? 0.65 : 0.5; }
       let stop = 0;
       for (const t of T) {
@@ -314,13 +329,13 @@ export class HumanBot {
       if (v > best) { best = v; ba = k; }
     }
     let mag: 0 | 1 | 2 = ba < 0 ? 0 : 2; if (ba >= 0) this.a = (ba === 16 ? straight : (ba / 16) * TAU) + this.rng(-st.wobble, st.wobble);
-    if (mag && !hunted && calm && st.care > 0.6 && s.stir < 2 && this.f() < 0.3 * st.care) mag = 1; this.soft = (!!g.soft && !hunted) || (!!s.jb.pit && !!g.busy && nd > 4 && st.care > 0.6); if (g.soft && !hunted && mag) mag = 1;
+    if (mag && !hunted && calm && st.care > 0.6 && s.stir < 2 && this.f() < 0.3 * st.care) mag = 1; this.soft = (!!g.soft && !hunted) || (!!s.jb.pit && !!g.busy && nd > 4 && st.care > 0.6); if (g.soft && !hunted && mag) mag = 1; if (s.md?.quiet && mag && !hunted) mag = 1;
     if (s.tick - this.stuckAt > 45) { if (mag && (s.x - this.sx) ** 2 + (s.y - this.sy) ** 2 < 0.3) this.wig = 2; this.stuckAt = s.tick; this.sx = s.x; this.sy = s.y; }
     if (this.wig > 0) { this.wig--; this.a = this.f() * TAU; mag = 2; }
 
     // tools
     const lure = (s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10 && gd > 5 && calm + hunted >= 5;
-    if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= st.bellAt || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
+    if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= (s.md?.quiet ? 1 : st.bellAt) || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.canShatter && this.bellAt < 0) { let n = 0; for (const q of s.bells) if (!q.small) for (const f of seen) if ((f.x - q.x) ** 2 + (f.y - q.y) ** 2 < 11) n++; if (n >= 5 && this.f() < st.tools * 0.25) this.bellAt = s.tick + Math.floor(this.rng(2, 9)); } // a full bell is worth breaking
     const jam = (s.jb.hold?.begun && s.jb.hold.crowd >= 4) || (s.jb.cart && s.jb.cart.crowd >= 3); if (s.bellCharges > 0 && this.bellAt < 0 && (g.bell || jam) && this.f() < 0.2 + st.tools * 0.5) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = g.bell ?? null; }
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));

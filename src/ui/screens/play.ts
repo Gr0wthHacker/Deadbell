@@ -3,10 +3,17 @@ import type { Prize } from "../../core/events";
 import { TITLES, titleOf } from "../../core/events";
 import { FAMILIES, FIND_BY_ID } from "../../core/finds";
 import { RAID_TRIES, WAR_TRIES } from "../../core/guild";
-import { itemName, levelCap, levelCost, SLOT_IDS, slotName, SLOTS, tierCost, tierOfLine, TIERS, type Item, type SlotId } from "../../core/gear";
-import { Act, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, RINGER_AT, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
+import { buildOf, isTool, itemName, levelCap, levelCost, SLOT_IDS, slotName, SLOTS, tierCost, tierOfLine, TIERS, type Item, type SlotId } from "../../core/gear";
+import { benchNews } from "../../core/homebench";
+import { Act, bestWear, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, RINGER_AT, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
 import { stampsDue } from "../../core/book";
-import { HYBRID, RECIPE } from "../../core/parts";
+import { HYBRID, PARTS, RECIPE, type PartId } from "../../core/parts";
+import { TRADES } from "../../core/people";
+import { part } from "../../play/art";
+import { isMode, MODES, openModes, type ModeId } from "../../core/modes";
+import { sideCard, sidePaid } from "./sides";
+import { gunArt } from "../../play/bench";
+import { badge } from "../../play/rating";
 import { TRICKS, type TrickId } from "../../core/tricks";
 import { rankPay, RANKS, rankView, type RankPay } from "../../core/ranks";
 import { dayKey, deepRules, MODE_NAME, rerollRoute, runScore, startRun, type Haul, type Offer, type Run } from "../../core/route";
@@ -21,8 +28,11 @@ import { evenLine, gearNow, helps, nearest } from "./next";
 import { mountItem, priced } from "./depot";
 import { art, bar, h, ic, moodOf, n, planOf, screen, ticks, whatis } from "./dom";
 import { countUp, fill, moves, sequence, soon, tween, type Step } from "./motion";
+import { mountBench } from "./bench";
 import { mountBook } from "./book";
+import { bare, faceOff, idea, inHand, itemArt, weakHand } from "./guns";
 import { mountGuide } from "./guide";
+import { freeHand, mateChip, mateOf, mountPeople, personFace } from "./people";
 import { mountShop } from "./shop";
 import { myName } from "./store";
 
@@ -73,17 +83,16 @@ function powerNumber(id: string, now: number): { el: HTMLElement; up: number } {
 interface Step1 { kind: "equip" | "level" | "tier" | "refine" | "build"; id: number | BuildingId; pic: string; glyph: string; tier: number; name: string; what: string; gain: number; short: string }
 /** Everything that would add Power next, best first. short says what is missing. */
 function upgrades(s: Save, hall: HallBonus): Step1[] {
-  const now = power(s, hall), out: Step1[] = [];
+  const now = power(s, hall), out: Step1[] = [], wear = bestWear(s, hall);
   const add = (o: Omit<Step1, "gain" | "short">, f: (c: Save) => string) => {
     const c = copy(s), why = f(c); let gain = power(c, hall) - now;
     if (why) { if (!why.startsWith("Needs")) return; const r = copy(s); r.scrap = r.bronze = r.meds = r.cores = 1e9; if (f(r)) return; gain = power(r, hall) - now; }
     if (gain > 0) out.push({ ...o, gain, short: why });
   };
   for (const sl of SLOT_IDS) {
-    const it = item(s, sl), worn = new Set(Object.values(s.equipped));
-    let best: Item | null = null, most = 0;
-    for (const x of s.items) if (x.slot === sl && !worn.has(x.id)) { const was = s.equipped[sl]; s.equipped[sl] = x.id; const g = power(s, hall) - now; s.equipped[sl] = was; if (g > most) { most = g; best = x; } }
-    if (best) { const b = best; add({ kind: "equip", id: b.id, pic: thing(b), glyph: thing(b), tier: b.tier, name: itemName(b), what: "Equip it from your bag" }, (c) => Act.equip(c, b.id)); }
+    const it = item(s, sl);
+    const w = wear.find((q) => q.slot === sl), b = w && s.items.find((q) => q.id === w.id);
+    if (b) add({ kind: "equip", id: b.id, pic: thing(b), glyph: thing(b), tier: b.tier, name: itemName(b), what: isTool(b) ? "Take it in hand" : "Equip it from your bag" }, (c) => Act.equip(c, b.id, sl));
     if (!it) continue;
     const base = { id: it.id, pic: thing(it), glyph: thing(it), tier: it.tier, name: itemName(it) };
     add({ ...base, kind: "level", what: `Level ${it.lv + 1}` }, (c) => Act.levelItem(c, it.id, 1, hall));
@@ -138,6 +147,8 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
   const go = () => (back ? back.go() : deep ? app.go("lines") : app.play({ mode: "line", level }));
   const words = back ? back.title : deep ? "Choose the rule" : `Ride line ${level}`;
   const HINT: Record<string, string> = { Gear: "word:itemlevel", Contests: "word:target", "Daily Bell": "board:daily", Contract: "word:contract", Contracts: "word:contract", "Bell War": "word:war", Raid: "word:raid", Ringers: `ringer:${s.ringer}` };
+  /** the two places at home that have no tab: the bench, with how much is new there, and the scrap shop */
+  const kit = (id: ScreenId, name: string, icon: string, hint: string, fresh: number) => h("div.iconcap", null, h("button.iconbtn", { class: `to${id}`, onclick: () => app.go(id), "data-hint": hint, "aria-label": fresh ? `${name}, ${fresh} new ${fresh === 1 ? "thing" : "things"} to do` : name }, ic(icon, 24), fresh > 0 && h("b.newn", null, fresh > 9 ? "9+" : fresh)), h("span", { "aria-hidden": "true" }, name));
   const tile = (p: HTMLElement, name: string, line: string | HTMLElement, f: () => void, cls = "") => h("button.tile", { class: cls, "data-hint": HINT[name], onclick: f }, p, h("span.t1line", null, name), typeof line === "string" ? h("span.t2line", null, line) : line);
   // four places that never move. From the third run a place turns into a paper ticket while something there is worth doing today
   const today = s.stats.runs >= 3, build = firstBuild(s), left = near ? CONTRACT_BY_ID[near.id].goal - near.n : 0, gt = today ? guildToday(app) : null;
@@ -147,7 +158,8 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
     h("header.who", null, h("div.name", null, h("button.myface", { onclick: () => app.go("ringers"), "aria-label": `Riding as ${RINGERS[s.ringer].name}. Choose a Ringer` }, face(s.ringer, 46)), h("button.nm", { onclick: () => app.go("profile"), "aria-label": `${s.name}, your profile` }, h("b", null, myName(app)), h("span", null, `${RINGERS[s.ringer].name}, level ${levelFromXp(s.ringerXp[s.ringer]).lv}`), titleOf(s) && h("span.mytitle", null, titleOf(s)))),
       !first && h("div.iconcap", null, h("button.iconbtn.tobook", { onclick: () => app.go("book"), "data-hint": "word:book", "aria-label": stampsDue(s) ? "Field book, new stamps" : "Field book" }, ic("contract", 22), stampsDue(s) > 0 && h("span.dot")), h("span", { "aria-hidden": "true" }, "Book")), !first && h("div.iconcap", null, h("button.iconbtn", { onclick: () => app.go("store", { from: "home" }), "data-hint": "word:store", "aria-label": "Store" }, ic("store", 22)), h("span", { "aria-hidden": "true" }, "Store")), h("div.iconcap", null, h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings", 22)), h("span", { "aria-hidden": "true" }, "Settings"))),
     h("button.emblem", { "data-hint": "word:power", onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
-    !first && (rk.due.length ? collectStrip(root, app) : nextStrip(app)),
+    !first && h("div.homekit", null, kit("bench", "Bench", "bench", "word:homebench", benchNews(s, app.hall)), kit("shop", "Shop", "scrap", "word:shop", 0)),
+    !first && (rk.due.length ? collectStrip(root, app) : (!back && sideCard(app)) || nextStrip(app)),
     !first && coins(app),
     h("div.space"),
     h("div.base", null,
@@ -156,7 +168,8 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
           h("span.strip", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? planOf(next.spec).name : `Depth ${level - 30}`), h("span", null, back ? back.sub : first ? "Your first stop" : [h("i.fs", null, next ? `${place(next.spec.biome)}. ` : "First stop. "), `Needs ${n(need)} Power`])), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
           h("span.main.go", null, ic("tram", 30), h("span", null, words)),
           !first && !back && h("span.pays", null, h("span", null, "Pays"), deep ? chip("core", "2 boss cores") : chip("core", "Boss core"), chip("chest", "4 gear"), pay >= 1.05 && h("b.good", null, `+${Math.round((pay - 1) * 100)}% for the risk`))),
-        !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides")),
+        !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"),
+        !first && !back && mateChip(app)),
       even !== null && h("button.side.evenline", { onclick: () => app.play({ mode: "line", level: even }), "aria-label": `Ride line ${even} instead, ${matchup(pw, recommendedPower(even)).word === "Even" ? "an even fight" : "an easy one"}` }, ic("tram", 22), `Line ${even}, ${matchup(pw, recommendedPower(even)).word === "Even" ? "even fight" : "easy ride"}`),
       back?.drop && h("button.text.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now"),
       first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.") : h("div.tiles", { class: `n${[!!(up || build || gear!.all > 0), open2, !!near, true].filter(Boolean).length}` },
@@ -191,7 +204,7 @@ export function mountLines(root: HTMLElement, app: App): void {
     const t = ticket(p); if (slide && moves()) t.classList.add("slide"); dock.replaceChildren(t);
   };
   const ticket = (p: Pick): HTMLElement => {
-    const card = (pics: HTMLElement, name: string, line: string, extra: (HTMLElement | false | null)[], label: string | null, go: () => void, stamp?: string, key = "mode:line", also: HTMLElement | null = null) => h("div.fr-ticket.stub", null, h("div.r", null, pics, h("div.grow", null, h("h2.withq", null, name, mark(key)), h("p.small", null, line)), stamp && why("word:danger", `stamp ${HARD[stamp].cls}`, stamp)), extra, label && h("div.gorow", null, also, h("button.main.go", { onclick: go }, ic("tram", 26), label)));
+    const card = (pics: HTMLElement, name: string, line: string, extra: (HTMLElement | false | null)[], label: string | null, go: () => void, stamp?: string, key = "mode:line", also: HTMLElement | null = null, kind = "") => h("div.fr-ticket.stub", null, h("div.r", null, pics, h("div.grow", null, h("h2.withq", null, name, mark(key)), h("p.small", null, line)), stamp && why("word:danger", `stamp ${HARD[stamp].cls}`, stamp)), extra, label && kind !== "same" && mateChip(app, "inrow"), label && h("div.gorow", null, also, h("button.main.go", { onclick: go }, ic("tram", 26), label)));
     if (p.k === "line") {
       const l = p.l, need = recommendedPower(l), isOpen = l <= s.lineOpen, best = s.linesDone[l], m = matchup(pw, need), of = l === s.lineOpen ? startRun(s, { mode: "line", level: l, hall: app.hall, now: app.now() }).offers[0] : null;
       if (!isOpen) return card(plate("job_boss", 60, 0, "lock"), `Line ${l}`, `Closed. Finish line ${l - 1} first`, [h("div", { class: "newhere" }, brings(l).map((b) => chip(b[0], b[2], 34))), pull(pw, need)], null, () => {});
@@ -202,7 +215,7 @@ export function mountLines(root: HTMLElement, app: App): void {
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }), undefined, "board:night");
     if (p.k === "single") return card(plate("mode_single", 60, 0, "tram"), "Single stop", `One zone at line ${top}, about 4 minutes`, [pull(pw, recommendedPower(top))], "Ride one stop", () => app.play({ mode: "single", level: top }), matchup(pw, recommendedPower(top)).word, "mode:single");
     const id = p.k as "daily" | "weekly", left = tries[id], on = startsAt(app, id);
-    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Everyone gets the same kit" : "Three zones and a boss. Same kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], rankedLabel(left), async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`, left ? h("button.side.practise", { onclick: () => app.play({ mode: id }, true) }, "Practice first") : null);
+    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Everyone gets the same kit" : "Three zones and a boss. Same kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], rankedLabel(left), async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`, left ? h("button.side.practise", { onclick: () => app.play({ mode: id }, true) }, "Practice first") : null, "same");
   };
   const mode = (p: Pick, pc: string, glyph: string, name: string, sub: string) => { const el = h("button.mode", { onclick: () => choose(p) }, h("span.shot", null, art(pc, 118, glyph)), h("b", null, name), h("span.under", null, sub)); nodes.set(key(p), el); return el; };
   const path = (a: number, b: number) => { let d = ""; for (let l = a; l <= b; l++) { const q = at(l); if (l === a) { d = `M${q.x} ${q.y}`; continue; } const o = at(l - 1), my = (o.y + q.y) / 2; d += `C${o.x} ${my} ${q.x} ${my} ${q.x} ${q.y}`; } return d; };
@@ -215,7 +228,7 @@ export function mountLines(root: HTMLElement, app: App): void {
     return h("li", null, b, h("span.side1", { class: right ? "l" : "r", style: `${right ? `right:${320 - q.x + 42}px` : `left:${q.x + 42}px`};top:${q.y}px;opacity:${fade}` }, round(gift[0], here ? 50 : 42, gift[0] === "job_boss" ? "red" : "", gift[1]), h("span", null, h("b", null, here || !isOpen ? `Line ${l}` : gift[2]), h("i", { class: isOpen && !done ? HARD[m.word].cls : "" }, here ? m.word : !isOpen ? gift[2] : done ? n(s.linesDone[l]) : ""))));
   }));
   screen(root, app, { title: "All rides", sub: `You have ${n(pw)} Power`, back: "home", tab: "home", cls: "ride-map" },
-    h("div.modes", { role: "group", "aria-label": "Other rides" }, s.lineOpen < 2 ? null : [deep && mode({ k: "deep" }, "mode_deep", "noise", "Deep Line", `Depth ${depth}`), mode({ k: "daily" }, "mode_daily", "bell", "Daily Bell", "Same for all"), mode({ k: "weekly" }, "mode_weekly", "flag", "Weekly Line", "Same for all"), mode({ k: "night" }, "mode_night", "endless", "Long Night", "Your gear")], mode({ k: "single" }, "mode_single", "tram", "Single stop", "4 minutes"), s.lineOpen >= 2 && h("button.mode", { onclick: () => app.go("events") }, h("span.shot", null, art("mode_war", 118, "trophy")), h("b", null, "Contests"), h("span.under", null, "See prizes"))),
+    h("div.modes", { role: "group", "aria-label": "Other rides" }, s.lineOpen < 2 ? null : [deep && mode({ k: "deep" }, "mode_deep", "noise", "Deep Line", `Depth ${depth}`), mode({ k: "daily" }, "mode_daily", "bell", "Daily Bell", "Same for all"), mode({ k: "weekly" }, "mode_weekly", "flag", "Weekly Line", "Same for all"), mode({ k: "night" }, "mode_night", "endless", "Long Night", "Your gear")], mode({ k: "single" }, "mode_single", "tram", "Single stop", "4 minutes"), openModes(s).length > 0 && h("button.mode", { onclick: () => app.go("sides") }, h("span.shot", null, art("job_lamps", 118, "star")), h("b", null, "Side rides"), h("span.under", null, `${openModes(s).length} open`)), s.lineOpen >= 2 && h("button.mode", { onclick: () => app.go("events") }, h("span.shot", null, art("mode_war", 118, "trophy")), h("b", null, "Contests"), h("span.under", null, "See prizes"))),
     h("div.mapbox", null, map), dock);
   for (const id of ["daily", "weekly"] as const) void app.provider.triesLeft(id, s, app.now()).then((left) => { tries[id] = left; const u = nodes.get(id)?.querySelector(".under"); if (u && left !== null) u.textContent = left ? `${left} ${left === 1 ? "try" : "tries"} left` : "Practice"; if (now.k === id) choose({ k: id }, false); }).catch(() => {});
   choose(now, false);
@@ -265,14 +278,20 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
   screen(root, app, { title: last ? "The terminus" : run.stops > 1 ? `Stop ${run.stop + 1} of ${run.stops}` : name, sub: `${run.stops > 1 ? `${name}. ` : ""}${last ? "Win here and the line is clear" : run.offers.length > 1 ? "Pick your ticket" : "Ready when you are"}`, cls: "ride-route" },
     run.stops > 1 && h("div.sofar", null, track, h("div.vitals", null, ic("health", 22), bar(run.hp, "d", `Health ${Math.round(run.hp * 100)}%`), h("b", null, `${Math.round(run.hp * 100)}%`), run.stop > 0 && h("span.pts", null, h("b", null, n(runScore(run))), " points")),
       run.finds.length > 0 && h("div.gems", { role: "img", "aria-label": `Finds: ${run.finds.map((f) => FIND_BY_ID[f]?.name ?? f).join(", ")}` }, Object.entries(run.finds.reduce((a, f) => { const k = FIND_BY_ID[f]?.fam ?? "grit"; a[k] = (a[k] ?? 0) + 1; return a; }, {} as Record<string, number>)).map(([f, c]) => h("span", { class: `gem ${f}`, "data-hint": `chime:${f}` }, h("i", null, ic(f, 16)), h("b", null, `${c} ${FAMILIES[f as keyof typeof FAMILIES].name}`))))),
+    run.mate && h("p.withyou", { "data-hint": "word:mate", class: run.mateDown ? "down" : "" }, personFace(run.mate, 34), h("span", null, h("b", null, run.mate.name), run.mateDown ? " is hurt and waits on the tram" : ` rides with you. ${TRADES[run.mate.trade].line}`)),
     h("div.hand", { class: `h${run.offers.length}` }, run.offers.map(card)), h("p.note.holdto", null, matchMedia1("(pointer: coarse)") ? "Press and hold a picture to see what it is" : "Point at a picture to see what it is"),
     h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? leaveNow() : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
 }
 
 // ------------------------------------------------------------------ coming home
 /** One concrete thing to do better, from how the run ended. */
+const TIP: Record<ModeId, { head: string; text: string }> = {
+  junk: { head: "Weld before it runs dry", text: "Welding fills a gun again. Do it when the last shots are left, not after." }, watch: { head: "Shut one side, watch the other", text: "Put barricades and mines where the arrows point, and ring your bell far from the big one." },
+  cavein: { head: "Run past them", text: "Dash through a gap and keep going. There is time to fight at every third lamp." }, quiet: { head: "Slower, and round the back", text: "Creep, and strike from behind. When one sees you, throw the bell and step out of sight." }, bosses: { head: "Keep the heal for the last one", text: "Lead each boss past the drums. The third is the toughest." },
+};
 function lesson(app: App, run: Run, item1: (id: number) => void = (id) => app.go("item", id)): { pic: string; glyph: string; head: string; text: string; go?: () => void; label?: string } {
   const p = run.played[run.played.length - 1], need = recommendedPower(run.level), r = p?.result, o = p?.offer, up = upgrades(app.save, app.hall).find((u) => !u.short);
+  if (isMode(run.mode)) return { pic: MODES[run.mode].pic, glyph: MODES[run.mode].glyph, ...TIP[run.mode] };
   if (!run.equal && run.power < need * 0.92) return { pic: "power", glyph: "damage", head: `You had ${n(run.power)} Power of ${n(need)}`, text: up ? `${up.name} adds ${n(up.gain)} right now.` : "Ride an easier line once for scrap, then come back.", go: up && (() => (up.kind === "build" ? open(app, up) : item1(up.id as number))), label: up?.kind === "build" ? "Build it" : up?.kind === "equip" ? "Equip it" : "Upgrade it" };
   if (o?.spec.job === "boss") { const b = bossOf(o), t: Record<string, string> = { sexton: "It follows the loudest thing. Throw your bell at a drum, then fire.", haulback: "It charges at noise. Ring a bell by a wall and step aside.", choir: "Shoot when it stops singing. Until then, keep moving.", lamplighter: "Stay by a lamp. It is weaker in the light." }; return { pic: `foe_${b}`, glyph: "boss", head: `${FOES[b].name} stopped you`, text: t[b] }; }
   if (r && r.stirMax >= 4) return { pic: "siren", glyph: "stir", head: "It got too loud", text: "Use a quiet tool or creep until Stir drops, then fight." };
@@ -297,7 +316,7 @@ function sheetOver(under: HTMLElement, app: App, draw: (host: HTMLElement, a: Ap
   const shut = () => { if (!box.isConnected) return; box.remove(); useTips(app); closed(); from?.focus?.({ preventScroll: true }); };
   const box = h("div.over1", { role: "dialog", "aria-modal": "true", "aria-label": "A closer look" }, host, h("div.over1foot", null, h("button.side", { "aria-label": "Close", onclick: shut }, ic("back", 20), "Back to results")));
   const inner: App = Object.create(app, { stage: { value: null }, go: { value: (id: ScreenId, arg?: unknown) => {
-    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
+    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "bench") mountBench(host, inner, arg); else if (id === "people") mountPeople(host, inner); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
     host.scrollTop = 0;
   } } });
   under.append(box); draw(host, inner); app.sound?.("uitap", { vol: 0.5 });
@@ -328,11 +347,19 @@ function railway(from: number): { el: HTMLElement; light: () => () => void } {
   const gives = h("div.opens", null, h("b", null, `Line ${to} is open`), h("span.opened", null, show.map((g) => chip(g[0], g[2], 32)))), el = h("div.panel.fr-dark.railbox", null, map, gives), lit = map.querySelector<SVGPathElement>(".litrail")!, end = map.querySelector<SVGGElement>(".b1")!;
   return { el, light: () => { gives.style.visibility = "hidden"; end.style.opacity = ".3"; const stop = tween(650, (k) => { lit.setAttribute("stroke-dasharray", `${(k * 100).toFixed(1)} 200`); if (k >= 1) { gives.style.visibility = ""; end.style.opacity = "1"; gives.classList.add("come"); } }); return stop; } };
 }
+/** The one thing at home that would help most on the next ride and can be done now: a weld, someone to bring, or an upgrade. */
+function helpRow(app: App, look: (id: ScreenId, arg?: unknown) => void, head = "Before you ride again"): HTMLElement | null {
+  const s = app.save, w = idea(s), m = freeHand(app), up = upgrades(s, app.hall).find((u) => !u.short), row = (pic: HTMLElement, text: string, label: string, go: () => void) => h("button.helprow", { onclick: go, "aria-label": `${head}: ${text}. ${label}` }, pic, h("span.grow", null, h("small", null, head), h("b", null, text)), h("span.hr-go", null, label, ic("next", 18)));
+  if (w) { const other = typeof w.y === "number" ? s.items.find((i) => i.id === w.y)! : null; return row(other ? gunArt(buildOf(other), 44) : part(s.junk[(w.y as { part: number }).part], 44), other ? `Weld two guns into one: ${w.name}` : `Weld the ${PARTS[s.junk[(w.y as { part: number }).part]].name.toLowerCase()} to your ${w.on}`, "Bench", () => look("bench", { on: [w.x, w.y] })); }
+  if (m) return row(personFace(m, 44), `Bring ${m.name}. ${TRADES[m.trade].line}`, "People", () => look("people"));
+  return up ? row(plate(up.pic, 48, up.tier, up.glyph), `${up.name}: ${small1(up.what)}, +${n(up.gain)} Power`, up.kind === "build" ? "Depot" : "Open", () => (up.kind === "build" ? open(app, up) : look("item", up.id))) : null;
+}
 /** The next ride from here, in words. leave is set for contests, which have their own way back. */
-function onward(app: App, run: Run, done: () => void, leave?: string): { words: string; go: () => void } {
+function onward(app: App, run: Run, done: () => void, leave?: string): { words: string; /** which ride, under Ride again */ again?: string; go: () => void } {
   const s = app.save, won = run.over === "cleared"; if (leave) return { words: leave, go: done };
-  if (run.mode === "deep") return won ? { words: "Choose the next depth", go: () => app.go("lines") } : { words: `Try depth ${run.level - 30} again`, go: () => app.play({ mode: "deep", level: run.level, extraRule: run.extraRule }) };
-  if (run.over === "down") return run.mode === "single" ? { words: "Try this stop again", go: () => app.play({ mode: "single", level: run.level }) } : { words: `Try line ${run.level} again`, go: () => app.play({ mode: "line", level: run.level }) };
+  if (run.mode === "deep") return won ? { words: "Choose the next depth", go: () => app.go("lines") } : { words: "Ride again", again: `Depth ${run.level - 30}`, go: () => app.play({ mode: "deep", level: run.level, extraRule: run.extraRule }) };
+  if (isMode(run.mode)) { const id = run.mode; return won ? { words: s.lineOpen > 30 ? "Choose the next ride" : `Ride line ${s.lineOpen}`, go: () => (s.lineOpen > 30 ? app.go("lines") : app.play({ mode: "line", level: s.lineOpen })) } : { words: `Try ${MODES[id].name} again`, go: () => app.play({ mode: id }) }; }
+  if (run.over === "down") return run.mode === "single" ? { words: "Ride again", again: "The same stop", go: () => app.play({ mode: "single", level: run.level }) } : { words: "Ride again", again: `Line ${run.level}`, go: () => app.play({ mode: "line", level: run.level }) };
   if (s.lineOpen > 30) return { words: "Choose the next ride", go: () => app.go("lines") };
   return { words: `Ride line ${s.lineOpen}`, go: () => app.play({ mode: "line", level: s.lineOpen }) };
 }
@@ -344,7 +371,7 @@ const FIRST_CARDS: { id: string; pic: string; glyph: string; head: string; text:
 ];
 export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: () => void, won?: Prize, leave?: string, practice = false): void {
   const s = app.save, who = run.equal ? s.ringer : run.ringer, lv = levelFromXp(s.ringerXp[who]), down = run.over === "down", clear = run.over === "cleared", say = (name: string, quick: boolean, o?: { vol?: number; rate?: number; delay?: number }) => { if (!quick) app.sound?.(name, o); };
-  const words = clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : run.played.at(-1)?.result.died === false ? "You left the zone" : "You went down";
+  const words = isMode(run.mode) && (clear || run.played.at(-1)?.result.died) ? (clear ? MODES[run.mode].won : MODES[run.mode].lost) : clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : run.played.at(-1)?.result.died === false ? "You left the zone" : "You went down";
   const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`, cleared = run.played.filter((p) => p.result.cleared).length;
   const steps: Step[] = [], top = x.ranks?.[x.ranks.length - 1], add = <T extends HTMLElement>(el: T, wait: number, show?: Step["show"]): T => { steps.push({ el, wait, show }); return el; };
   const redo: (() => void)[] = [], again = () => { const p = power(s, app.hall); plus.hidden = p <= x.power.before; plus.textContent = `+${n(p - x.power.before)}`; if (p !== shown) countUp(pwEl, shown, p); shown = p; seen.set(s.id, p); redo.forEach((f) => f()); }, look = (id: ScreenId, arg?: unknown) => sheetOver(el, app, (_, a) => a.go(id, arg), again);
@@ -368,7 +395,24 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   seen.set(s.id, x.power.after);
 
   const openedLine = clear && run.mode === "line" && x.opened.some((t) => t === `Line ${run.level + 1} is open`) ? railway(run.level) : null; if (openedLine) add(openedLine.el, 900, (quick) => { say("tramarrive", quick, { vol: 0.5 }); const e = openedLine.light(); if (quick) e(); return e; });
-  const kept = down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), cleared ? "All experience and gear is yours, and most of what you picked up." : "You keep all experience and most of what you picked up."), h("div.panel.fr-dark.tip", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label))), 300); })() : null;
+  const kept = down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear is yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), h("div.panel.fr-dark.tip1", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label)), t.go ? null : helpRow(app, look)), 300); })() : null;
+  // what the ride brought home for good: guns, junk and people. After a fall, what stayed behind
+  const mateOut = x.mate && (x.mate.up || x.mate.person.hurt) ? x.mate : null, weakNow = () => weakHand(s), MOST = 3;
+  const keepGun = (g: Haul["guns"][number]) => {
+    const it = g.item, foot = h("span.kg-side"), says = h("span.kg-say"), draw = () => { const it = s.items.find((q) => q.id === g.item.id) ?? g.item, k = inHand(s, it), w = weakNow(), here = s.items.includes(it); says.replaceChildren(...(!here ? [h("small", null, "Used up")] : k || !w.it ? [h("small", null, g.isNew ? `${TIERS[it.tier].name}, level ${it.lv}` : "Changed on this ride")] : [badge(faceOff(it, w.it)), h("small", null, faceOff(it, w.it).why)]));
+      foot.replaceChildren(...(!here ? [] : k ? [h("span.worn", null, ic("check", 18), `In hand ${k}`)] : [h("button.side", { "aria-label": `Take ${bare(it)} in hand${w.it ? `, in place of ${bare(w.it)}` : ""}`, onclick: () => void take() }, "Take in hand")])); };
+    const take = async () => { const why = await app.provider.change(s, app.hall, "equip", it.id, weakNow().slot).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("upgrade"); app.stage?.play("equip"); again(); };
+    redo.push(draw); draw();
+    return add(h("div.kg", null, h("button.kg-see", { onclick: () => look("bench", it.id), "aria-label": `${g.isNew ? "New gun" : "Your gun"}: ${bare(it)}. See it on the bench` }, h("span.plate", { class: `t${it.tier}` }, gunArt(buildOf(it), 56), g.isNew && h("span.dot")), h("span.grow", null, h("b", null, bare(it)), says)), foot), 220, (quick) => say("chime", quick, { rate: 1.1 }));
+  };
+  const shownGuns = [...x.guns].sort((a, b) => Number(b.better) - Number(a.better) || Number(b.isNew) - Number(a.isNew)), more = shownGuns.length - MOST, count1 = new Map<PartId, number>(); for (const q of x.junk) count1.set(q, (count1.get(q) ?? 0) + 1);
+  const personRow = (p: Haul["people"][number]) => { const foot = h("span.kg-side"), draw = () => foot.replaceChildren(mateOf(app)?.id === p.id ? h("span.worn", null, ic("check", 18), "Riding") : h("button.side", { "aria-label": `Bring ${p.name} on the next ride`, onclick: () => void bring() }, "Bring along")), bring = async () => { const why = await app.provider.change(s, app.hall, "mate", p.id).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("rally", { vol: 0.5 }); again(); }; redo.push(draw); draw();
+    return add(h("div.kg", null, h("span.kg-see", { "data-hint": `trade:${p.trade}` }, personFace(p, 56), h("span.grow", null, h("b", null, `${p.name} came home`), h("small", null, `${TRADES[p.trade].name}. ${TRADES[p.trade].line}`))), foot), 240, (quick) => say("rally", quick, { vol: 0.5 })); };
+  const keptRows: HTMLElement[] = [...shownGuns.slice(0, MOST).map(keepGun), ...(count1.size ? [add(h("div.kg.kg-junk", null, h("span.kg-parts", null, [...count1].slice(0, 6).map(([q, k]) => h("span", { "data-hint": `junk:${q}`, title: PARTS[q].name }, part(q, 34), k > 1 && h("b", null, `x${k}`)))), h("span.grow", null, h("small", null, `${x.junk.length} ${x.junk.length === 1 ? "piece" : "pieces"} of junk for the bench`))), 180)] : []), ...x.people.slice(0, 3).map(personRow),
+    ...(mateOut ? [add(h("div.kg", null, h("span.kg-see", null, personFace(mateOut.person, 56), h("span.grow", null, h("b", null, mateOut.person.hurt ? `${mateOut.person.name} is hurt` : `${mateOut.person.name} is level ${mateOut.person.lv}`), h("small", null, mateOut.person.hurt ? "They rest for one ride, then they can come again" : TRADES[mateOut.person.trade].at(mateOut.person.lv))))), 180)] : [])];
+  const keptBox = keptRows.length ? h("section.keep", { "aria-label": "You kept" }, h("h2.withq", null, x.guns.length || x.junk.length ? "You kept" : "Your people", mark(x.guns.length || x.junk.length ? "word:kept" : "word:people")), keptRows, (x.guns.length > 0 || x.junk.length > 0) && add(h("button.side.kg-bench", { onclick: () => look("bench"), "aria-label": "Open the bench" }, ic("bench", 22), more > 0 ? `Bench, ${more} more ${more === 1 ? "gun" : "guns"}` : "Open the bench"), 120)) : null;
+  const gone = x.lost.guns.length || x.lost.junk ? add(h("div.panel.fr-dark.gone", null, h("h3.withq", null, "Left behind", mark("word:kept")), h("p", null, [x.lost.guns.slice(0, 3).join(", ") + (x.lost.guns.length > 3 ? ` and ${x.lost.guns.length - 3} more` : ""), x.lost.junk ? `${x.lost.junk} ${x.lost.junk === 1 ? "piece" : "pieces"} of junk` : ""].filter(Boolean).join(", and ")), h("p.small.muted", null, "Only what you found on this ride. Finish the line or ride home to keep it.")), 240) : null;
+  const hardNext = clear && run.mode === "line" && s.lineOpen <= 30 && /Hard|Reckless/.test(matchup(power(s, app.hall), recommendedPower(s.lineOpen)).word), nextUp = hardNext ? helpRow(app, look, `Line ${s.lineOpen} is ${matchup(power(s, app.hall), recommendedPower(s.lineOpen)).word.toLowerCase()} for you`) : null; if (nextUp) add(nextUp, 160);
 
   const news1 = (pic: string, glyph: string, cap: string, head: string, text: string, foot: HTMLElement | null) => add(h("div.fr-ticket-gold.news.newgad", null, art(pic, 64, glyph), h("div.grow", null, h("span.newcap", null, cap), h("b", null, head), text && h("p.small", null, text)), foot), 260, (quick) => say("objective", quick, { vol: 0.6 }));
   /** a button that changes one thing and then says that it is done */
@@ -379,6 +423,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
     return add(h("div.fr-ticket-gold.news", null, art(t.startsWith("Guilds") ? "guildhall" : t.includes("Deep") || t.startsWith("Depth") ? "mode_deep" : "mode_line", 64, t.startsWith("Guilds") ? "guild" : "tram"), h("b", null, t)), 230); });
   if (x.opened.includes("Line 2 is open")) news.push(add(h("div.fr-ticket-gold.news", null, art("tab_boards", 64, "trophy"), h("div.grow", null, h("b", null, "Boards and contests are open"), h("p.small", null, "The Daily Bell is the same street for everyone."))), 230));
   const rank = top && add(h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${top.name}`), rankPays(rankPay(x.ranks)))), 300, (quick) => say("rally", quick, { vol: 0.6 }));
+  const paid = x.mode && add(sidePaid(x.mode), 420, (quick) => say("chime", quick, { vol: 0.7 }));
   const prize = won && add(h("div.fr-ticket-gold.news", null, art("marks", 64, "marks"), h("div.grow", null, h("b", null, `${n(won.marks)} marks won`), won.why.map((t) => h("p.small", null, t)), won.titles.map((t) => h("p.small", null, `New title: ${TITLES[t].name}`)))), 300);
   // small things earned, side by side
   const made = newRecipes(s, run), earned = [
@@ -388,10 +433,10 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   ].filter((q): q is HTMLElement => !!q).map((q) => add(q, 180, (quick) => say("chime", quick, { vol: 0.5 })));
 
   // loot: each card says what it would do to Power, and can be put on at once. The best one comes last, next to yours
-  let busy = false; const gainOf = (it: Item) => { const c = copy(s); Act.equip(c, it.id); return power(c, app.hall) - power(s, app.hall); };
+  let busy = false; const gainOf = (it: Item) => { const c = copy(s); Act.equip(c, it.id, handFor(it)); return power(c, app.hall) - power(s, app.hall); }, handFor = (it: Item): SlotId => (isTool(it) && !inHand(s, it) ? weakHand(s).slot : it.slot);
   const order = x.items.map((i) => ({ i, g: gainOf(i.item) })).sort((a, b) => a.g - b.g || a.i.item.tier - b.i.item.tier || a.i.item.lv - b.i.item.lv).map((q) => q.i), bestAt = order.length - 1;
   const loot = order.map((i, at) => {
-    const it = i.item, big = at === bestAt, yours = item(s, it.slot), foot = h("div.foot"), draw = () => {
+    const it = i.item, big = at === bestAt, yours = item(s, handFor(it)), foot = h("div.foot"), draw = () => {
       if (!s.items.some((q) => q.id === it.id)) { tag.hidden = true; foot.replaceChildren(h("span.muted.small", null, "Scrapped")); seeIt.disabled = true; return; }
       const on = s.equipped[it.slot] === it.id, g = gainOf(it); lvl.textContent = `Level ${it.lv}`;
       foot.replaceChildren(on ? h("span.worn", null, ic("check", 20), "Equipped") : g > 0 ? h("button.side", { "aria-label": `Equip ${i.name}, ${n(g)} more Power`, onclick: () => void equip() }, "Equip") : h("span.muted.small", null, "Weaker. In your bag"));
@@ -399,18 +444,18 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
     }, tag = h("span.tag.good"), lvl = h("span.small", null, `Level ${it.lv}`);
     const equip = async () => {
       if (busy) return; busy = true; let why = "";
-      try { why = await app.provider.change(s, app.hall, "equip", it.id); } catch (e) { why = (e as Error).message; } finally { busy = false; }
+      try { why = await app.provider.change(s, app.hall, "equip", it.id, handFor(it)); } catch (e) { why = (e as Error).message; } finally { busy = false; }
       if (why) return app.toast(why);
       app.persist(); app.sound?.("upgrade"); app.stage?.play("equip", it.slot); again(); if (moves()) el1.classList.add("puton");
     };
-    const pic = big && yours ? h("span.vs1", null, h("span.mine", null, plate(thing(yours), 62, yours.tier, thing(yours)), h("i", null, "Yours")), ic("next", 22), h("span.fresh1", null, plate(thing(it), 112, it.tier, thing(it)), h("i", null, "New"))) : plate(thing(it), big ? 112 : 84, it.tier, thing(it));
+    const pic = big && yours ? h("span.vs1", null, h("span.mine", null, h("div.plate", { class: `t${yours.tier}`, style: "width:62px;height:62px" }, itemArt(yours, 58)), h("i", null, "Yours")), ic("next", 22), h("span.fresh1", null, plate(thing(it), 112, it.tier, thing(it)), h("i", null, "New"))) : plate(thing(it), big ? 112 : 84, it.tier, thing(it));
     const seeIt = h("button.see1", { onclick: () => look("item", it.id), "aria-label": `${i.name}, ${i.slot}, level ${it.lv}. Look closer` }, pic, h("b", null, i.name), lvl) as HTMLButtonElement;
     redo.push(draw); draw();
     const el1 = add(h("div.loot", { class: `${i.lucky ? "lucky" : ""}${big ? " best1" : ""}`, style: `--glow:${TIERS[it.tier].color}` }, seeIt, tag, foot, i.lucky && h("span.stamp.best", null, "Lucky"), h("span.cover", { "aria-hidden": "true" }, ic("tram", big ? 60 : 40))), big ? 420 : 260, (quick) => { say("chime", quick, { rate: 0.8 + 0.13 * it.tier + 0.05 * at }); if (big && at > 0) say("newbest", quick, { vol: 0.6, delay: 0.12 }); });
     return el1;
   });
   const bestBtn = h("button.main.wearbest", { onclick: () => void wearAll() }), bestDraw = () => { const w = gearNow(app).worn; bestBtn.hidden = w <= 0 || !loot.length; bestBtn.replaceChildren("Wear the best", h("span.gplus", null, `+${n(w)}`)); bestBtn.setAttribute("aria-label", `Wear the best, ${n(w)} more Power`); };
-  const wearAll = async () => { if (busy) return; busy = true; let why = ""; for (const w of gearNow(app).wear) { why = await app.provider.change(s, app.hall, "equip", w.id).catch((e: Error) => e.message); if (why) break; } busy = false; if (why) app.toast(why); app.persist(); app.sound?.("powerup"); app.stage?.play("equip"); again(); };
+  const wearAll = async () => { if (busy) return; busy = true; let why = ""; for (const w of gearNow(app).wear) { why = await app.provider.change(s, app.hall, "equip", w.id, w.slot).catch((e: Error) => e.message); if (why) break; } busy = false; if (why) app.toast(why); app.persist(); app.sound?.("powerup"); app.stage?.play("equip"); again(); };
   redo.push(bestDraw); bestDraw(); if (loot.length) add(bestBtn, 200);
   const all = [["scrap", x.scrap, "Scrap", "scrap"], ["bronze", x.bronze, "Bronze", "bronze"], ["meds", x.meds, "Medicine", "meds"], ["core", x.cores, x.cores === 1 ? "Boss core" : "Boss cores", "cores"], ["marks", x.marks, "Marks", "marks"], ["face_wren", x.rescued, x.rescued === 1 ? "Survivor" : "Survivors", ""]] as const;
   // a material earned for the first time gets a line of its own instead of a pile. Contracts, ranks and prizes can bring one too
@@ -423,10 +468,10 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
 
   const card1 = s.stats.runs <= 6 && !leave ? FIRST_CARDS.find((c) => app.once?.(`card:${c.id}`)) : undefined, first1 = card1 && add(h("div.fr-ticket.news.newgad.first1", null, art(card1.pic, 56, card1.glyph), h("div.grow", null, h("b", null, card1.head), h("p.small", null, card1.text)), h("div.gadfoot", null, h("button.side", { onclick: () => look(card1.go, card1.arg), "aria-label": `${card1.head}. ${card1.label}` }, card1.label))), 200);
   const next = onward(app, run, done, leave), again1 = practice && (run.mode === "daily" || run.mode === "weekly" || run.mode === "night") ? { mode: run.mode } : null;
-  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, from, feats, strength, openedLine?.el, rank, kept, news, prize, earned.length > 0 && h("div.earns", null, earned),
+  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, from, feats, strength, openedLine?.el, rank, gone, kept, nextUp, news, prize, paid, keptBox, earned.length > 0 && h("div.earns", null, earned),
     loot.length > 0 && h("div.wearrow", null, bestBtn), loot.length > 0 && h("div.loots", { class: loot.length === 4 ? "k3" : "" }, loot), loot.length > 0 && x.pity < 8 && h("p.pity", null, `Better gear is certain within ${8 - x.pity} more ${8 - x.pity === 1 ? "stop" : "stops"}`),
     learn.length > 0 && h("div.learns", { role: "group", "aria-label": "New materials" }, learn), stuff.length > 0 && h("div.piles", null, stuff), jobs.length > 0 && [h("h2", null, "Contracts done"), jobs], first1,
-    h("div.leave", null, again1 && h("button.side", { onclick: () => app.play(again1, true) }, ic("replay", 20), "Practice again"), !leave && h("button.side.quiet1", { onclick: done }, "Home"), h("button.main", { class: leave ? "" : "go", onclick: next.go }, !leave && ic("tram", 26), next.words)));
+    h("div.leave", null, again1 && h("button.side", { onclick: () => app.play(again1, true) }, ic("replay", 20), "Practice again"), !leave && h("button.side.quiet1", { onclick: done }, "Home"), h("button.main", { class: leave ? "" : "go", onclick: next.go, "aria-label": next.again ? `${next.words}: ${small1(next.again)}` : undefined }, !leave && ic(next.again ? "replay" : "tram", 26), next.again ? h("span.hb-two", null, h("b", null, next.words), h("small", null, next.again)) : next.words)));
   // follow what arrives down to the gear and stop there, so the Equip buttons are on screen at the end
   let follow = moves(); const end = learn.length && (globalThis.innerHeight ?? 844) >= 700 ? learn[learn.length - 1] : loot[loot.length - 1], stop = end ? steps.findIndex((q) => q.el === end) : steps.length - 1;
   steps.forEach((q, i) => { if (i < 2 || i > stop) return; const show = q.show; q.show = (quick) => { if (follow && !quick) q.el.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); return show?.(quick); }; });

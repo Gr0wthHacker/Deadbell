@@ -32,7 +32,7 @@ it("keeps the scrap for a building when asked, and says so on the button", async
   app.save.scrap = 90000; app.go("gear"); expect(root.textContent).not.toContain("Keep "); // enough for both
 });
 it("the bag says which way each thing goes, and what is new until it is opened", async () => {
-  localStorage.clear(); app.save.stats.runs = 1; const base = app.save.items[0]; app.save.items.push({ ...base, id: 90, lv: 9 }, { ...base, id: 91, lv: 1, tier: 0, set: "ironside" }); base.lv = 5; app.save.nextItem = 92; app.go("gear");
+  localStorage.clear(); app.save.stats.runs = 1; const base = app.save.items[0]; app.save.items.push({ ...base, id: 90, lv: 9 }, { ...base, id: 91, lv: 1, tier: 0, set: "ironside" }); base.lv = 5; app.save.items[3].lv = 5; app.save.nextItem = 92; app.go("gear");
   const cell = (r: RegExp) => btn(r), up = cell(/^New\. .*level 9, \+/), down = cell(/^New\. .*level 1, weaker/); expect(up.querySelector(".grise.brass")).not.toBeNull(); expect(down.querySelector(".grise.down")).not.toBeNull(); expect(up.querySelector(".dot")).not.toBeNull();
   up.click(); app.go("gear"); expect(cell(/level 9, \+/).querySelector(".dot")).toBeNull(); expect(cell(/level 1, weaker/).querySelector(".dot")).not.toBeNull(); expect(root.querySelector(".powpanel .main")!.textContent).toMatch(/^Wear the best, \+\d+ Power$/); expect(root.querySelectorAll(".scr > :not(.nav) .main").length + root.querySelectorAll(".scr > .main").length).toBe(1);
 });

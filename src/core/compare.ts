@@ -64,9 +64,13 @@ export function goodFor(g: Gun): string {
   const r = rate(g), k = r.crowd / r.damage, where = r.reach <= 9 ? "up close" : r.reach >= 13 ? "from afar" : "", s = k >= 2.2 ? "Good against crowds" : k <= 1.35 ? "Best on one at a time" : "Good all round";
   return `${s}${where ? (k >= 2.2 ? " " : ", ") + where : ""}${r.noise <= 5.5 ? ". Hardly heard" : r.noise >= 18 ? ". Wakes the street" : ""}`;
 }
+/** what of its own can still hurt whoever fires it, or nothing. A charge never goes off that close, and small pops never hurt */
+export const hurts = (g: Gun): string => (g.tick ? "Blast can hurt you" : g.stove ? "Fire can hurt you" : "");
+/** how wide it blows up, m to every side */
+export const blastOf = (g: Gun): number => (g.kind === "lob" ? g.blast ?? 0 : g.pop);
 /** what it does besides hitting, the strongest first. Two or three words each */
 export function powers(g: Gun): string[] {
-  const P: [unknown, string][] = [[g.kind === "flame" || g.burn, "Burns"], [g.pop || g.blast, "Explodes"], [g.kind === "arc" || g.jump, `Jumps to ${Math.round(g.kind === "arc" ? g.pierce + g.jump : g.jump)}`], [g.storm, "Lightning"], [g.haunt, "Spirits"], [g.topple, "Topples"], [g.bang, "Bodies burst"], [g.leech, "Heals you"], [g.chill, "Freezes"], [g.fan, "Fires six ways"], [g.blade, "Blades"], [g.split, "Splits"], [g.kind === "shot" && g.pierce, `Goes through ${g.pierce}`],
-    [g.kind === "saw" || g.bounce, "Bounces"], [g.home, "Seeks"], [g.tick, "Drops clocks"], [g.thorn, "Thorns"], [g.ret, "Comes back"], [g.luck, "Lucky hits"], [g.spin, "Speeds up"], [g.paint, "Marks them"], [g.glue, "Slows"], [g.yank, "Drags them in"], [g.lift, "Lifts them"], [g.gust, "Blows them back"], [g.honey, "Calls them over"], [g.greed, "Finds scrap"], [g.knock >= 1.4, "Shoves back"]];
+  const P: [unknown, string][] = [[hurts(g), hurts(g)], [g.kind === "flame" || g.burn, "Burns"], [blastOf(g), `Blast ${blastOf(g).toFixed(1).replace(".0", "")} m`], [g.kind === "arc" || g.jump, `Jumps to ${Math.round(g.kind === "arc" ? g.pierce + g.jump : g.jump)}`], [g.storm, "Lightning"], [g.haunt, "Spirits"], [g.topple, "Topples"], [g.bang, "Bodies burst"], [g.leech, "Heals you"], [g.chill, "Freezes"], [g.fan, "Fires six ways"], [g.blade, "Blades"], [g.split, "Splits"], [g.kind === "shot" && g.pierce, `Goes through ${g.pierce}`],
+    [g.kind === "saw" || g.bounce, "Bounces"], [g.home, "Seeks"], [g.tick, "Drops clocks"], [g.thorn, "Thorns"], [g.ret, "Comes back"], [g.luck, "Lucky hits"], [g.spin, "Speeds up"], [g.paint, "Marks them"], [g.glue, "Slows"], [g.yank, "Drags them in"], [g.lift, "Lifts them"], [g.gust, "Blows them back"], [g.honey, "Calls them over"], [g.greed, "Finds scrap"], [g.kind === "lob", "Only knocks up close"], [g.knock >= 1.4, "Shoves back"]];
   return P.filter(([on]) => !!on).map(([, t]) => t);
 }

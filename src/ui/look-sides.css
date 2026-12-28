@@ -1,0 +1,21 @@
+/* side rides: the card at home and the list of tickets */
+.scr .sidecard { display: flex; align-items: stretch; align-self: stretch; max-width: 372px; margin: 6px 10px 0; border-radius: 9px; background: rgba(12, 24, 25, .88); border-left: 4px solid #7fd6c4; overflow: hidden; }
+.scr .sidecard.stuck { border-left-color: #f0b052; }
+.sidecard .sc-go { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; min-height: 54px; padding: 5px 6px 5px 8px; background: none; border: 0; text-align: left; color: #f6ead0; }
+.sidecard .sc-go img { flex: none; } .sidecard .sc-go b { display: block; font: 700 calc(18px * min(var(--t), 1.15))/1.05 var(--cond); color: #ffe6b8; } .sidecard .sc-go .grow > span { display: block; margin-top: 2px; font: 500 calc(14.5px * min(var(--t), 1.15))/1.2 var(--body); color: #cfd8cb; }
+.sidecard .sc-off { flex: none; width: 46px; min-height: 46px; display: grid; place-items: center; background: none; border: 0; border-left: 1px solid rgba(255, 255, 255, .09); color: #aebbb2; }
+.sd-head { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 9px; background: rgba(10, 18, 19, .82); } .sd-head b { display: block; font: 700 calc(18px * var(--t))/1.1 var(--cond); color: #ffe6b8; } .sd-head .grow > span { font: 500 calc(14.5px * var(--t))/1.25 var(--body); color: #c9d3c6; }
+.sd-full { display: flex; gap: 4px; flex: none; } .sd-full i { width: 13px; height: 22px; border-radius: 3px; border: 2px solid #d9a04a; background: none; } .sd-full i.y { background: #f0b94a; }
+.sd-hard { flex: none; text-align: right; font: 700 calc(18px * var(--t))/1.05 var(--cond); color: #9fe0b0; } .sd-hard i { display: block; font: 600 calc(14px * var(--t))/1.1 var(--body); color: #c9d3c6; } .sd-hard.hard { color: #ffb45a; } .sd-hard.bad { color: #ff8a6a; }
+.sd-list { display: block; margin-top: 12px; } .scr .sd-list > .sdt { margin: 0 0 14px; }
+.scr .sdt { display: block; box-sizing: border-box; padding: 14px 16px 15px; text-align: left; } .sdt > * + * { margin-top: 9px; }
+.sdt .sd-top { display: flex; align-items: center; gap: 12px; } .sdt .sd-pic { width: 72px; height: 72px; flex: none; } .sdt h2 { margin: 0; } .sdt .sd-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; margin-top: 3px; font: 600 calc(15px * var(--t))/1.15 var(--body); opacity: .85; } .sdt .sd-meta > span { margin-left: 6px; }
+.sdt .sd-line { margin: 9px 0 0; font: 600 calc(17px * var(--t))/1.3 var(--body); }
+.sdt .sd-facts { list-style: none; margin: 9px 0 0; padding: 0; } .sdt .sd-facts li + li { margin-top: 6px; } .sdt .sd-facts li { display: flex; gap: 8px; align-items: flex-start; font: 500 calc(15.5px * var(--t))/1.28 var(--body); } .sdt .sd-facts .ic, .sdt .sd-facts svg { flex: none; margin-top: 1px; } .sdt .sd-facts i, .sdt .sd-pay i { display: block; font: 700 calc(14px * var(--t))/1.1 var(--cond); opacity: .72; letter-spacing: .3px; }
+.sdt .sd-facts .rule { color: #7d1f12; }
+.sdt .sd-pay { display: flex; align-items: center; gap: 10px; border-top: 2px dashed rgba(90, 60, 20, .3); padding-top: 10px; } .sdt .sd-pay b { font: 700 calc(19px * var(--t))/1.1 var(--cond); } .sdt .sd-pay .main { width: auto; flex: none; padding-left: 22px; padding-right: 26px; }
+.sd-pick { display: flex; gap: 7px; } .sd-pick button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 76px; padding: 6px 3px; border-radius: 8px; border: 2px solid rgba(90, 60, 20, .28); background: rgba(255, 255, 255, .35); color: inherit; font: 700 calc(15px * min(var(--t), 1.15))/1.05 var(--cond); } .sd-pick button.sel { border-color: #1f8f7c; background: #d6efe2; box-shadow: inset 0 0 0 1px #1f8f7c; }
+.sd-next { display: flex; align-items: center; gap: 9px; margin-top: 12px; padding: 11px 13px; border-radius: 9px; background: rgba(10, 18, 19, .7); color: #c9d3c6; font: 500 calc(16px * var(--t))/1.2 var(--body); } .sd-next b { color: #ffe6b8; }
+@media (min-width: 900px) { .sd-list { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; } .scr .sd-list > .sdt { flex: 1 1 370px; max-width: 480px; margin: 0; } }
+.hud .auto.none { display: none; }
+.scr .sdt .ic, .scr .sdt .ic path, .scr .sdt .ic circle { stroke: #7a4a10; } .scr .sdt .main .ic, .scr .sdt .main .ic path, .scr .sdt .main .ic circle { stroke: #fff3dc; }

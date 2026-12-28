@@ -3,13 +3,14 @@ import * as THREE from "three";
 import type { Guild } from "../core/guild";
 import { ROOM_IDS, hallLevel } from "../core/guild";
 import { RINGER_IDS } from "../core/data";
-import { item, type BuildingId, type Save } from "../core/meta";
+import { item, padded, type BuildingId, type Save } from "../core/meta";
 import { TIERS } from "../core/gear";
 import type { StageApi } from "../ui/screens/app";
 import { Crowd, type AddOpts, type PeoplePack } from "./crowd";
 import type { ClipName } from "./anim";
 import { bellSkin, ringOf } from "./bells";
 import { skinTram, TRAM_LIGHT, TRAMS } from "./dress";
+import type { Pad } from "./padded";
 import { bellStand, discSize, FIT, fitDisc, fitRoom, fitTrack, Pulse, RAIL, shownOf, STAND, type Shown } from "./stage_fit";
 import { Trail, TRAILS } from "./trail";
 import { LOOK, PACK } from "../core/looks";
@@ -92,6 +93,10 @@ export class Stage implements StageApi {
   }
   /** the outfit a Ringer of the player's own has on */
   private wear(id: string): string | undefined { return this.save?.cosmetics.outfit[id as never] || undefined; }
+  /** padded clothes, on whoever rides next */
+  private pad(id: string): Pad | undefined { return this.save && id === this.chosen() ? padded(this.save) : undefined; }
+  /** the i-th person at home, as they look. The one who rides along comes first */
+  private guest(i: number, look: string): [string, AddOpts | undefined] { const P = this.save?.people ?? [], m = this.save?.mate, L = m ? [...P.filter((p) => p.id === m), ...P.filter((p) => p.id !== m)] : P, p = L[i]; return p ? [p.look, { trade: p.trade }] : [look, undefined]; }
   private tramShape(id: string): THREE.BufferGeometry { const g0 = this.kit.geometry("tram"); if (!TRAMS[id]) return g0; let g = this.trams.get(id); if (!g) this.trams.set(id, (g = skinTram(g0, id))); return g; }
   /** paints no tram on the set has any more */
   private tidyTrams() { for (const [id, g] of this.trams) if (g !== this.tram.geometry && g !== this.fit?.tram.geometry) { g.dispose(); this.trams.delete(id); } }
@@ -210,13 +215,13 @@ export class Stage implements StageApi {
     const c = this.crowd, v = early ? (this.seen === "hall" ? "guild" : "home") : this.v, s = this.save; c.begin(T); const t = S ? T : 1, go = (n: string, x: number, y: number, z: number, r: number, k: ClipName, ph = 0, o?: AddOpts) => c.add(n, x, y, z, r, c.has(n) ? k : "idle", t + ph, o), A = this.act, at = T - A.t, hop = (i: number) => (A.k === "cheer" && at < 1.8 ? Math.abs(Math.sin(at * 7 + i)) * 0.22 * (1 - at / 1.8) : 0); this.held.visible = false; this.crate.visible = false; if (this.seen === "fit") { this.fitting(T, S, early ? this.showWas : this.show); c.end(); return; } if (this.seen === "rail" || (this.seen === "hall" && (this.v === "fitting" || this.o.look))) { c.end(); return; }
     const hold = (n: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, tw = 0) => { if (!this.kit.has(this.held.geometry.name)) return; c.handMatrix(n, clip, time, 10, this.hm, tw); this.wm.makeRotationY(yaw).setPosition(x, y, z).multiply(this.hm).multiply(new THREE.Matrix4().makeScale(1.3, 1.3, 1.3)); this.held.matrix.copy(this.wm); this.held.matrixWorldNeedsUpdate = true; this.held.visible = true; };
     if (v === "guild") { this.members(t, hop, go); c.end(); return; }
-    if (v === "ringers") { for (const id of RINGER_IDS) { const p = this.spot(id), own = s?.ringersOwned.includes(id) ?? false, on = id === this.front(), eq = A.k === "equip" && at < 1.1 && on ? ease(Math.min(1, at / 0.7)) * 6.283 : 0, r = (on ? this.turn + 0.12 : (RING.x - p[0]) * 0.07) + eq; go(id, p[0], p[1] + (on ? hop(0) : 0), p[2], r, on && own && A.k === "equip" && at < 1.6 ? "aim" : "idle", RINGER_IDS.indexOf(id) * 0.7, own ? { wear: this.wear(id) } : { flash: -1, wear: this.wear(id) }); if (on && own) hold(id, p[0], p[1] + hop(0), p[2], r, A.k === "equip" && at < 1.6 ? "aim" : "idle", t + RINGER_IDS.indexOf(id) * 0.7); } }
+    if (v === "ringers") { for (const id of RINGER_IDS) { const p = this.spot(id), own = s?.ringersOwned.includes(id) ?? false, on = id === this.front(), eq = A.k === "equip" && at < 1.1 && on ? ease(Math.min(1, at / 0.7)) * 6.283 : 0, r = (on ? this.turn + 0.12 : (RING.x - p[0]) * 0.07) + eq; go(id, p[0], p[1] + (on ? hop(0) : 0), p[2], r, on && own && A.k === "equip" && at < 1.6 ? "aim" : "idle", RINGER_IDS.indexOf(id) * 0.7, own ? { wear: this.wear(id), pad: this.pad(id) } : { flash: -1, wear: this.wear(id) }); if (on && own) hold(id, p[0], p[1] + hop(0), p[2], r, A.k === "equip" && at < 1.6 ? "aim" : "idle", t + RINGER_IDS.indexOf(id) * 0.7); } }
     else {
-      const me = this.chosen(), wear = this.wear(me), [x, y, z] = this.heroAt(this.seen), lost = v === "haul" && this.o.won === false; let yaw = v === "haul" ? -0.42 : v === "gear" ? HERO_AZ + 0.62 : HERO_AZ - 0.12, clip: ClipName = v === "gear" ? "aim" : "idle", o: AddOpts | undefined; const eq = at < 1.5 && A.k === "equip"; if (eq) { yaw += ease(Math.min(1, at / 0.75)) * 6.283; clip = "aim"; } yaw += this.turn;
-      if (lost) { this.crate.visible = true; this.crate.position.set(x - 0.05, y, z - 0.12); this.crate.rotation.y = yaw + 0.1; this.crate.scale.set(1, 0.62, 1); go(me, x, y + 0.02, z, yaw, "sit", 0, { wear }); }
-      else { const look = S && clip === "idle" ? Math.sin(T * 0.37) * Math.max(0, Math.sin(T * 0.21)) * 0.55 : 0; if (clip === "idle") o = { upper: "idle", timeU: t, twist: look, upperW: 1 }; if (v === "haul") o = { upper: "idle", timeU: t, twist: look * 0.5 }; go(me, x, y + hop(0), z, yaw, clip, 0, { ...o, wear }); hold(me, x, y + hop(0), z, yaw, clip, t, clip === "idle" ? look : 0); }
+      const me = this.chosen(), wear = this.wear(me), pad = this.pad(me), [x, y, z] = this.heroAt(this.seen), lost = v === "haul" && this.o.won === false; let yaw = v === "haul" ? -0.42 : v === "gear" ? HERO_AZ + 0.62 : HERO_AZ - 0.12, clip: ClipName = v === "gear" ? "aim" : "idle", o: AddOpts | undefined; const eq = at < 1.5 && A.k === "equip"; if (eq) { yaw += ease(Math.min(1, at / 0.75)) * 6.283; clip = "aim"; } yaw += this.turn;
+      if (lost) { this.crate.visible = true; this.crate.position.set(x - 0.05, y, z - 0.12); this.crate.rotation.y = yaw + 0.1; this.crate.scale.set(1, 0.62, 1); go(me, x, y + 0.02, z, yaw, "sit", 0, { wear, pad }); }
+      else { const look = S && clip === "idle" ? Math.sin(T * 0.37) * Math.max(0, Math.sin(T * 0.21)) * 0.55 : 0; if (clip === "idle") o = { upper: "idle", timeU: t, twist: look, upperW: 1 }; if (v === "haul") o = { upper: "idle", timeU: t, twist: look * 0.5 }; go(me, x, y + hop(0), z, yaw, clip, 0, { ...o, wear, pad }); hold(me, x, y + hop(0), z, yaw, clip, t, clip === "idle" ? look : 0); }
       // people by the fire
-      const n = Math.min(5, 2 + Math.ceil((s?.rescued ?? 0) / 4)); go("survivor_a", FIRE.x - 0.25, PY + 0.1, FIRE.z - 1.08, 0.12, "sit"); go("survivor_b", FIRE.x - 1.3, PY + 0.14, FIRE.z + 0.12, 1.45, "sit", 1.1); if (n > 2) go("dog", FIRE.x + 0.95, PY, FIRE.z + 0.1, -1.2, "sit", 0.4); if (n > 3) go("survivor_a", 3.3, PY, -1.55, -0.5, "work", 0.3); if (n > 4) go("survivor_b", -4.6, PY, -1.0, 0.9, "idle", 0.9);
+      const n = Math.min(5, 2 + Math.ceil((s?.rescued ?? 0) / 4)); const [g0, o0] = this.guest(0, "survivor_a"), [g1, o1] = this.guest(1, "survivor_b"); go(g0, FIRE.x - 0.25, PY + 0.1, FIRE.z - 1.08, 0.12, "sit", 0, o0); go(g1, FIRE.x - 1.3, PY + 0.14, FIRE.z + 0.12, 1.45, "sit", 1.1, o1); if (n > 2) go("dog", FIRE.x + 0.95, PY, FIRE.z + 0.1, -1.2, "sit", 0.4); if (n > 3) go("survivor_a", 3.3, PY, -1.55, -0.5, "work", 0.3); if (n > 4) go("survivor_b", -4.6, PY, -1.0, 0.9, "idle", 0.9);
       if (v === "home" || v === "depot" || early) this.crew(t, S, go, hop);
     }
     c.end();
@@ -240,7 +245,7 @@ export class Stage implements StageApi {
     for (let k = 0; k < Math.min(3, 1 + (some >> 1)); k++) { const L = 26, q = ((S ? t * 0.55 : 5) + k * 17) % (L * 2), down = q < L; go(k % 2 ? "survivor_a" : "survivor_b", down ? -0.7 - k * 0.2 : 0.8, 0.08, -10 - (down ? q : L * 2 - q), down ? Math.PI : 0, "creep", k * 0.3); } if (s.rescued > 8) go("dog", 1.4, 0.08, -15.4, -0.4, "sit");
   }
   private members(t: number, hop: (i: number) => number, go: (n: string, x: number, y: number, z: number, r: number, k: ClipName, ph?: number, o?: AddOpts) => void) {
-    const g = this.guild, me = this.chosen(), z0 = HALL.d / 2; go(me, HALL.x, 0.42 + hop(0), z0 - 0.3, 0.1, "idle", 0, { wear: this.wear(me) }); if (!g) return; const n = Math.min(12, Math.max(0, g.members.length - 1)), rooms = ROOM_IDS.filter((r) => g.rooms[r] > 0), cast = ["survivor_a", "survivor_b", "wren", "survivor_b", "odell", "survivor_a", "ash", "survivor_b", "mara", "survivor_a", "survivor_b", "survivor_a"].filter((x) => x !== me);
+    const g = this.guild, me = this.chosen(), z0 = HALL.d / 2; go(me, HALL.x, 0.42 + hop(0), z0 - 0.3, 0.1, "idle", 0, { wear: this.wear(me), pad: this.pad(me) }); if (!g) return; const n = Math.min(12, Math.max(0, g.members.length - 1)), rooms = ROOM_IDS.filter((r) => g.rooms[r] > 0), cast = ["survivor_a", "survivor_b", "wren", "survivor_b", "odell", "survivor_a", "ash", "survivor_b", "mara", "survivor_a", "survivor_b", "survivor_a"].filter((x) => x !== me);
     for (let i = 0; i < n; i++) { const who = cast[i % cast.length], ph = i * 0.61; if (rooms.length && i % 4 !== 3) { const r = roomAt(rooms[i % rooms.length]), two = i >= rooms.length; go(who, r.x + (two ? -0.75 : 0.62), r.y + hop(i), r.z + 0.85 - (two ? 0.2 : 0), two ? 1 : -0.7, i % 5 === 1 ? "work" : "idle", ph); } else if (!this.o.focus) { const q = (i >> 2) % 3; go(who, HALL.x + [-3.3, 3.2, -5.4][q], hop(i), z0 + 1.5 + q * 0.3, [0.9, -0.9, 0.6][q], q === 2 ? "work" : "idle", ph); } } if (!this.o.focus) go("dog", HALL.x + 1.9, 0, z0 + 1.8, -0.7, "sit");
   }
 

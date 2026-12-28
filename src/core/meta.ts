@@ -6,10 +6,13 @@ import { ipow } from "./dmath";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
 import { tidyLooks, type SeasonState, type Spend } from "./looks";
+import { newModes, readModes, type ModeState } from "./modes";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { buyGood, newShop, openShop, readShop, restock, type ShopState } from "./shop";
-import { attackValue, early, fineValue, guardValue, itemName, levelCap, levelCost, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
+import { HYBRID, JUNK_SCRAP, pairId, PART_IDS, GUN_PARTS, type PartId } from "./parts";
+import { readPeople, type Person } from "./people";
+import { armsValue, attackValue, early, fineValue, fits, guardValue, isTool, itemName, canPad, levelCap, levelCost, padCost, padding, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
 
 export const SAVE_VERSION = 3;
 
@@ -117,6 +120,9 @@ export interface Save {
   director: DirectorMemory;
   contracts: Contract[]; contractsDone: number;
   /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land; /** today's scrap shop and what is packed for the next line ride, see shop.ts */ shop: ShopState;
+  /** junk brought home, for the bench there */ junk: PartId[]; /** what the bench had to offer when last seen, see homebench.ts */ bench: string[];
+  /** people brought home, who rides along, and the number the next one gets */ people: Person[]; mate: number | null; nextPerson: number;
+  /** side rides: today's count, bests, and falls in a row, see modes.ts */ modes: ModeState;
   cosmetics: Cosmetics; settings: Settings; tutorial: number; /** things explained once on the way home or at home: scrap, bronze, meds, cores, marks, depot */ told: string[];
   stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
 }
@@ -136,6 +142,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
+    junk: [], bench: [], people: [], mate: null, nextPerson: 1, modes: newModes(),
     cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] } }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
   };
@@ -168,12 +175,24 @@ export function loadSave(text: string): Save | null {
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
+  for (const i of s.items) readWeld(i); // from before guns came home: none has anything welded on
+  for (const sl of ["tool", "tool2"] as SlotId[]) { const it = item(s, sl); if (it) it.slot = sl; } // a gun in hand is always filed under that hand
+  s.junk = (Array.isArray(o.junk) ? o.junk : []).filter((p: any) => PART_IDS.includes(p)).slice(0, JUNK_ROOM); s.bench = (Array.isArray(o.bench) ? o.bench : []).filter((k: any) => typeof k === "string").slice(0, 400);
+  s.people = readPeople(o.people); s.mate = s.people.some((p) => p.id === o.mate) ? o.mate : null; s.nextPerson = Math.max(1, Math.floor(num(o.nextPerson, 1)), ...s.people.map((p) => p.id + 1));
+  s.modes = readModes(o.modes);
   s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); s.shop = readShop(o.shop); // saves from before the book get one from what they still know
   if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
   if (!Array.isArray(s.contracts) || s.contracts.length < 3 || s.contracts.length > contractSlots(s) || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
   s.told = Array.isArray(o.told) ? TOLD.filter((k) => o.told.includes(k)) : s.stats.runs ? TOLD.filter((k) => k !== "depot" && s[k] > 0) : []; // older players know what they already own
   return s;
+}
+/** Keeps only welds that can be made: known junk, three at most, and a pair the bench knows. */
+function readWeld(it: Item): void {
+  const w = it.weld as { b?: unknown; parts?: unknown } | undefined; if (it.found !== undefined && !(typeof it.found === "number" && it.found > 0)) delete it.found; if (it.pad !== true) delete it.pad;
+  if (w === undefined) return; delete it.weld; if (!isTool(it) || !w || typeof w !== "object" || !WEAPONS[it.kind as WeaponId]) return;
+  const b = WEAPON_IDS.includes(w.b as WeaponId) && HYBRID[pairId(it.kind as WeaponId, w.b as WeaponId)]?.body === it.kind ? (w.b as WeaponId) : null, parts = (Array.isArray(w.parts) ? w.parts : []).filter((p) => PART_IDS.includes(p)).slice(0, GUN_PARTS) as PartId[];
+  if (b || parts.length) it.weld = { b, parts };
 }
 const TOLD = ["scrap", "bronze", "meds", "cores", "marks", "depot"] as const;
 function b64(s: string): string { return btoa(unescape(encodeURIComponent(s))); }
@@ -245,14 +264,18 @@ export function computeStats(s: Save, hall: HallBonus = NO_HALL, ringer: RingerI
   gadget += landGadgets(s); heal *= 1 + 0.01 * landAt(s, "market"); xp *= 1 + 0.01 * landAt(s, "wall"); luck += 0.01 * landAt(s, "lamp"); bellReach *= 1 + 0.01 * landAt(s, "garden");
 
   dmg *= 1 + hall.dmg; hp *= 1 + hall.hp; bellTime *= 1 + hall.bellTime; bellCd *= 1 - hall.bellCd; heal *= 1 + hall.heal; xp *= 1 + hall.xp; hazard *= 1 + hall.hazard;
+  const pads = padding(coat, boots); run *= pads.run;
   // hazards keep pace with tools, so drums and trams matter as much on line 30 as on line 1
   hazard *= dmg;
-  return { dmg, hp, resist: Math.min(0.45, resist), crit: Math.min(0.6, crit), critDmg, bellCd, bellTime, bellReach, gadget, hazard, run, heal, luck, xp };
+  const arms = 0.6 * armsValue(t1) + 0.4 * armsValue(t2);
+  return { ...(arms > 1.00001 ? { arms } : {}), ...(pads.blast ? { blast: pads.blast, step: pads.step } : {}), dmg, hp, resist: Math.min(0.45, resist), crit: Math.min(0.6, crit), critDmg, bellCd, bellTime, bellReach, gadget, hazard, run, heal, luck, xp };
 }
 const attack = (t: Stats) => t.dmg * (1 + t.crit * (t.critDmg - 1)) / 1.015;
 const guard = (t: Stats) => t.hp / (1 - t.resist) / 0.991; // both are 1 for a new player in starting gear
-export function powerOf(t: Stats): number { return Math.round(POWER_ONE * Math.sqrt(attack(t) * guard(t))); }
+export function powerOf(t: Stats): number { return Math.round(POWER_ONE * Math.sqrt(attack(t) * guard(t)) * (t.arms ?? 1)); }
 export function power(s: Save, hall: HallBonus = NO_HALL, ringer: RingerId = s.ringer): number { return powerOf(computeStats(s, hall, ringer)); }
+/** Which padded clothes are worn, for drawing them. */
+export function padded(s: Save): { coat: boolean; boots: boolean } { return { coat: !!item(s, "coat")?.pad, boots: !!item(s, "boots")?.pad }; }
 /** Lowers stats so that Power is no higher than cap. Used in bracket contests. */
 export function capStats(t: Stats, cap: number): Stats {
   const p = powerOf(t);
@@ -268,7 +291,7 @@ export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] 
   const lv = levelFromXp(s.ringerXp[s.ringer]).lv;
   const mast = [item(s, "tool"), item(s, "tool2")].filter(Boolean).map((i) => masteryFrom(s.mastery[i!.kind as WeaponId] ?? 0).rank);
   return [
-    { id: "gear", name: "Gear", detail: `${SLOT_IDS.filter((x) => item(s, x)).length} of 6 slots filled`, power: without((c) => { SLOT_IDS.forEach((sl, k) => { const i = item(c, sl); if (i) { i.lv = 1; i.tier = 0; i.refine = 0; i.set = SET_IDS[k]; } }); }) },
+    { id: "gear", name: "Gear", detail: `${SLOT_IDS.filter((x) => item(s, x)).length} of 6 slots filled`, power: without((c) => { SLOT_IDS.forEach((sl, k) => { const i = item(c, sl); if (i) { i.lv = 1; i.tier = 0; i.refine = 0; i.set = SET_IDS[k]; delete i.weld; } }); }) },
     { id: "level", name: `${RINGERS[s.ringer].name}, level ${lv}`, detail: lv < MAX_LEVEL ? "Rises by playing this Ringer" : "At the top level", power: without((c) => { c.ringerXp[c.ringer] = 0; }) },
     { id: "mastery", name: "Weapon mastery", detail: mast.length ? `Rank ${mast.join(" and ")} with your tools` : "No tools equipped", power: without((c) => { c.mastery = {}; }) },
     { id: "depot", name: "Depot", detail: `Workshop ${s.depot.workshop}, Infirmary ${s.depot.infirmary}`, power: without((c) => { c.depot.workshop = 0; c.depot.infirmary = 0; }) },
@@ -295,10 +318,13 @@ export function stopHeal(s: Save): number { return (healShare(s.depot.infirmary)
 export type Outcome = string;
 const need = (n: number, have: number, what: string) => `Needs ${n - have} more ${what}`;
 export const Act = {
-  equip(s: Save, id: number): Outcome {
+  /** hand: "tool" or "tool2" for a gun, which fits either. A gun already in the other hand trades places with the one here. */
+  equip(s: Save, id: number, hand?: SlotId): Outcome {
     const it = s.items.find((i) => i.id === id);
     if (!it) return "That item is gone";
-    s.equipped[it.slot] = id;
+    const to = hand ?? it.slot; if (!fits(it, to)) return "It does not go there";
+    if (isTool(it) && s.equipped[it.slot] === id && to !== it.slot) { const from = it.slot, o = item(s, to); s.equipped[from] = o ? o.id : null; if (o) o.slot = from; }
+    it.slot = to; s.equipped[to] = id;
     return "";
   },
   levelItem(s: Save, id: number, times = 1, hall: HallBonus = NO_HALL): Outcome {
@@ -338,20 +364,27 @@ export const Act = {
   move(s: Save, from: number, to: number): Outcome {
     const a = s.items.find((i) => i.id === from), b = s.items.find((i) => i.id === to);
     if (!a || !b || a === b) return "Pick two different items";
-    if (a.slot !== b.slot) return "Both must fit the same slot";
+    if (!fits(b, a.slot)) return "Both must fit the same slot";
     if (a.tier < b.tier) { // the new item keeps its better tier
       b.lv = Math.max(b.lv, Math.min(a.lv, levelCap(b.tier)));
     } else { b.tier = a.tier; b.lv = Math.max(a.lv, b.lv); b.refine = Math.max(a.refine, b.refine); }
     b.spent += a.spent;
-    s.items = s.items.filter((i) => i !== a);
-    if (s.equipped[a.slot] === a.id) s.equipped[a.slot] = b.id;
+    stripJunk(s, a); s.items = s.items.filter((i) => i !== a);
+    if (s.equipped[a.slot] === a.id) { if (s.equipped[b.slot] === b.id) s.equipped[a.slot] = null; else { b.slot = a.slot; s.equipped[a.slot] = b.id; } }
     return "";
   },
+  /** Sews padding into a coat or boots at the workshop, for scrap. */
+  pad(s: Save, id: number): Outcome {
+    const it = s.items.find((i) => i.id === id); if (!it) return "That item is gone"; if (!canPad(it)) return "Only coats and boots can be padded"; if (it.pad) return "It is padded already";
+    if (s.depot.workshop < 1) return "Build the Workshop first"; const c = padCost(it); if (s.scrap < c) return "Not enough scrap"; s.scrap -= c; it.pad = true; return "";
+  },
+  /** Takes it out again. Nothing comes back. */
+  unpad(s: Save, id: number): Outcome { const it = s.items.find((i) => i.id === id); if (!it?.pad) return "There is no padding in it"; delete it.pad; return ""; },
   salvage(s: Save, id: number): Outcome {
     const it = s.items.find((i) => i.id === id);
     if (!it) return "That item is gone";
     if (s.equipped[it.slot] === id) return "Take it off first";
-    s.scrap += salvageValue(it);
+    s.scrap += salvageValue(it); stripJunk(s, it);
     s.items = s.items.filter((i) => i !== it);
     return "";
   },
@@ -392,6 +425,23 @@ export const Act = {
   shopBuy(s: Save, ref: string, day: string): Outcome { return buyGood(s, ref, day); },
   shopRestock(s: Save, ref: string, day: string): Outcome { return restock(s, ref, day); },
 };
+
+/** How much junk there is room for at home. What does not fit is sold. */
+export const JUNK_ROOM = 12;
+/** Puts junk in the box at home. Returns the scrap paid for what did not fit. */
+export function storeJunk(s: Save, parts: readonly PartId[]): number { let pay = 0; for (const p of parts) if (s.junk.length < JUNK_ROOM) s.junk.push(p); else pay += JUNK_SCRAP; s.scrap += pay; return pay; }
+/** What was welded to an item goes back in the box before the item goes. */
+function stripJunk(s: Save, it: Item): void { if (it.weld) storeJunk(s, it.weld.parts); }
+/** The item each slot should hold for the most Power, where that is not what it holds now. Any gun may go in either hand. */
+export function bestWear(s: Save, hall: HallBonus = NO_HALL): { id: number; slot: SlotId; gain: number }[] {
+  const c: Save = JSON.parse(JSON.stringify(s)), out: { id: number; slot: SlotId; gain: number }[] = []; let now = power(c, hall);
+  for (const sl of SLOT_IDS) {
+    let best: Item | null = null, most = now;
+    for (const it of c.items) { if (!fits(it, sl) || SLOT_IDS.some((x) => c.equipped[x] === it.id)) continue; const was = c.equipped[sl]; c.equipped[sl] = it.id; const p = power(c, hall); c.equipped[sl] = was; if (p > most) { most = p; best = it; } }
+    if (best) { Act.equip(c, best.id, sl); out.push({ id: best.id, slot: sl, gain: most - now }); now = most; }
+  }
+  return out;
+}
 
 /** Best next upgrade the player can pay for now, so no screen is a dead end. */
 export function bestUpgrade(s: Save, hall: HallBonus = NO_HALL): { kind: "level" | "tier" | "build" | "refine"; id: number | BuildingId; name: string; gain: number } | null {

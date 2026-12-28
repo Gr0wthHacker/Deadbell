@@ -16,6 +16,7 @@ export const PIC_NAMES = [
   "ringer_mara_band", "ringer_wren_owl", "ringer_odell_diver", "ringer_ash_bees", "ringer_mara_lantern", "ringer_ash_eater", "ringer_wren_patch", "ringer_mara_teal", "ringer_mara_plum", "ringer_mara_gold", "ringer_wren_moss", "ringer_wren_ink", "ringer_odell_navy", "ringer_odell_ivory", "ringer_ash_slate", "ringer_ash_rose", "ringer_ash_mint",
   "bell_ship", "bell_glass", "bell_cow", "bell_gong", "bell_lantern", "bell_cup", "bell_skull", "bell_jar", "tram_night", "tram_sea", "tram_market", "tram_ghost", "tram_opera", "tram_rust",
   "trail_ember", "trail_moth", "trail_petal", "trail_chalk", "trail_leaf", "hall_lamps", "hall_ivy",
+  "pad_coat", "pad_boots", "mate_gunner", "mate_medic", "mate_lookout", "mate_hauler", "mate_bellhop",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];
 export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);

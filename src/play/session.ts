@@ -2,7 +2,7 @@
 import { ACT_NONE, hearers, target } from "./guide";
 import type { ZoneConfig, ZoneResult } from "../core/contract";
 import { twistOf } from "../core/levels";
-import { BELLS, DT, GADGETS, PLAYER } from "../core/data";
+import { BELLS, DT, GADGETS, PLAYER, type GadgetId } from "../core/data";
 import { B, FAR } from "../core/contract";
 import { NO_INPUT, readInputs, Recorder } from "../core/replay";
 import { Sim, St } from "../core/sim";
@@ -21,12 +21,14 @@ import { Reticle } from "./reticle";
 
 /** how high a mouse aims at people, m */
 const CHEST = 0.9;
+/** what each gadget covers where it lands, m */
+const COVER: Record<GadgetId, number> = { firebomb: 2.6, caltrops: 2.3, smoke: 3.6, barricade: 1.4, mine: 3.2, medkit: 1 };
 export interface PlayDeps { root: HTMLElement; view: View; audio: GameAudio; set: Settings; teach: boolean; met: string[]; onMet(id: string): void; onTaught(): void; autoQuality: boolean; saveSettings(): void; /** for tests: drives the zone instead of the player */ auto?: (s: Sim) => import("../core/contract").Input; /** shows a kept run again: no controls, a bar with the speed and a way out */ watch?: { title: string; inputs: string } }
 export interface Played { result: ZoneResult; inputs: string; left: boolean }
 export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Promise<Played> {
   return new Promise((done, broke) => {
     const { root, view, audio, set } = d, sim = new Sim(cfg, zone), rec = new Recorder(), pad = h("div.pad"); root.replaceChildren(pad); const ctl = new Controls(pad, () => 58 * (set.buttons || 1)); const hud = new Hud(root, ctl, { left: set.left, teach: d.teach, met: d.met, buttons: set.buttons || 1 }), snd = new Sounds(audio);
-    hud.onMet = d.watch ? () => {} : d.onMet; hud.onLesson = d.watch ? () => {} : d.onTaught; /* a replay teaches nothing */ ctl.lefty = set.left; ctl.thumb = set.oneThumb; ctl.reach = (w) => (w === "bell" ? PLAYER.bellThrow * sim.mods.bellThrow : Math.max(0.5, sim.gadget ? GADGETS[sim.gadget].throwR : 8)); ctl.instant = (w) => (w === "gadget" ? sim.gadget === "medkit" : sim.canShatter); ctl.range = () => sim.weapon.range * sim.mods.range;
+    hud.onMet = d.watch ? () => {} : d.onMet; hud.onLesson = d.watch ? () => {} : d.onTaught; /* a replay teaches nothing */ ctl.lefty = set.left; ctl.thumb = set.oneThumb; ctl.reach = (w) => (w === "bell" ? PLAYER.bellThrow * sim.mods.bellThrow : Math.max(0.5, sim.gadget ? GADGETS[sim.gadget].throwR : 8)); ctl.instant = (w) => (w === "gadget" ? sim.gadget === "medkit" : sim.canShatter); ctl.range = () => sim.weapon.range * sim.mods.range; ctl.right = () => (sim.gadget && sim.gadget !== "medkit" ? "gadget" : "bell"); ctl.tapped = (w, q) => (w === "gadget" && sim.gadget ? Math.max(q, Math.min(1, sim.clearOf(sim.gadget) / GADGETS[sim.gadget].throwR)) : q);
     // shooting: by hand, or on its own when the switch is on. Touch and mouse each remember their own
     const device = () => { document.documentElement.classList.toggle("keys", !ctl.touch); ctl.auto = ctl.touch ? set.autoTouch : set.autoKeys; }; device(); ctl.onDevice = device;
     ctl.onAuto = (on) => { if (ctl.touch) set.autoTouch = on; else set.autoKeys = on; d.saveSettings(); hud.auto(on); };
@@ -38,7 +40,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     // watching: the record plays instead of the player
     let speed = 1, wait = 0, quit = false; const tape = d.watch ? readInputs(d.watch.inputs) : null, feed = tape ? (): import("../core/contract").Input => { const v = tape.next(); if (v.done) { quit = true; return NO_INPUT; } return v.value; } : d.auto;
     if (d.watch) { root.classList.add("watching"); ctl.enabled = false; const sp = h("button.wsp", { "aria-label": "Speed", onclick: () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; sp.textContent = `${speed}x`; } }, "1x"); root.append(h("div.watchbar", null, ic("replay", 20), h("b", null, d.watch.title), sp, h("button.wst", { onclick: () => { quit = true; } }, "Stop"))); }
-    let acc = 0, last = performance.now(), raf = 0, paused = false, over = 0, sheet: HTMLElement | null = null, stop = 0, now = 0, drafting = false, ended = false, bad = 0, lastHit = "", lost = false, showAt = 0; let tgt: ReturnType<typeof target> = null, tT = 0, heard: Set<number> | null = null, heardT = 0, spot: { x: number; y: number } | null = null, aimed: { x: number; y: number; n: number; what: string; off: boolean } | null = null, downs: number[] = [], beatAt = -9, slowFor = 0, mx = 0, my = 0;
+    let acc = 0, last = performance.now(), raf = 0, paused = false, over = 0, sheet: HTMLElement | null = null, stop = 0, now = 0, drafting = false, ended = false, bad = 0, lastHit = "", lost = false, showAt = 0; let tgt: ReturnType<typeof target> = null, tT = 0, heard: Set<number> | null = null, heardT = 0, spot: { x: number; y: number } | null = null, aimed: { x: number; y: number; n: number; what: string; off: boolean; bad?: string } | null = null, downs: number[] = [], beatAt = -9, slowFor = 0, mx = 0, my = 0;
     // a held breath on a heavy blow. A second one right behind it is cut short, so a row of drums does not stutter
     const SLOW = 0.55, THAW = 0.7; let heldAt = -9, thaw = 0; const hold = (sec: number) => { if (hud.still) return; const q = now - heldAt < 0.4 ? sec * 0.3 : sec; if (q === sec) heldAt = now; stop = Math.max(stop, q); };
     // a new buzz ends the one before it, so a small one never cuts a big one short
@@ -88,7 +90,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
       }
     };
     const results = () => { ctl.enabled = false; ctl.release(); showAt = performance.now();
-      const r = sim.result(), ok = r.cleared, night = sim.job === "endless"; audio.music("none"); audio.sting(ok || night ? "victory" : "defeat");
+      const r = sim.result(), ok = r.cleared, night = sim.job === "endless" && !sim.md; audio.music("none"); audio.sting(ok || night ? "victory" : "defeat");
       sheet = resultSheet(sim, r, { hurts: hud.hurts, caches: sim.caches.length > 0 && sim.caches.every((c) => c.open || c.sealed), why: why(lastHit), still: hud.still }, finish); root.append(sheet); (sheet.querySelector(".main") as HTMLElement)?.focus?.();
     };
     /** the crosshair of a mouse, and the ring under whoever a gun fires at on its own */
@@ -118,14 +120,17 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
       while (acc >= DT && !sim.held) { acc -= DT; if (sim.over) { acc = 0; break; } const i = feed ? feed(sim) : ctl.take(); if (quit) break; rec.add(i); sim.step(i); const ev = sim.ev; let fell = 0; view.consume(ev, sim); hud.events(ev, sim); snd.events(ev, sim); for (const e of ev) { if (e.t === "hurt") lastHit = e.k ?? ""; feel(e); if (e.t === "kill") fell++; } if (fell > 2) hold(fell > 5 ? 0.07 : 0.045); }
       tT -= dt; if (tT <= 0) { tT = 0.2; tgt = target(sim); view.guide = tgt && tgt.d > 3.4 ? tgt.a : null; }
       // where a throw would land, who would hear it, and how far it can go: from the press until it is let go
-      ctl.track(); const a = ctl.aim; view.aim = null; aimed = null; view.look = d.watch ? null : ctl.look; view.line = !sim.over && !sim.held && !sim.carry && !d.watch ? ctl.line : null; view.lineR = ctl.range();
+      ctl.track(); const a = ctl.aim; view.aim = view.blast = null; aimed = null; view.look = d.watch ? null : ctl.look; view.line = !sim.over && !sim.held && !sim.carry && !d.watch ? ctl.line : null; view.lineR = ctl.range();
       if (a && !sim.over && !sim.held && !(a.what === "gadget" && !sim.gadget)) {
         const bell = a.what === "bell", R = ctl.reach(a.what); heardT -= real; const due = heardT <= 0 || !heard; if (due) heardT = 0.1;
         if (a.mode === "auto" && (due || !spot)) spot = bell ? sim.autoThrow(R) : sim.autoGadget(sim.gadget!);
-        const q = Math.max(1, Math.round(a.d * FAR)) / FAR, at = a.mode === "auto" ? spot! : { x: sim.x + a.dx * q * R, y: sim.y + a.dy * q * R }, o = sim.landing(at.x, at.y), ready = (bell ? sim.bellCharges : sim.gadgets) > 0, off = a.mode === "cancel", reach = bell ? BELLS[sim.bell].reach * sim.mods.bellReach * cfg.stats.bellReach * (twistOf(cfg.spec.layout) === "echo" ? 1.4 : 1) : sim.gadget === "barricade" ? 1.4 : 3;
+        const q = Math.max(1, Math.round(a.d * FAR)) / FAR, at = a.mode === "auto" ? spot! : { x: sim.x + a.dx * q * R, y: sim.y + a.dy * q * R }, o = sim.landing(at.x, at.y), ready = (bell ? sim.bellCharges : sim.gadgets) > 0, off = a.mode === "cancel", reach = bell ? BELLS[sim.bell].reach * sim.mods.bellReach * cfg.stats.bellReach * (twistOf(cfg.spec.layout) === "echo" ? 1.4 : 1) : COVER[sim.gadget!] * (sim.gadget === "mine" ? sim.mods.blastR : 1);
         if (due) { if (bell) heard = hearers(sim, o.x, o.y, reach); else { heard = new Set(); for (const f of sim.foes) if ((f.x - o.x) ** 2 + (f.y - o.y) ** 2 < reach * reach) heard.add(f.id); } }
-        if (!off) view.aim = { x: o.x, y: o.y, r: bell ? 0.9 : reach, reach, arc: true, faint: !ready, heard, max: R, still: a.by === "mouse" || (a.by === "keys" && ctl.mouse.used) }; aimed = { x: off ? sim.x : o.x, y: off ? sim.y - 1 : o.y, n: heard!.size, what: a.what, off };
+        const hot = !bell && (sim.gadget === "firebomb" || sim.gadget === "mine"), bad = hot && !off ? sim.reachAt(o.x, o.y, reach, sim.gadget === "firebomb" ? "fire" : "blast").bad : ""; if (hot && !off) view.blast = { x: o.x, y: o.y, r: reach, kind: sim.gadget === "firebomb" ? "fire" : "blast", bad: !!bad && (sim.gadget !== "mine" || bad !== "you"), a: ready ? 1 : 0.4 };
+        if (!off) view.aim = { x: o.x, y: o.y, r: bell ? 0.9 : reach, reach, arc: true, faint: !ready, heard, bare: hot, bad: !!view.blast?.bad, max: R, still: a.by === "mouse" || (a.by === "keys" && ctl.mouse.used) }; aimed = { x: off ? sim.x : o.x, y: off ? sim.y - 1 : o.y, n: heard!.size, what: a.what, off, bad: view.blast?.bad ? bad : "" };
       } else { heard = null; spot = null; }
+      // an explosive gun shows where it lands and all it covers: where you point, or whoever it shoots at on its own
+      if (!view.aim && !sim.over && !sim.held && !sim.carry && !d.watch) { const w = sim.weapon; if (w.kind === "lob" || w.pop) { const p = ctl.shot, hand = p && (p.held || !ctl.auto) ? p : null, f = hand ? null : ctl.auto ? sim.target() : null, R = ctl.range(), q = hand ? sim.lands(hand.a, (hand.d || 0.75) * R) : f ? sim.lands(Math.atan2(f.y - sim.y, f.x - sim.x), Math.hypot(f.x - sim.x, f.y - sim.y)) : null; if (q) view.blast = { x: q.x, y: q.y, r: q.r, kind: q.k, bad: !!q.bad, a: (sim.reload > 0 ? 0.4 : hand?.held ? 0.95 : 0.7) * (q.k === "pop" ? 0.7 : 1) }; } }
       const go = setoff(dt); if (go?.cancel) aimed = { x: sim.x, y: sim.y - 1, n: 0, what: "set", off: true };
       view.render(sim, sim.held || sim.over ? 1 : acc / DT, dt); hud.frame(sim, now, dt, tgt, view, aimed, go); snd.frame(sim, dt); sight(dt);
       if (sim.over && !sheet) { over += dt; if (d.watch) { if (over > 1.6) { stopAll(); root.classList.remove("watching"); done({ result: sim.result(), inputs: "", left: false }); } } else if (sim.over === "left") finish(); else if (over > (sim.over === "cleared" ? 1.1 : 2)) results(); }

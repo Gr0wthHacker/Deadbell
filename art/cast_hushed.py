@@ -261,8 +261,8 @@ def limb(c, side, skin, r=(0.046, 0.034, 0.04, 0.024), tris=150, lo=30, seed=0, 
     if lo: c.low.append(lambda q: q.tube([a, e, e + F * 0.32, w + F * 0.02], [r[0], r[1] * 1.1, r[2] * 1.05, r[3] * 1.1], cc, bn, seg=5, cap=(False, False), kind="skin", rough=0.6, crease=85, wash=0))
 
 
-def shank(c, side, skin, r=(0.072, 0.047, 0.052, 0.029), tris=170, lo=34, foot=True, seed=0, top=0.0, fs=1.0):
-    """Bare leg and foot, or from `top` along the thigh down"""
+def shank(c, side, skin, r=(0.072, 0.047, 0.052, 0.029), tris=170, lo=34, foot=True, seed=0, top=0.0, fs=1.0, toes=False):
+    """Bare leg and foot, or from `top` along the thigh down. toes: each one its own piece, for legs with few triangles"""
     o = 11 if side > 0 else 14; a, k, f = c.J[o], c.J[o + 1], c.J[o + 2]; S = f - k
     a = a + (k - a) * top; x = f[0]
     F = [cone(a, k, r[0], r[1]), cone(k, k + S * 0.3 + V([0, 0, -0.016]), r[1] * 0.92, r[2]), cone(k + S * 0.3 + V([0, 0, -0.016]), f, r[2], r[3]), ell(k + V([0, 0.0, r[1] * 0.62]), r[1] * 0.66), cone(k + S * 0.15 + V([0, 0, 0.024]), f + V([0, 0.03, 0.012]), 0.017, 0.014)]
@@ -276,6 +276,8 @@ def shank(c, side, skin, r=(0.072, 0.047, 0.052, 0.029), tris=170, lo=34, foot=T
         cc = b(v); kn = bump(v, k + V([0, 0, 0.04]), (0.035, 0.035, 0.03))[:, None]; cc = cc * (1 - 0.28 * kn * V([0.4, 1, 0.8]))
         t = (ss(0.2, 0.02, v[:, 1]) * (0.35 + 0.4 * vnoise(v, 22, 2)))[:, None]; return cc * (1 - t) + hexc("#4c453c") * t
     bn = "legL" if side > 0 else "legR"; c.sculpt(U(*F, k=0.013), tris, col, bn, vox=0.0115, rough=0.6, kind="skin", lo=0)
+    if foot and toes:
+        for i in range(5): z = 0.112 - i * 0.006; g = 0.0135 - i * 0.0014; c.tube([G(-0.025 + i * 0.0145, 0.02, z), G(-0.029 + i * 0.0165, 0.02 - i * 0.001, z + 0.022), G(-0.031 + i * 0.0175, 0.011, z + 0.041 - i * 0.002)], [(g, g * 0.95), (g * 1.05, g * 0.85), (g * 0.7, g * 0.5)], col, o + 2, seg=4, ref=(0, 1, 0), kind="skin", rough=0.6, crease=85, wash=0, lo=0)
     if lo: c.low.append(lambda q: q.tube(([a] if top < 0.8 else []) + [k + V([0, 0.02, 0.004]), k + S * 0.32 + V([0, 0, -0.01]), f + V([0, -0.01, 0])], ([r[0]] if top < 0.8 else []) + [r[1] * 1.08, r[2] * 1.1, r[3] * 1.15], col, bn, seg=5, cap=(False, False), kind="skin", rough=0.6, crease=85, wash=0))
     if lo and foot: c.low.append(lambda q: q.tube([V([x, 0.05, f[2] - 0.045 * fs]), V([x, 0.03, f[2] + 0.05 * fs]), V([x + 0.006 * side, 0.016, f[2] + 0.14 * fs])], [(0.026 * fs, 0.045 * fs), (0.036 * fs, 0.03 * fs), (0.038 * fs, 0.012 * fs)], col, bn, seg=4, ref=(0, 1, 0), kind="skin", rough=0.6, crease=60, wash=0))
 
@@ -379,12 +381,12 @@ def grime(col, seed=0, low="#5a5040", stains=(), var=0.1, y0=0.75, seam=None, am
 def arm(c, side, r=(0.068, 0.056, 0.048), col=TINT, to=0.93, seg=9, fold=0.1, rag=0.0, lo=36, flare=1.0, seed=0, tint=0.9, kind="cloth", **kw):
     """Sleeve with bunched elbow and wrinkles. to is measured along the whole arm from the elbow: below 0 it ends on the upper arm"""
     o = 5 if side > 0 else 8; a, e, w = c.J[o], c.J[o + 1], c.J[o + 2]; k = r[0] / 0.075; h = side
-    inside = [a + V([-h * 0.085 * k, -0.024, 0]), a + V([-h * 0.036 * k, -0.016, 0]), a + V([-h * 0.004, -0.011, 0]) + (e - a) * 0.08]
+    inside = [a + V([-h * 0.082 * k, -0.026, 0]), a + V([-h * 0.044 * k, -0.013, 0]), a + V([-h * 0.014, -0.011, 0]) + (e - a) * 0.05]
     if to < 0:
-        T = 1 + to; pts = inside + [a + (e - a) * T * q for q in (0.35, 0.7, 1.0)]; ra = [r[0] * 0.6, r[0] * 0.86, r[0] * 0.96, r[0], r[0] * 1.0 * flare ** 0.5, r[0] * flare]
+        T = 1 + to; pts = inside + [a + (e - a) * T * q for q in (0.35, 0.7, 1.0)]; ra = [r[0] * 0.5, r[0] * 0.8, r[0] * 0.88, r[0] * 0.95, r[0] * 0.98 * flare ** 0.5, r[0] * flare]
     else:
         pts = inside + [a + (e - a) * q for q in (0.3, 0.58, 0.82)] + [e + (w - e) * q for q in (0.03, 0.2)] + [e + (w - e) * q * to for q in (0.5, 0.78, 1.0)]
-        ra = [r[0] * 0.6, r[0] * 0.86, r[0] * 0.96, r[0] * 0.98, r[0] * 0.88, r[1] * 1.02, r[1] * 1.08, r[1], (r[1] + r[2]) / 2 * 1.03, r[2] * 1.07, r[2] * flare]
+        ra = [r[0] * 0.5, r[0] * 0.8, r[0] * 0.9, r[0] * 0.96, r[0] * 0.88, r[1] * 1.02, r[1] * 1.08, r[1], (r[1] + r[2]) / 2 * 1.03, r[2] * 1.07, r[2] * flare]
     n = len(pts); rn = [0, 0.1, 0.3, 0.7, 1.1, 1.3, 1.5, 1.2, 0.9, 1.0, 0.7] if n > 6 else [0, 0.1, 0.3, 0.6, 0.8, 1]
 
     def fo(t, u):
@@ -549,7 +551,7 @@ def drifter_a():
     paw(c, 1, SK, seed=1); paw(c, -1, SK, seed=4, curl=0.8)
     pc = grime("#4b5466", 2, y0=0.6)
     trouser(c, 1, (0.084, 0.063, 0.058), pc, 0.9, seed=1); trouser(c, -1, (0.084, 0.063, 0.058), pc, 0.42, seed=2, rag=0.09, lo=34)
-    shank(c, -1, SK, tris=180, top=0.85, seed=2, lo=30)
+    shank(c, -1, SK, tris=180, top=0.85, seed=2, lo=30, toes=True)
     garment(c, [(hy + 0.045, 0.15, 0.112), (hy + 0.005, 0.152, 0.114), (hy - 0.09, 0.158, 0.12), (hy - 0.12, 0.13, 0.1)], pc, "torso", 14, 4, None, lo=0, tint=0, hemin=False)
     shoe(c, 1, "#6b4a34", laces="#1d1815", tris=170)
     gash(c, [-0.09, cy - 0.0, 0.1], 0.036, "torso", (-0.4, 0, 1)); gash(c, V(J[15]) + V([-0.01, -0.09, 0.034]), 0.026, 15)
@@ -595,7 +597,7 @@ def drifter_b():
     for s in (1, -1):
         arm(c, s, (0.062, 0.05, 0.045), grime("#d8d6ce", 8 + s), -0.38, flare=1.12, rag=0.0 if s > 0 else 0.05, fold=0.12, lo=20, seed=s + 2)
         limb(c, s, SK, (0.04, 0.03, 0.035, 0.021), 160, 30, seed=3 + s, to=0.25); paw(c, s, SK, 1.06, claw=0.7, seed=5 + s, curl=0.45 if s > 0 else 0.7)
-        shank(c, s, SK, (0.064, 0.043, 0.047, 0.027), 180 if s < 0 else 130, 34, top=0.45, foot=s < 0, seed=6 + s)
+        shank(c, s, SK, (0.064, 0.043, 0.047, 0.027), 180 if s < 0 else 130, 34, top=0.45, foot=s < 0, seed=6 + s, toes=True)
     shoe(c, 1, "#c9c3b2", 0.96, top=0.03, tris=130, lo=24, sole="#5a5148")
     # stocking slid down one leg
     o = V(J[12]); f = V(J[13]); S = f - o

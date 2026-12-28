@@ -49,8 +49,17 @@ describe("shooting by hand", () => {
     expect(c.take().b).toBe(B.hold); mb("mousedown", 0, pad); let i = c.take(); expect(i.b).toBe(B.hold | B.fire); expect(i.aim).toBe(64); expect(i.dist).toBe(42); c.mouse.dx = 6; c.mouse.dy = 0; expect(c.take().aim).toBe(0); mb("mouseup", 0); expect(c.take().b).toBe(B.hold);
   });
   it("gives a quick click its shot, even when the gun needs a moment", () => { let ok = false; c.can = (b) => (b === B.fire && !ok ? "soon" : "yes"); mb("mousedown", 0, pad); mb("mouseup", 0); expect(c.take().b & B.fire).toBeTruthy(); expect(c.take().b & B.fire).toBeTruthy(); ok = true; expect(c.take().b & B.fire).toBeTruthy(); expect(c.take().b & B.fire).toBe(0); });
-  it("aims the bell with the right button and throws when it is let go", () => {
-    mb("mousedown", 2, pad); expect(c.aim?.mode).toBe("aim"); expect(c.take().b & B.bell).toBe(0); c.mouse.dx = -5.5; c.mouse.dy = 0; mb("mouseup", 2); const i = c.take(); expect([i.b & B.bell, i.aim, i.dist]).toEqual([B.bell, 128, 32]); expect(c.take().b & B.bell).toBe(0);
+  it("aims the gadget with the right button and throws when it is let go. The bell when there is nothing to throw", () => {
+    mb("mousedown", 2, pad); expect(c.aim?.what).toBe("gadget"); expect(c.aim?.mode).toBe("aim"); expect(c.take().b & B.gadget).toBe(0); c.mouse.dx = -4; c.mouse.dy = 0; mb("mouseup", 2); let i = c.take(); expect([i.b & B.gadget, i.aim, i.dist]).toEqual([B.gadget, 128, 32]); expect(c.take().b & B.gadget).toBe(0);
+    c.right = () => "bell"; mb("mousedown", 2, pad); c.mouse.dx = -5.5; mb("mouseup", 2); i = c.take(); expect([i.b & B.bell, i.aim, i.dist]).toEqual([B.bell, 128, 32]);
+  });
+  it("keeps a throw with the other button, and throws a key's one with a click", () => {
+    mb("mousedown", 2, pad); mb("mousedown", 0, pad); expect(c.aim).toBe(null); mb("mouseup", 0); mb("mouseup", 2); expect(c.take().b & (B.gadget | B.fire)).toBe(0);
+    key("keydown", "KeyQ"); mb("mousedown", 2, pad); expect(c.aim).toBe(null); key("keyup", "KeyQ"); mb("mouseup", 2); expect(c.take().b & B.gadget).toBe(0);
+    key("keydown", "KeyQ"); mb("mousedown", 0, pad); mb("mouseup", 0); expect(c.take().b & B.gadget).toBeTruthy(); key("keyup", "KeyQ"); expect(c.take().b & B.gadget).toBe(0);
+  });
+  it("a quick tap throws at the pointer, but not onto the player's own feet; a long hold goes where it points", async () => {
+    c.tapped = (_w, d) => Math.max(d, 0.5); c.mouse.dx = 0.8; c.mouse.dy = 0; key("keydown", "KeyQ"); key("keyup", "KeyQ"); expect(c.take().dist).toBe(32); key("keydown", "KeyQ"); await new Promise((r) => setTimeout(r, 230)); key("keyup", "KeyQ"); expect(c.take().dist).toBe(6);
   });
   it("aims with a key, and Escape keeps the throw without stopping the game", () => {
     let paused = 0; c.onPause = () => paused++; key("keydown", "KeyE"); expect(c.aim?.what).toBe("bell"); key("keydown", "Escape"); expect(c.aim).toBe(null); key("keyup", "KeyE"); expect(c.take().b & B.bell).toBe(0); expect(paused).toBe(0); key("keydown", "Escape"); expect(paused).toBe(1);
@@ -106,7 +115,7 @@ describe("gamepad", () => {
 });
 describe("floating words", () => {
   it("never print over each other, and repeats of a word stay on the picture", () => {
-    const f = new Floats(), view = { project: (x: number, y: number, h: number) => ({ x: x * 30, y: y * 26 - h * 20 }) } as unknown as View, s = { x: 0, y: 0, foes: [{ id: 1, x: 0, y: 0, max: 200, d: {} }] } as any;
+    const f = new Floats(), view = { project: (x: number, y: number, h: number) => ({ x: x * 30, y: y * 26 - h * 20 }) } as unknown as View, s = { x: 0, y: 0, picks: [], foes: [{ id: 1, x: 0, y: 0, max: 200, d: {} }] } as any;
     for (let i = 0; i < 30; i++) { f.events([{ t: "clank", x: 0, y: 0 }, { t: "hit", id: 1, n: 12 }, { t: "takedown", x: 0, y: 0 }], s, i / 60); f.frame(i / 60, view); }
     const y = [...f.el.children].map((e) => /, ?(-?[\d.]+)px/.exec((e as HTMLElement).style.transform)?.[1]).map(Number).sort((a, b) => a - b); expect(y.length).toBe(3); for (const v of y) expect(Number.isFinite(v)).toBe(true); expect(Math.min(y[1] - y[0], y[2] - y[1])).toBeGreaterThan(15);
   });

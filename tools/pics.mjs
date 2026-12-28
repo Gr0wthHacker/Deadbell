@@ -36,6 +36,9 @@ function bld(n, r, o = {}) { return { parts: [[n], ["u_plinth", 0, -0.02, 0, 0, 
 // [weapon, turn of the body, twist of the chest]
 const RW = { mara: ["nailer", 0.1, 0.55], wren: ["crossbow", 0.02, 0.5], odell: ["scattergun", 0.0, 0.52], ash: ["burner", 0.35, 0.2] };
 for (const [n, [w, y, t]] of Object.entries(RW)) { P["ringer_" + n] = { parts: [["@" + n, 0, 0, 0, y, "idle", 0.5, w, { ready: 1, twist: t }]], az: -0.05, el: 0.03, size: [384, 640], fill: 0.94, shadow: 0.7 }; P["face_" + n] = { parts: [["@" + n, 0, 0, 0, 0.28, "idle", 0.2]], az: -0.1, el: 0.02, bust: -0.15, float: 1 }; }
+// padded clothes with nobody in them, and the people who ride along with the things of their trade
+P.pad_coat = { parts: [["@mara", 0, 0, 0, 0.12, "idle", 0.2, null, { pad: { coat: true, only: true } }]], az: -0.12, el: 0.06, float: 1, crop: [0.66, 1.92, 0.02], exp: 1.15 }; P.pad_boots = { parts: [["@mara", 0, 0, 0, 0.95, "idle", 0.2, null, { pad: { boots: true, only: true } }]], az: -0.15, el: 0.2, crop: [-0.12, 0.6, -0.02], exp: 1.15 };
+for (const [t, k, y, top] of [["gunner", "survivor_a", 0.3, 1.86], ["medic", "survivor_a", 0.12, 1.86], ["lookout", "survivor_b", 0.3, 1.74], ["hauler", "survivor_a", 0.62, 1.9], ["bellhop", "survivor_b", 0.24, 2.12]]) P["mate_" + t] = { parts: [["@" + k, 0, 0, 0, y, "idle", 0.3, null, { trade: t }]], az: -0.08, el: 0.03, float: 1, crop: [t === "bellhop" ? 0.92 : 0.84, top, 0.0] };
 // store looks: the Ringer's own picture, dressed by src/render/outfits.ts
 for (const [id, o] of Object.entries(M.OUTFITS)) P["ringer_" + id] = { ...P["ringer_" + o.ringer], outfit: id };
 for (const id of Object.keys(M.TRAMS)) P[id] = { parts: [[id]], az: 1.27, el: 0.07, fov: 62, dist: 0.66, float: 1, bloom: 0.3, exp: 1.35 };

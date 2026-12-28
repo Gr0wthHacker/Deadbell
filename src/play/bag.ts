@@ -1,10 +1,10 @@
 /** The bag: every gun and piece of junk you carry, and the guns at your feet. The street stands still while it is open. Tap one to see it, tap a second gun to hold the two side by side. */
-import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunOf, isGun, isPart, JUNK_SCRAP, PARTS, type Build } from "../core/parts";
+import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunOf, isGun, isPart, JUNK_SCRAP, PARTS, TIER, type Build } from "../core/parts";
 import { goodFor, powers, weakest } from "../core/compare";
 import type { Sim } from "../core/sim";
 import { h, ic } from "../ui/screens/dom";
 import { part, thing } from "./art";
-import { gunArt } from "./bench";
+import { gunArt, pips, places, placesSay, tierWord } from "./bench";
 import { against, badge, duel, meters, short } from "./rating";
 
 type Send = (pick: number, aim?: number, dist?: number) => void;
@@ -27,18 +27,18 @@ export class Bag {
   private has(i: number): boolean { return isPart(i) ? i - AT.part < this.s.kit.parts.length : i === AT.bell ? true : i === AT.gadget ? !!this.s.gadget : !!this.gun(i); }
   private tap(i: number) { this.sure = false; this.note = ""; if (i === this.sel && this.gun(i)) this.base = i; this.sel = i; this.draw(); }
   private do(pick: number, aim = 0, dist = 0) { if (performance.now() - this.at < REST) return; this.at = performance.now(); this.send(pick, aim, dist); }
-  private tile(i: number, name: string, art: HTMLElement | null, cls: string, tag = "") {
+  private tile(i: number, name: string, art: HTMLElement | null, cls: string, tag = "", more: HTMLElement | null = null, say = "") {
     if (!art) return h("div.bgt.empty", { class: cls }, h("span", null, name)); const on = i === this.sel, ref = i === this.base && !on && !!this.gun(this.sel);
-    return h("button.bgt", { class: `${cls}${on ? " on" : ""}${ref ? " ref" : ""}`, "aria-pressed": String(on), "aria-label": `${name}${tag ? `, ${tag.toLowerCase()}` : ""}`, onclick: () => this.tap(i) }, tag ? h("mark", null, tag) : null, h("span.ba", null, art), h("b", null, name));
+    return h("button.bgt", { class: `${cls}${on ? " on" : ""}${ref ? " ref" : ""}`, "aria-pressed": String(on), "aria-label": `${name}${tag ? `, ${tag.toLowerCase()}` : ""}${say ? `, ${say.toLowerCase()}` : ""}`, onclick: () => this.tap(i) }, tag ? h("mark", null, tag) : null, more, h("span.ba", null, art), h("b", null, name));
   }
-  private gunTile(i: number, empty: string, tag = "") { const b = this.gun(i); return b ? this.tile(i, gunOf(b).name, gunArt(b, 44), "gun", tag) : this.tile(i, empty, null, "gun"); }
+  private gunTile(i: number, empty: string, tag = "") { const b = this.gun(i); return b ? this.tile(i, gunOf(b).name, gunArt(b, 44), "gun", tag, places(b), placesSay(b)) : this.tile(i, empty, null, "gun"); }
   private draw() {
     const s = this.s, k = s.kit, g = s.ground(), sec = (cls: string, t: string, n: string, ...kids: (Node | null)[]) => h("div.bgsec", { class: cls }, h("h3", null, t, n ? h("small", null, n) : null), h("div.bgrow", null, kids)); this.purse.replaceChildren(thing("scrap", 20, "scrap"), h("b", null, String(s.scrap)));
     this.grid.replaceChildren(...[
       g.length ? sec("new", "At your feet", "", ...g.map((_, n) => this.gunTile(AT.ground + n, ""))) : null,
       h("div.bgpair", null, sec("", "In hand", "", this.gunTile(0, "No gun", s.wi === 0 && k.builds.length > 1 ? "In use" : ""), this.gunTile(1, "Free hand", s.wi === 1 ? "In use" : "")), sec("", "Spare guns", `${k.guns.length} of ${BAG_GUNS}`, this.gunTile(4, "Empty"), this.gunTile(5, "Empty"))),
       sec("small", "Tools and junk", `${k.parts.length} of ${BAG_PARTS} junk`, this.tile(AT.bell, bellName(s.bell, k.bell), thing(s.bell, 28, s.bell), "part tool tl0"), s.gadget ? this.tile(AT.gadget, gadgetName(s.gadget, k.gadget), thing(s.gadget, 28, s.gadget), "part tool tl0") : this.tile(AT.gadget, "No gadget", null, "part tl0"),
-        ...Array.from({ length: BAG_PARTS }, (_, n) => { const p = k.parts[n]; return p ? this.tile(AT.part + n, PARTS[p].name, part(p, 24), "part") : this.tile(AT.part + n, "", null, "part"); }))].filter((q): q is HTMLElement => !!q));
+        ...Array.from({ length: BAG_PARTS }, (_, n) => { const p = k.parts[n]; return p ? this.tile(AT.part + n, PARTS[p].name, part(p, 24), "part", "", pips(p), `${TIER[PARTS[p].tier].name} junk`) : this.tile(AT.part + n, "", null, "part"); }))].filter((q): q is HTMLElement => !!q));
     this.about(); this.buttons();
   }
   private about() {
@@ -46,8 +46,8 @@ export class Bag {
     if (b && r) { // the one that would come in is judged against the one that is there: from the ground before the bag, from the bag before the hand
       const rank = (q: number) => (q >= AT.ground ? 2 : q < 2 ? 0 : 1), turn = rank(this.base) > rank(i), now = turn ? r : b, was = turn ? b : r, v = against(now, was), p = powers(gunOf(now));
       out.push(h("div.vsh", null, h("b", null, gunOf(was).name), h("b", null, gunOf(now).name)), h("span.vsay", null, badge(v), h("span", null, `${short(now)}: ${v.why.toLowerCase()}`)), ...duel(now, was), h("p", null, `${goodFor(gunOf(now))}${p.length ? `. ${p.slice(0, 4).join(", ")}` : ""}`)); }
-    else if (b) { const g = gunOf(b), p = powers(g); out.push(h("b.bgn", null, g.name), h("p", null, `${goodFor(g)}${p.length ? `. ${p.slice(0, 5).join(", ")}` : ""}`), ...meters(b, null), h("p.dimmed", null, this.note || "Tap another gun to compare")); }
-    else if (isPart(i)) { const p = PARTS[k.parts[i - AT.part]]; out.push(h("b.bgn", null, p.name), h("p", null, `On a gun: ${p.gun.toLowerCase()}`), h("p", null, `On a bell or gadget: ${p.burst.toLowerCase()}`), h("p.dimmed", null, this.note || "The weld bench joins it on")); }
+    else if (b) { const g = gunOf(b), p = powers(g); out.push(h("b.bgn", null, g.name), h("p", null, `${goodFor(g)}${p.length ? `. ${p.slice(0, 5).join(", ")}` : ""}`), ...meters(b, null), h("p.dimmed", null, this.note || `${placesSay(b)}. Tap another gun to compare`)); }
+    else if (isPart(i)) { const p = PARTS[k.parts[i - AT.part]]; out.push(h("b.bgn", null, p.name), tierWord(p.id), h("p", null, `On a gun: ${p.gun.toLowerCase()}`), h("p", null, `On a bell or gadget: ${p.burst.toLowerCase()}`), h("p.dimmed", null, this.note || "The weld bench joins it on")); }
     else { const p = i === AT.bell ? k.bell : k.gadget; out.push(h("b.bgn", null, i === AT.bell ? bellName(s.bell, k.bell) : gadgetName(s.gadget!, k.gadget)), h("p", null, p ? `${PARTS[p].name}: ${PARTS[p].burst.toLowerCase()}` : "Room for one piece of junk"), h("p.dimmed", null, "The weld bench changes it")); }
     this.info.className = `bgi${b && r ? " pairup" : ""}`; this.info.replaceChildren(...out.filter((q): q is Node => !!q));
   }
