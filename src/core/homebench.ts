@@ -9,7 +9,7 @@ import { hashStr, Rng } from "./rng";
 
 /** A thing on the bench: an item's number, or a piece in the junk box by its place. */
 export type OnBench = number | { part: number };
-export interface HomeWeld { ok: boolean; why: string; name: string; line: string; /** next to the gun as it is now */ verdict: Verdict | null; /** Power gained, when the gun is in hand */ gain: number; hybrid?: string; recipe?: string }
+export interface HomeWeld { ok: boolean; why: string; name: string; line: string; /** next to the gun as it is now */ verdict: Verdict | null; /** Power gained, when the gun is in hand */ gain: number; hybrid?: string; recipe?: string; /** junk the new gun has no place for: it goes back in the box */ back?: PartId[] }
 const no = (why: string): HomeWeld => ({ ok: false, why, name: "", line: "", verdict: null, gain: 0 });
 export const guns = (s: Save): Item[] => s.items.filter(isTool);
 const gunBy = (s: Save, id: number) => s.items.find((i) => i.id === id && isTool(i)) ?? null;
@@ -32,7 +32,7 @@ export function canWeldHome(s: Save, x: OnBench, y: OnBench, hall: HallBonus = N
     const p = s.junk[y.part]; if (!p) return no("Nothing there"); k.parts = [p]; w = tryWeld(k, "hand", null, AT.hand, AT.part); if (!w.ok) return no(w.why); it = { ...a }; setBuild(it, { ...was, parts: [...was.parts, p] });
   }
   const c: Save = { ...s, items: s.items.filter((i) => i.id !== y).map((i) => (i.id === x ? it : i)), equipped: { ...s.equipped } }; for (const h of ["tool", "tool2"] as SlotId[]) if (c.equipped[h] === y) c.equipped[h] = null;
-  return { ok: true, why: "", name: itemName(it), line: w.line, verdict: verdict(gunOf(buildOf(it)), gunOf(was)), gain: held(s, a) ? power(c, hall) - power(s, hall) : 0, ...(w.hybrid ? { hybrid: w.hybrid } : {}), ...(w.recipe ? { recipe: w.recipe } : {}) };
+  return { ok: true, why: "", name: itemName(it), line: w.line, verdict: verdict(gunOf(buildOf(it)), gunOf(was)), gain: held(s, a) ? power(c, hall) - power(s, hall) : 0, ...(w.hybrid ? { hybrid: w.hybrid } : {}), ...(w.recipe ? { recipe: w.recipe } : {}), ...(w.back?.length ? { back: w.back } : {}) };
 }
 /** Joins two things for good. A second gun is used up, and what it was welded with goes along as far as it fits. */
 export function weldHome(s: Save, x: OnBench, y: OnBench): string {

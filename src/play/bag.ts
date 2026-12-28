@@ -2,7 +2,7 @@
 import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunOf, isGun, isPart, JUNK_SCRAP, PARTS, TIER, unsaved, type Build } from "../core/parts";
 import { goodFor, powers, weakest } from "../core/compare";
 import type { Sim } from "../core/sim";
-import { h, ic } from "../ui/screens/dom";
+import { h, ic, soft } from "../ui/screens/dom";
 import { part, thing } from "./art";
 import { gunArt, pips, places, placesSay, tierWord } from "./bench";
 import { against, badge, duel, meters, short } from "./rating";
@@ -29,7 +29,7 @@ export class Bag {
   private do(pick: number, aim = 0, dist = 0) { if (performance.now() - this.at < REST) return; this.at = performance.now(); this.send(pick, aim, dist); }
   private tile(i: number, name: string, art: HTMLElement | null, cls: string, tag = "", more: HTMLElement | null = null, say = "") {
     if (!art) return h("div.bgt.empty", { class: cls }, h("span", null, name)); const on = i === this.sel, ref = i === this.base && !on && !!this.gun(this.sel);
-    return h("button.bgt", { class: `${cls}${on ? " on" : ""}${ref ? " ref" : ""}`, "aria-pressed": String(on), "aria-label": `${name}${tag ? `, ${tag.toLowerCase()}` : ""}${say ? `, ${say.toLowerCase()}` : ""}`, onclick: () => this.tap(i) }, tag ? h("mark", null, tag) : null, more, h("span.ba", null, art), h("b", null, name));
+    return h("button.bgt", { class: `${cls}${on ? " on" : ""}${ref ? " ref" : ""}`, "aria-pressed": String(on), "aria-label": `${name}${tag ? `, ${tag.toLowerCase()}` : ""}${say ? `, ${say.toLowerCase()}` : ""}`, onclick: () => this.tap(i) }, tag ? h("mark", null, tag) : null, more, h("span.ba", null, art), h("b", null, soft(name)));
   }
   private gunTile(i: number, empty: string, tag = "") { const b = this.gun(i); return b ? this.tile(i, gunOf(b).name, gunArt(b, 44), `gun${this.risky(b) ? " risky" : ""}`, tag || (this.risky(b) ? "Not saved" : ""), places(b), `${placesSay(b)}${this.risky(b) ? ". Not saved until this stop is finished" : ""}`) : this.tile(i, empty, null, "gun"); }
   /** found or welded since the last finished stop: a fall or an early end would cost it */

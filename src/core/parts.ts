@@ -51,7 +51,7 @@ export const partsAt = (line: number): PartId[] => PART_IDS.filter((p) => PARTS[
 /** What a gun is made of. a gives the body, b what it does on top. */
 export interface Build { a: WeaponId; b: WeaponId | null; parts: PartId[]; /** places for junk its metal gives it, see placesAt. One when left out */ slots?: number; /** the item at home this gun is. 0 is a loaner, none is a find */ own?: number; /** a second one from home that went into it */ ate?: number; /** out of the junk press */ made?: boolean }
 /** What a player carries that can be welded. */
-export interface Kit { builds: Build[]; bell: PartId | null; gadget: PartId | null; parts: PartId[]; guns: Build[]; /** what a hauler carries: it goes straight home */ sack?: { parts: PartId[]; guns: Build[] } }
+export interface Kit { builds: Build[]; bell: PartId | null; gadget: PartId | null; parts: PartId[]; guns: Build[]; /** what a hauler carries: it goes straight home */ sack?: { parts: PartId[]; guns: Build[] }; /** your own guns that left the ride early, as they were when they left */ sent?: Build[] }
 export const BAG_PARTS = 6, BAG_GUNS = 2;
 /** the most junk any gun holds */
 export const GUN_PARTS = 3;
@@ -62,14 +62,17 @@ export const slotsOf = (b: Build): number => Math.max(b.parts.length, Math.min(G
 export const SLOTS_LINE = "Tin guns hold one piece of junk, copper two, iron three. Two guns in one hold one more";
 export const plain = (a: WeaponId): Build => ({ a, b: null, parts: [] });
 export const newKit = (weapons: readonly WeaponId[]): Kit => ({ builds: weapons.map(plain), bell: null, gadget: null, parts: [], guns: [] });
-export const copyKit = (k: Kit): Kit => ({ builds: k.builds.map(copyBuild), bell: k.bell, gadget: k.gadget, parts: [...k.parts], guns: k.guns.map(copyBuild), ...(k.sack ? { sack: { parts: [...k.sack.parts], guns: k.sack.guns.map(copyBuild) } } : {}) });
+export const copyKit = (k: Kit): Kit => ({ builds: k.builds.map(copyBuild), bell: k.bell, gadget: k.gadget, parts: [...k.parts], guns: k.guns.map(copyBuild), ...(k.sack ? { sack: { parts: [...k.sack.parts], guns: k.sack.guns.map(copyBuild) } } : {}), ...(k.sent?.length ? { sent: k.sent.map(copyBuild) } : {}) });
+/** Every gun and every piece of loose junk in a kit, wherever it is carried. All of it comes home, so whoever counts one place more adds it here. */
+export const gunsIn = (k: Kit): Build[] => [...k.builds, ...k.guns, ...(k.sack?.guns ?? []), ...(k.sent ?? [])];
+export const junkIn = (k: Kit): PartId[] => [...k.parts, ...(k.sack?.parts ?? []), ...(k.bell ? [k.bell] : []), ...(k.gadget ? [k.gadget] : [])];
 export const copyBuild = (b: Build): Build => ({ a: b.a, b: b.b, parts: [...b.parts], ...(b.slots ? { slots: b.slots } : {}), ...(b.own !== undefined ? { own: b.own } : {}), ...(b.ate ? { ate: b.ate } : {}), ...(b.made ? { made: true } : {}) });
 /** the same gun, whoever it belongs to */
 /** What is in the bag now and was not there when the last stop was finished: a fall or an early end leaves it behind. saved: the kit as it stood then */
 export function unsaved(now: Kit, saved: Kit | null | undefined): { guns: Build[]; parts: PartId[] } {
-  const guns = (k: Kit) => [...k.builds, ...k.guns, ...(k.sack?.guns ?? [])], parts = (k: Kit) => [...k.parts, ...(k.sack?.parts ?? [])], old = saved ? guns(saved) : [], ps = saved ? parts(saved) : [];
-  const out: Build[] = []; for (const b of guns(now)) { const i = old.findIndex((q) => q.own === b.own && sameGun(q, b)); if (i >= 0) old.splice(i, 1); else if (!(b.own === 0 && !b.b && !b.parts.length)) out.push(b); }
-  return { guns: out, parts: parts(now).filter((p) => { const i = ps.indexOf(p); if (i < 0) return true; ps.splice(i, 1); return false; }) };
+  const old = saved ? gunsIn(saved) : [], ps = saved ? junkIn(saved) : [];
+  const out: Build[] = []; for (const b of gunsIn(now)) { const i = old.findIndex((q) => q.own === b.own && sameGun(q, b)); if (i >= 0) old.splice(i, 1); else if (!(b.own === 0 && !b.b && !b.parts.length)) out.push(b); }
+  return { guns: out, parts: junkIn(now).filter((p) => { const i = ps.indexOf(p); if (i < 0) return true; ps.splice(i, 1); return false; }) };
 }
 export const sameGun = (a: Build, b: Build): boolean => a.a === b.a && a.b === b.b && a.parts.join() === b.parts.join();
 
@@ -269,7 +272,7 @@ export const JUNK_SCRAP = 2;
 export const PRY_COST = 6;
 export const isPart = (i: number) => i >= AT.part && i < AT.ground, isGun = (i: number) => i < 2 || i === 4 || i === 5;
 export const gunAt = (k: Kit, i: number): Build | null => (i < 2 ? k.builds[i] : i === 4 || i === 5 ? k.guns[i - 4] : null) ?? null;
-export interface Weld { ok: boolean; why: string; name: string; line: string; /** a pair of guns, or a recipe, for the field book */ hybrid?: string; recipe?: string }
+export interface Weld { ok: boolean; why: string; name: string; line: string; /** a pair of guns, or a recipe, for the field book */ hybrid?: string; recipe?: string; /** junk that comes off again: it was there before, or the new gun has no place for it */ back?: PartId[] }
 const no = (why: string): Weld => ({ ok: false, why, name: "", line: "" });
 /** What joining two things on the bench would make. Changes nothing. */
 export function tryWeld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number, j: number): Weld {
@@ -277,22 +280,24 @@ export function tryWeld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number
   if (isPart(i)) return no("Junk needs a gun, a bell or a gadget");
   if (isPart(j)) {
     const p = k.parts[j - AT.part]; if (!p) return no("Nothing there");
-    if (i === AT.bell) return k.bell === p ? no("It already has one") : { ok: true, why: "", name: bellName(bell, p), line: PARTS[p].burst };
-    if (i === AT.gadget) return !gadget ? no("You carry no gadget") : k.gadget === p ? no("It already has one") : { ok: true, why: "", name: gadgetName(gadget, p), line: PARTS[p].burst };
+    const off = (was: PartId | null) => (was ? { back: [was] } : {});
+    if (i === AT.bell) return k.bell === p ? no("It already has one") : { ok: true, why: "", name: bellName(bell, p), line: PARTS[p].burst, ...off(k.bell) };
+    if (i === AT.gadget) return !gadget ? no("You carry no gadget") : k.gadget === p ? no("It already has one") : { ok: true, why: "", name: gadgetName(gadget, p), line: PARTS[p].burst, ...off(k.gadget) };
     const b = gunAt(k, i); if (!b) return no("Nothing there"); if (b.parts.length >= slotsOf(b)) return no(`It has no place left for junk. It holds ${["none", "one", "two", "three"][slotsOf(b)]}`);
     const n = { ...b, parts: [...b.parts, p] }, was = recipesIn(b.parts), q = recipesIn(n.parts).find((r) => !was.includes(r)); return { ok: true, why: "", name: nameOf(n), line: q ? q.line : PARTS[p].gun, ...(q ? { recipe: q.id } : {}) };
   }
+  if (i > j) [i, j] = [j, i]; // whichever was picked first, the one further up keeps its junk
   const a = gunAt(k, i), b = gunAt(k, j); if (!a || !b) return no("Two guns, or a gun and junk");
-  if (a.b || b.b) return no("That is already two guns in one"); const m = merge(a, b), hy = hybridOf(m)!;
-  return { ok: true, why: "", name: nameOf(m), line: hy.line, hybrid: hy.id };
+  if (a.b || b.b) return no("That is already two guns in one"); const m = merge(a, b), hy = hybridOf(m)!, back = [...a.parts, ...b.parts].slice(m.parts.length);
+  return { ok: true, why: "", name: nameOf(m), line: hy.line, hybrid: hy.id, ...(back.length ? { back } : {}) };
 }
-/** both guns' junk goes along, as far as it fits */
+/** both guns' junk goes along, as far as it fits. tryWeld says what does not */
 export function merge(a: Build, b: Build): Build { const hy = HYBRID[pairId(a.a, b.a)]; const slots = Math.max(a.slots ?? 1, b.slots ?? 1), own = a.own || b.own, ate = a.own && b.own ? b.own : 0; return { a: hy.body, b: hy.with, parts: [...a.parts, ...b.parts].slice(0, Math.min(GUN_PARTS, slots + 1)), slots, ...(own ? { own } : {}), ...(ate ? { ate } : {}) }; }
-/** Joins two things and takes what was used. Returns what tryWeld said. */
+/** Joins two things and takes what was used. Returns what tryWeld said. What comes off again goes in the bag, and back holds only what the bag had no room for. */
 export function weld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number, j: number): Weld {
-  const w = tryWeld(k, bell, gadget, i, j); if (!w.ok) return w; if (isPart(i) && !isPart(j)) [i, j] = [j, i];
-  if (isPart(j)) { const p = k.parts.splice(j - AT.part, 1)[0]; if (i === AT.bell) k.bell = p; else if (i === AT.gadget) k.gadget = p; else gunAt(k, i)!.parts.push(p); return w; }
+  const w = tryWeld(k, bell, gadget, i, j); if (!w.ok) return w; const back = () => { while (w.back?.length && k.parts.length < BAG_PARTS) k.parts.push(w.back.shift()!); return w; }; if (isPart(i) && !isPart(j)) [i, j] = [j, i];
+  if (isPart(j)) { const p = k.parts.splice(j - AT.part, 1)[0]; if (i === AT.bell) k.bell = p; else if (i === AT.gadget) k.gadget = p; else gunAt(k, i)!.parts.push(p); return back(); }
   const lo = Math.min(i, j), hi = Math.max(i, j), m = merge(gunAt(k, lo)!, gunAt(k, hi)!);
   if (hi < 2) { k.builds[0] = m; k.builds.splice(1, 1); if (k.guns.length) k.builds.push(k.guns.shift()!); } else { k.guns.splice(hi - 4, 1); if (lo < 2) k.builds[lo] = m; else k.guns[0] = m; }
-  return w;
+  return back();
 }

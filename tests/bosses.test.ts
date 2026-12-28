@@ -6,6 +6,7 @@ import { B, FAR, AIM, type Input } from "../src/core/contract";
 import { BIOMES, BOSS_IDS, FOES, type BiomeId, type FoeId, type WeaponId } from "../src/core/data";
 import { LAYOUTS } from "../src/core/levels";
 import { LINES } from "../src/core/lines";
+import { GATES, HALF, inBlow, NEWT, TURN, type BlowK } from "../src/core/turns";
 import { NO_INPUT, Recorder, replayZone } from "../src/core/replay";
 import { St, Sim, type FoeE } from "../src/core/sim";
 import { setup } from "./play_kit";
@@ -32,14 +33,14 @@ describe("a fight", () => {
   it("goes through every phase and ends, for someone who knows it", async () => {
     for (const k of BOSS_IDS) {
       await breathe(); const phases = new Set<number>(); let done = 0; for (let i = 0; i < 4 && done < 2; i++) { const c = cfgOf(k, 40 + i, { stats: { ...setup(1, "boss", []).stats, hp: 6, dmg: 3 } }), s = new Sim(c), b = new HumanBot(HUMANS.ace, i); while (!s.over && s.t < 420) { s.step(b.input(s)); for (const f of s.foes) if (f.b) phases.add(f.b.phase); if (saw(s, "bossdown")) { done++; break; } } }
-      expect([k, done > 0]).toEqual([k, true]); expect([k, Math.max(...phases)]).toEqual([k, ["haulback", "choir", "lamplighter", "sexton"].includes(k) ? 0 : k === "understudy" ? 1 : 2]);
+      expect([k, done > 0]).toEqual([k, true]); expect([k, Math.max(...phases)]).toEqual([k, ["haulback", "choir", "lamplighter", "sexton"].includes(k) ? 1 : 2]);
     }
   }, 120_000);
   it("is not over in a moment, even with the strongest gun there is", () => {
     for (const k of BOSS_IDS) { const { s, f } = meet(k); let t = 0; while (!f.dead && t < 90) { tick(s); f.vuln = Math.max(f.vuln, 0.1); if (f.k === "haulback") f.plated = false; if (f.k === "sexton") f.stun = f.b!.hold = 0.2; if (f.b!.under) f.b!.under = false; s.hurtFoe(f, f.max * 0.003, "shot", null); t += 1 / 30; } expect(f.dead, k).toBe(true); expect(t, k).toBeGreaterThan(14); }
   });
   it("plays the same twice, and from a record", () => {
-    for (const k of NEW) { const run = () => { const c = cfgOf(k, 11), s = new Sim(c), b = new HumanBot(HUMANS.average, 3), r = new Recorder(); while (!s.over && s.t < 60) { const i = { ...b.input(s) }; if (s.t > 59) i.b |= B.quit; r.add(i); s.step(i); } return { c, h: s.hash(), r: s.result(), i: r.text() }; }; const a = run(), b = run(); expect(b.h).toBe(a.h); expect(b.r).toEqual(a.r); expect(replayZone(a.c, a.i)).toEqual(a.r); }
+    for (const k of BOSS_IDS) { const run = () => { const c = cfgOf(k, 11), s = new Sim(c), b = new HumanBot(HUMANS.average, 3), r = new Recorder(); while (!s.over && s.t < 60) { const i = { ...b.input(s) }; if (s.t > 59) i.b |= B.quit; r.add(i); s.step(i); } return { c, h: s.hash(), r: s.result(), i: r.text() }; }; const a = run(), b = run(); expect(b.h).toBe(a.h); expect(b.r).toEqual(a.r); expect(replayZone(a.c, a.i)).toEqual(a.r); }
   });
   it("leaves nothing behind when it is over", () => { for (const k of NEW) { const { s, f } = meet(k); until(s, () => s.parcels.length + s.horses.length + s.lanes.length + s.pools.length + s.prints.length > 1, 14); s.foes = [f]; f.hp = 1; f.b!.phase = 2; f.b!.under = false; f.vuln = 9; f.b!.room = f.max; s.hurtFoe(f, f.max, "take", null); expect(f.dead, k).toBe(true); for (let i = 0; i < 200; i++) tick(s); expect([k, s.parcels.length, s.horses.length, s.lanes.length, s.pools.length, s.prints.length]).toEqual([k, 0, 0, 0, 0, 0]); } });
 });
@@ -98,5 +99,49 @@ describe("the tricks", () => {
     const hard = (k: FoeId) => meet(k, 5, {}, 18), a = hard("haulback"); expect(a.f.b!.hard).toBe(true); expect(meet("haulback", 5, {}, 5).f.b!.hard).toBe(false); let n = 0; until(a.s, () => { if (saw(a.s, "chargewarn")) n++; return a.f.stun > 2; }, 40, () => ({ mag: 2, dir: Math.floor(a.s.t * 5) & 63 })); expect(n).toBeGreaterThan(1);
     const c = hard("choir"); let most = 0; until(c.s, () => { most = Math.max(most, c.s.ev.filter((e) => e.t === "telegraph").length); return most > 4; }, 20); expect(most).toBeGreaterThan(4); const l = hard("lamplighter"); most = 0; until(l.s, () => { most = Math.max(most, l.s.ev.filter((e) => e.t === "telegraph").length); return most > 5; }, 20); expect(most).toBeGreaterThan(5);
   });
+});
+
+describe("where a fight turns", () => {
+  /** brings it to the edge of its n-th turn and over it */
+  const turn = (s: Sim, f: FoeE, n: number) => { const b = f.b!; b.phase = n - 1; b.mode = "walk"; b.under = false; b.room = 1e9; f.vuln = 5; f.plated = false; f.st = St.hunt; f.ai = 0; f.hp = f.max * (GATES[f.k]![n - 1] + 0.01); s.hurtFoe(f, f.max * 0.4, "shot", 0); expect([f.k, b.phase, b.mode]).toEqual([f.k, n, "turn"]); };
+  /** past the turn and into the new attack, with the player d meters off */
+  const fresh = (k: FoeId, n: number, want: BlowK | "big", d = 4.2): { s: Sim; f: FoeE } => {
+    for (let seed = 5; seed < 12; seed++) { const { s, f } = meet(k, seed); until(s, () => f.b!.met, 2); turn(s, f, n); let got = false; until(s, () => (got ||= s.ev.some((e) => e.t === "blow" && e.k === want)), 14, () => { const a = Math.atan2(s.y - f.y, s.x - f.x), D = Math.hypot(s.x - f.x, s.y - f.y); if (k === "diver" && f.b!.mode === "walk" && f.b!.cd2 < 0.5) f.b!.cd2 = 1; return D < d - 0.3 ? go(s, s.x + Math.cos(a) * 2, s.y + Math.sin(a) * 2) : D > d + 1 ? go(s, f.x, f.y) : {}; }); if (got) return { s, f }; } throw new Error(`${k} never does ${want}`);
+  };
+  const mine = (s: Sim, f: FoeE) => s.blows.length + s.pits.length + s.danger.filter((q) => q.by === f.id).length + s.parcels.length + s.lanes.filter((l) => l.at < 0).length;
+  it("has a name and advice for every half, short enough for a phone and in plain words", () => { for (const k of BOSS_IDS) { expect(HALF[k]!.length, k).toBe(GATES[k]!.length); expect(GATES[k]!.length, k).toBe(NEW.includes(k) ? 2 : 1); for (const [a, b] of HALF[k]!) { expect(a.length, a).toBeLessThan(26); expect(b.length, b).toBeLessThan(50); expect(a + b).not.toMatch(/[\u2013\u2014-]/); } } });
+  it("stops at each turn, drops what it was doing, and the crowd stands back", () => {
+    for (const k of BOSS_IDS) for (let n = 1; n <= GATES[k]!.length; n++) {
+      const { s, f } = meet(k); until(s, () => f.b!.met, 2); until(s, () => mine(s, f) > 0, 9); if (f.b!.under) until(s, () => !f.b!.under, 9); const o = s.landing(f.x + 1.5, f.y), q = s.addFoe("drifter", o.x, o.y, St.hunt)!; s.step(NO_INPUT); if (f.b!.under) f.b!.under = false; turn(s, f, n); expect([k, n, mine(s, f)]).toEqual([k, n, 0]); expect(q.stun, k).toBeGreaterThanOrEqual(TURN.secs - 0.01); expect(q.kx * (q.x - f.x) + q.ky * (q.y - f.y), k).toBeGreaterThanOrEqual(0); expect(saw(s, "phase")).toBe(true); expect(hidden(f), k).toBe(false);
+      const x = f.x, y = f.y; for (let i = 0; i < 40; i++) { tick(s); expect(s.blows.length + s.danger.length, k).toBe(0); } expect(Math.hypot(f.x - x, f.y - y), k).toBeLessThan(0.8);
+    }
+  });
+  it("gives fair warning, hurts whoever stands in it, and leaves one who steps out of it alone", async () => {
+    const list: [FoeId, number, BlowK][] = [["haulback", 1, "hook"], ["choir", 1, "note"], ["lamplighter", 1, "gas"], ["sexton", 1, "dig"], ["carousel", 1, "gallop"], ["carousel", 2, "quarter"], ["diver", 1, "gush"], ["diver", 2, "tide"], ["understudy", 2, "bag"], ["signalman", 1, "sweep"], ["hush", 2, "dark"]];
+    for (const [k, n, want] of list) for (const safe of [false, true]) {
+      await breathe(); const { s, f } = fresh(k, n, want); let hits = 0, least = 9; const born = s.blows.map((q) => q.n); least = Math.min(...born); expect([want, least >= WARN]).toEqual([want, true]); let goal: { x: number; y: number } | null = null;
+      if (!safe) { const q = s.blows[0]; if (want === "gush") { const p = s.landing(q.x, q.y); s.x = s.px = p.x; s.y = s.py = p.y; } if (want === "note") expect(inBlow(q, s.x, s.y)).toBe(true); }
+      until(s, () => { hits += s.ev.filter((e) => e.t === "blowhit" && e.k !== "pit").length; return !s.blows.length; }, 9, () => {
+        if (!safe) { s.iT = 0; return {}; } const now = s.blows.filter((q) => q.left < Math.min(...s.blows.map((o) => o.left)) + 0.2), on = (x: number, y: number) => now.some((q) => inBlow(q, x, y, 0.3, q.k === "sweep" ? 0.9 : 0)); if (want === "bag" && now[0].left > NEWT.bag.lock) return {};
+        if (on(s.x, s.y) || (goal && on(goal.x, goal.y))) { let bv = 1e9; goal = null; for (let R = 0.8; R < 7; R += 0.6) for (let i = 0; i < 24; i++) { const x = s.x + Math.cos((i / 24) * 6.283) * R, y = s.y + Math.sin((i / 24) * 6.283) * R; if (s.sol(Math.floor(x), Math.floor(y)) || on(x, y) || !s.los(s.x, s.y, x, y)) continue; const v = R + (want === "sweep" ? 2 * Math.hypot(x - f.x, y - f.y) * 0.2 : 0); if (v < bv) { bv = v; goal = { x, y }; } } } return goal ? go(s, goal.x, goal.y) : {}; });
+      expect([k, want, safe, hits > 0]).toEqual([k, want, safe, !safe]);
+    }
+  }, 60_000);
+  it("The hook sticks in the wall when it finds nobody, and brings a drum back onto its owner", () => {
+    const { s, f } = fresh("haulback", 1, "hook"); const q = s.blows[0]; let stuck = false; until(s, () => (stuck ||= saw(s, "snag")), 4, () => go(s, s.x - Math.sin(q.a) * 3, s.y + Math.cos(q.a) * 3)); expect(stuck && isOpen(f) && f.stun > 1.5).toBe(true);
+    const b = fresh("haulback", 1, "hook"), w = b.s.blows[0]; b.s.haz = [{ i: 0, k: "drum", x: w.x + Math.cos(w.a) * 3, y: w.y + Math.sin(w.a) * 3, r: 0, hp: 50, st: 0, t: 0, charge: 0, v: 0, uses: 1, vx: 0, vy: 0, cells: [] }]; let drum = ""; until(b.s, () => { for (const e of b.s.ev) if (e.t === "snag") drum = e.k!; return !!drum; }, 4, () => go(b.s, b.s.x - Math.sin(w.a) * 3, b.s.y + Math.cos(w.a) * 3)); expect(drum).toBe("drum"); expect(Math.hypot(b.s.haz[0].x - b.f.x, b.s.haz[0].y - b.f.y)).toBeLessThan(1.5);
+  });
+  it("A bell breaks the long note", () => { const { s, f } = fresh("choir", 1, "note"); s.bells.push({ id: 1, b: "hand", x: f.x + 4, y: f.y, t: 0, until: s.t + 3, attr: 0, small: false, hurtT: 0, hp: 3 }); let hit = 0; until(s, () => { hit += s.ev.filter((e) => e.t === "blowhit").length; return false; }, 2.4); expect(hit).toBe(0); expect(f.vuln).toBeGreaterThan(0); });
+  it("The Lamplighter's own fire shows it up", () => { const { s, f } = fresh("lamplighter", 1, "gas"); until(s, () => s.fires.length > 1, 3); const q = s.fires[0]; expect(q.until - s.t).toBeGreaterThan(3); s.lampsOn = s.lampsOn.map(() => false); f.x = f.px = q.x; f.y = f.py = q.y; f.vuln = 0; f.cd = 9; until(s, () => f.vuln > 0, 1); expect(f.vuln).toBeGreaterThan(0); });
+  it("The Sexton falls into a grave that lies between you", () => { const { s, f } = fresh("sexton", 1, "dig"); const a = Math.atan2(s.y - f.y, s.x - f.x); until(s, () => s.pits.length > 0, 3, () => go(s, s.x + Math.cos(a) * 2, s.y + Math.sin(a) * 2)); expect(s.pits.length).toBeGreaterThan(0); const p = s.pits[0]; const o = s.landing(p.x + Math.cos(a) * 2.4, p.y + Math.sin(a) * 2.4); s.x = s.px = o.x; s.y = s.py = o.y; let fell = false; until(s, () => { f.cd = Math.max(f.cd, 1); return (fell ||= saw(s, "pitfall")); }, 6); expect(fell).toBe(true); expect(f.stun).toBeGreaterThan(2); });
+  it("The big parcel: standing by it hurts, running clears it, and kicked back it splits the bag at once", () => {
+    for (const run of [false, true]) { const { s, f } = fresh("postmaster", 2, "big"), p = s.parcels.find((q) => q.big)!; expect(p.left).toBeGreaterThan(3); let hurt = 0; const a = Math.atan2(s.y - f.y, s.x - f.x); let goal = { x: s.x, y: s.y }, bv = 0; for (let i = 0; i < 24; i++) for (let R = 4; R < 9; R++) { const x = p.x + Math.cos((i / 24) * 6.283) * R, y = p.y + Math.sin((i / 24) * 6.283) * R, v = R + Math.cos((i / 24) * 6.283 - a) * 2; if (!s.sol(Math.floor(x), Math.floor(y)) && s.los(s.x, s.y, x, y) && v > bv) { bv = v; goal = { x, y }; } } until(s, () => { hurt += s.ev.filter((e) => e.t === "hurt").length; if (!run) { s.x = s.px = p.x + 1; s.y = s.py = p.y; } f.x = f.px; return !s.parcels.includes(p); }, 9, () => (run ? go(s, goal.x, goal.y) : {})); if (!run) expect(hurt).toBeGreaterThan(0); }
+    const { s, f } = fresh("postmaster", 2, "big"), p = s.parcels.find((q) => q.big)!; until(s, () => p.air <= 0, 1); f.vuln = 0; p.left = 0.03; p.root = true; p.x = f.x; p.y = f.y; until(s, () => f.stun > 4, 0.3); expect(f.stun).toBeGreaterThan(4);
+  });
+  it("A trap in its way fells the horse that broke loose", () => { const { s, f } = fresh("carousel", 1, "gallop"), q = s.blows[0]; s.traps.push({ id: 1, k: "caltrops", x: q.x + Math.cos(q.a) * 6, y: q.y + Math.sin(q.a) * 6, r: 1.6, until: s.t + 9, t: 0, cells: [] }); let down = false; until(s, () => (down ||= saw(s, "horsedown")), 5, () => go(s, s.x - Math.sin(q.a) * 3, s.y + Math.cos(q.a) * 3)); expect(down).toBe(true); expect(s.horses.some((h) => h.out)).toBe(false); expect(f.stun).toBeGreaterThan(2); });
+  it("Its own light falls on the Understudy when you lead it there", () => { const { s, f } = fresh("understudy", 2, "bag"); let hit = false; until(s, () => { const q = s.blows[0]; if (q) { q.x = f.x; q.y = f.y; } return (hit ||= saw(s, "bagged")); }, 6); expect(hit).toBe(true); expect(f.stun).toBeGreaterThan(3); });
+  it("The Hush finds whoever moves while it listens, and shows itself to whoever does not", () => { for (const still of [true, false]) { const { s, f } = fresh("hush", 1, "listen"); let heard = false, not = false; until(s, () => { if (saw(s, "heard")) heard = true; if (saw(s, "unheard")) not = true; return heard || not; }, 6, () => (still || s.blows[0]?.left > 0 ? {} : { mag: 2, dir: 5 })); expect([still, heard, not]).toEqual([still, !still, still]); if (still) expect(!hidden(f) && f.vuln > 2).toBe(true); else { expect(s.danger.length).toBeGreaterThan(0); for (const q of s.danger) expect(q.at - s.t).toBeGreaterThan(WARN - 0.05); } } });
+  it("A bell or a lit lamp keeps the dark out", () => { const { s } = fresh("hush", 2, "dark"); s.bells.push({ id: 1, b: "hand", x: s.x, y: s.y, t: 0, until: s.t + 9, attr: 0, small: false, hurtT: 0, hp: 3 }); let hit = 0; until(s, () => { hit += s.ev.filter((e) => e.t === "blowhit").length; return !s.blows.length; }, 5); expect(hit).toBe(0); });
+  it("leaves nothing in the street when it dies in the middle of the new attack", () => { for (const [k, n, w] of [["haulback", 1, "hook"], ["choir", 1, "note"], ["lamplighter", 1, "gas"], ["sexton", 1, "dig"], ["postmaster", 2, "big"], ["carousel", 1, "gallop"], ["diver", 2, "tide"], ["understudy", 2, "bag"], ["signalman", 1, "sweep"], ["hush", 2, "dark"]] as [FoeId, number, BlowK | "big"][]) { const { s, f } = fresh(k, n, w); f.b!.phase = 2; f.b!.under = false; f.hp = 1; s.hurtFoe(f, 1e9, "take", null); expect(f.dead, k).toBe(true); expect([k, mine(s, f)]).toEqual([k, 0]); for (let i = 0; i < 30; i++) tick(s); expect([k, mine(s, f), s.horses.length]).toEqual([k, 0, 0]); } });
 });
 void FOES;

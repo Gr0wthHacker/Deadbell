@@ -11,7 +11,7 @@ import { rankPay, rankView } from "../../core/ranks";
 import { dayKey, startRun } from "../../core/route";
 import type { App } from "./app";
 import { priced } from "./depot";
-import { art, bar, h, ic, n, planOf, screen, whatis } from "./dom";
+import { art, bar, h, ic, n, nShort, planOf, screen, whatis } from "./dom";
 import { evenLine, gearNow, nearest } from "./next";
 import { mateChip } from "./people";
 import { chip, contractPic, HARD, inShort, openStep, powerNumber, rankPays, upgrades, type RideApp } from "./play";
@@ -25,7 +25,7 @@ function firstBuild(s: Save): (typeof DEPOT)[number] | null {
   const can = DEPOT.filter((d) => priced(s, d.id).can); return can.find((d) => d.id === "workshop") ?? can[0] ?? null;
 }
 /** What is owned, small. A tap says what each material is. */
-const coins = (app: App) => h("button.hm-coins", { onclick: (e: Event) => whatis(app, e), "aria-label": `${n(app.save.scrap)} scrap, ${n(app.save.bronze)} bronze, ${n(app.save.meds)} medicine, ${n(app.save.cores)} boss cores. What are these?` }, chip("scrap", app.save.scrap >= 1e5 ? `${Math.floor(app.save.scrap / 1e3)}K` : n(app.save.scrap), 26));
+const coins = (app: App) => h("button.hm-coins", { onclick: (e: Event) => whatis(app, e), "aria-label": `${n(app.save.scrap)} scrap, ${n(app.save.bronze)} bronze, ${n(app.save.meds)} medicine, ${n(app.save.cores)} boss cores. What are these?` }, chip("scrap", nShort(app.save.scrap), 26));
 /** One thing worth doing, as a line across the top of the picture. */
 const lead = (p: HTMLElement, text: string, gain: string, go: () => void, cls = "", say = text) => h("button.nextup.hm-lead", { class: cls, onclick: go, "aria-label": say }, p, h("span.grow", null, text), gain && h("b.gainy", null, gain), ic("next", 18));
 /** A Power rank that was reached and not paid yet. It pays here, without leaving the screen. */
@@ -92,7 +92,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
 
   const quick = (cls: string, label: string, p: HTMLElement, hint: string, f: () => void, say: string, fresh = 0) => h("button.hm-q", { class: cls, "data-hint": hint, onclick: f, "aria-label": say }, p, h("b", null, label), fresh > 0 && h("b.newn", null, fresh > 9 ? "9+" : fresh)), fresh = first ? 0 : benchNews(s, app.hall);
   screen(root, app, { tab: first ? undefined : "home", point: firstBuild(s) ? "depot" : undefined, cls: `home see hm${first ? " first" : ""}${back ? " parked" : ""}` },
-    h("header.hm-bar", null, h("button.hm-power", { "data-hint": "word:power", onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 50, "damage"), h("span", null, h("small", null, "Power"), P.el), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)), !first && coins(app), h("span.grow"), !first && todayBtn, menuBtn),
+    h("header.hm-bar", null, h("button.hm-power", { "data-hint": "word:power", onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 50, "damage"), h("span", null, h("small", null, "Power", P.up > 0 && h("span.plus", null, `+${n(P.up)}`)), P.el)), !first && coins(app), h("span.grow"), !first && todayBtn, menuBtn),
     !first && (rankView(s, pw).due.length ? collectStrip(root, app, strip) : strip()),
     h("div.hm-stage", { "data-win": true }, !app.stage && art(`ringer_${s.ringer}`, 260, "person"), !first && !back && h("div.hm-with", null, guestChip(app), mateChip(app))),
     h("div.hm-dock", null,
@@ -102,7 +102,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
         quick("tostore", "Store", art("ringer_lord_ember", 46, "store"), "word:store", () => app.go("store", { from: "home" }), "Store")),
       h("button.pullme.hm-ride", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
         h("span.hm-shot", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.hm-where", { class: "where" }, h("b", null, name), h("span", null, back ? back.sub : next ? lineOf(level).line : "Choose a rule")), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
-        h("span.main.go", null, ic("tram", 32), h("span.hm-words", null, h("b", null, words), h("small", null, back ? back.sub : first ? name : `${name}. ${m.word}, needs ${n(need)} Power`)))),
+        h("span.main.go", null, ic("tram", 32), h("span.hm-words", null, h("b", null, words), h("small", null, back ? back.sub : first ? name : [h("span.hm-nm", null, `${name}. `), `${m.word}, needs ${n(need)} Power`])))),
       first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.")
         : back ? back.drop && h("button.side.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now")
         : h("div.hm-alt", null, h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"), even !== null && h("button.side.evenline", { onclick: () => app.play({ mode: "line", level: even }), "aria-label": `Ride line ${even} instead, ${matchup(pw, recommendedPower(even)).word === "Even" ? "an even fight" : "an easy one"}` }, ic("tram", 20), `Line ${even}, ${matchup(pw, recommendedPower(even)).word === "Even" ? "even fight" : "easy ride"}`))));

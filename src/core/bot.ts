@@ -28,7 +28,8 @@ function benchwork(s: Sim, care: number, f: () => number): Input | null {
   if (s.bench) {
     const can = (i: number, j: number) => tryWeld(k, s.bell, s.gadget, i, j).ok;
     for (let g = 4; g < 4 + k.guns.length; g++) for (const h of [s.wi, s.wi ^ 1]) if (h < k.builds.length && can(h, g)) return o(1, h, g);
-    if (k.parts.length) { const j = 6 + Math.floor(f() * k.parts.length), at = [s.wi, s.wi ^ 1, 2, 3].filter((i) => can(i, j)); if (at.length) return o(1, at[Math.floor(f() * at.length)], j); if (k.parts.length >= PRESS && k.guns.length < 2) return o(4, (1 << PRESS) - 1); }
+    if (k.parts.length) { const j = 6 + Math.floor(f() * k.parts.length), at = [s.wi, s.wi ^ 1, 2, 3].filter((i) => can(i, j) && !(i === 2 && k.bell) && !(i === 3 && k.gadget)); // what is on a bell stays on it, or the two pieces would trade places for ever
+      if (at.length) return o(1, at[Math.floor(f() * at.length)], j); if (k.parts.length >= PRESS && k.guns.length < 2) return o(4, (1 << PRESS) - 1); }
     return o(5);
   }
   if (s.draft || s.carry) return null; let n = 0, near = 0; for (const q of s.foes) if (q.st === St.hunt || q.st === St.wind) { const d = (q.x - s.x) ** 2 + (q.y - s.y) ** 2; if (d < 81) n++; if (d < 160) near++; }
@@ -364,7 +365,7 @@ export class HumanBot {
     if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 5.6) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;
     { const q = handy(s, hunted, nd); if (q.stand && this.f() < 0.35 + st.care * 0.6) mag = 0; if (q.swap && this.f() < 0.2 + st.tools * 0.5) this.out.b |= B.swap; }
-    if (tip) { if (tip.swap && this.f() < 0.35) this.out.b |= B.swap; if (tip.bell && s.bellCharges > 0 && this.bellAt < 0 && this.f() < 0.15 + st.tools * 0.4) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = tip.bell; } if (tip.dash !== undefined && this.dashAt < 0 && s.dashCd <= 0 && (!tip.out || this.f() < st.dodge * 0.6)) { this.a = tip.dash + this.rng(-st.wobble, st.wobble); mag = 2; this.dashAt = s.tick; } }
+    if (tip) { if (tip.swap && this.f() < 0.35) this.out.b |= B.swap; if (tip.bell && s.bellCharges > 0 && this.bellAt < 0 && this.f() < 0.15 + st.tools * 0.4) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = tip.bell; } if (tip.dash !== undefined && this.dashAt < 0 && s.dashCd <= 0 && (!tip.out || this.f() < st.dodge * 0.6)) { this.a = tip.dash + this.rng(-st.wobble, st.wobble); mag = 2; this.dashAt = s.tick; } if (tip.still && this.f() < 0.4 + st.care * 0.6) { mag = 0; this.dashAt = -1; } }
     this.out.dir = Math.round((this.a / TAU) * 64) & 63; this.out.mag = mag; this.out.pick = 0;
   }
 }

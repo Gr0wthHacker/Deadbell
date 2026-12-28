@@ -12,7 +12,7 @@ import "../look-bench.css";
 import "../look-press.css";
 import { mark } from "../tips";
 import type { App } from "./app";
-import { art, bar, beat, change, h, ic, kick, n, screen, sure } from "./dom";
+import { art, bar, beat, change, h, ic, kick, n, screen, soft, sure } from "./dom";
 import { bare, faceOff, HANDS, handTag, idea, inHand, looked, newGuns, racked, raise, together, tuned, weakHand } from "./guns";
 
 let sel: OnBench[] = [], said = "", asking = "", along = 0;
@@ -95,7 +95,7 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
   const bench = h("section.panel.fr-screws.hb-bench", { class: `m-${mode}`, "aria-live": "polite" }, mode !== "one" && h("div.hb-top", { "aria-hidden": sel.length ? undefined : "true" }, slot(p, 0), h("b", null, "+"), slot(q, 1)), said && mode !== "none" && h("p.small.good.hb-did", { role: "status" }, ic("check", 17), said), mode === "two" ? two() : mode === "one" ? one(lonely!) : mode === "junk" ? junk1((p as { part: number }).part) : none());
 
   // the junk box
-  const box = h("div.hb-box", { role: "group", "aria-label": "Junk" }, s.junk.map((id, i) => { const st = state({ part: i }); return h("button.hb-part", { class: cls(st), "data-b": `j${i}`, "data-hint": `junk:${id}`, "aria-pressed": String(st.on), "aria-label": `${PARTS[id].name}. ${PARTS[id].gun}`, onclick: () => tap({ part: i }) }, part(id, 38), pips(id), h("small", null, PARTS[id].name)); }), Array.from({ length: Math.max(0, 6 - s.junk.length) }, () => h("span.hb-part.empty", { "aria-hidden": "true" })));
+  const box = h("div.hb-box", { role: "group", "aria-label": "Junk" }, s.junk.map((id, i) => { const st = state({ part: i }); return h("button.hb-part", { class: cls(st), "data-b": `j${i}`, "data-hint": `junk:${id}`, "aria-pressed": String(st.on), "aria-label": `${PARTS[id].name}. ${PARTS[id].gun}`, onclick: () => tap({ part: i }) }, part(id, 38), pips(id), h("small", null, soft(PARTS[id].name))); }), Array.from({ length: Math.max(0, 6 - s.junk.length) }, () => h("span.hb-part.empty", { "aria-hidden": "true" })));
   screen(root, app, { title: "Bench", back: "home", tab: "home", purse: true, extra: h("button.iconbtn", { "aria-label": "Recipes in the field book", "data-hint": "word:book", onclick: () => app.go("book", "bench") }, ic("contract", 22)), cls: `see benchscr${was ? " again" : ""}` },
     h("div.hb-cols", null,
       h("div.hb-left", null, h("div.hb-head", null, h("h2.withq", null, `Guns, ${all.length}`, mark("word:rack")), bad.length > 0 && asking !== "worse" && h("button.side.tiny", { "data-b": "worse", onclick: () => { asking = "worse"; redo(); }, "aria-label": `Scrap the ${bad.length} worse ${bad.length === 1 ? "gun" : "guns"} for ${n(pays)} scrap` }, bad.length === 1 ? "Scrap the worse one" : `Scrap the ${bad.length} worse`)),

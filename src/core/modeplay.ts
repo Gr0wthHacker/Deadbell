@@ -83,7 +83,7 @@ function junk(s: Sim, p: PlayState, j: NonNullable<PlayState["junk"]>) {
 // ------------------------------------------------------------------ night watch
 const TRAY: GadgetId[][] = [["barricade", "barricade", "mine", "caltrops"], ["barricade", "mine", "firebomb"], ["barricade", "barricade", "mine", "caltrops"], ["mine", "mine", "firebomb", "barricade"], ["barricade", "mine", "mine", "firebomb", "caltrops"]];
 /** what there is to build with before a wave. What is left over stays */
-function stock(s: Sim, w: NonNullable<PlayState["watch"]>) { w.tray.push(...TRAY[Math.min(4, w.wave)]); while (w.tray.length > 6) w.tray.shift(); s.gadget = w.tray[0]; s.gadgets = w.tray.length; w.from = sides(s, w, w.wave < 1 ? 1 : w.wave < 4 ? 2 : 3); }
+function stock(s: Sim, w: NonNullable<PlayState["watch"]>) { w.tray.push(...TRAY[Math.min(4, w.wave)]); s.gadget = w.tray[0]; s.gadgets = w.tray.length; w.from = sides(s, w, w.wave < 1 ? 1 : w.wave < 4 ? 2 : 3); }
 function sides(s: Sim, w: NonNullable<PlayState["watch"]>, n: number): P[] {
   const way = (q: P) => datan2(q.y - w.bell.y, q.x - w.bell.x), out: P[] = [], es = s.zone.edges.filter((e) => !near2(e, w.bell, 14));
   while (out.length < n && es.length) { const ok = es.filter((e) => out.every((o) => Math.abs(angDiff(way(o), way(e))) > 1.2)); if (!ok.length) break; out.push(s.rng.weighted(ok, (q) => { const d = (q.x - w.bell.x) ** 2 + (q.y - w.bell.y) ** 2; return d < 800 ? 5 : d < 1600 ? 2 : 0.4; })); }
@@ -91,6 +91,7 @@ function sides(s: Sim, w: NonNullable<PlayState["watch"]>, n: number): P[] {
 }
 function watch(s: Sim, p: PlayState, w: NonNullable<PlayState["watch"]>) {
   // the tray: one thing after another, on the button that throws gadgets
+  while (s.gadgets > w.tray.length) w.tray.unshift(s.gadget ?? "barricade"); // a find or a chime gave one more: of the thing in hand
   if (s.gadgets < w.tray.length) { const k = w.tray.shift(); s.gadgets = w.tray.length; s.gadget = w.tray[0] ?? k ?? null; } for (const q of s.traps) if (q.t < 0.05 && (q.k === "barricade" || q.k === "caltrops")) q.until = s.t + 48;
   if (s.tick % 30 === 0) s.noise(w.bell.x, w.bell.y, 75, "machine", 2.35, 2, 0, { pull: true });
   w.crowd = 0; s.near(w.bell.x, w.bell.y, BELL_R, (f) => { if (f.stun <= 0) w.crowd += f.d.heavy > 2 ? 3 : 1; });

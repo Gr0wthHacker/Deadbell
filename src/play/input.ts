@@ -13,6 +13,7 @@ export interface AimState { what: Aimed; dx: number; dy: number; d: number; mode
 const TAP = 200;
 /** The Set off button held down. tap: the thing that was chosen at the press. aim: the one that way. cancel: let go now and nothing goes off. */
 export interface Grip { id: number; x: number; y: number; moved: boolean; i: number; a: number; d: number; mode: "tap" | "aim" | "cancel" }
+const ARROWS = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"];
 interface Finger { id: number; x: number; y: number; moved: boolean }
 
 export class Controls {
@@ -143,6 +144,8 @@ export class Controls {
 
   // ---------------------------------------------------------------- keys and mouse
   private key(e: KeyboardEvent) {
+    // the pause and the results: arrows move over their buttons, as the D-pad does. A slider keeps left and right for itself
+    if (!this.enabled && !e.metaKey && !e.ctrlKey) { const lay = this.sheet?.() ?? null, way = ARROWS.indexOf(e.code); if (lay && way >= 0 && !(way % 2 && (e.target as HTMLElement)?.matches?.("input"))) { e.preventDefault(); this.step(lay, way); return; } }
     if ((e.target as HTMLElement)?.closest?.("input,textarea,select") || e.metaKey || e.ctrlKey) return;
     const k = e.code, sh = this.enabled ? this.lying() : null; if (sh) { this.sheetKey(e, k, sh); return; } if (/^(Arrow|Space|Tab)/.test(k) && this.enabled) e.preventDefault(); if (e.repeat) return; this.pads = false; this.keys.add(k); this.onFirst?.();
     if (k === "Escape" && this.grip) { this.grip = null; return; } if (k === "Escape" && this.aim) { this.aim = null; this.press = null; return; }
@@ -160,7 +163,7 @@ export class Controls {
   /** it only just came up: a key pressed for the fight must not pick a card */
   private get young() { return performance.now() - this.overAt < 400; }
   private sheetKey(e: KeyboardEvent, k: string, sh: HTMLElement) {
-    const way = ["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft"].indexOf(k), press = k === "Enter" || k === "Space" || k === "NumpadEnter"; if (way >= 0 || (press && (this.young || e.repeat))) e.preventDefault(); if (e.repeat && way < 0) return; this.pads = false; this.onFirst?.();
+    const way = ARROWS.indexOf(k), press = k === "Enter" || k === "Space" || k === "NumpadEnter"; if (way >= 0 || (press && (this.young || e.repeat))) e.preventDefault(); if (e.repeat && way < 0) return; this.pads = false; this.onFirst?.();
     // what is held down for walking still counts once the street is back
     if (!press && k !== "Tab" && !e.repeat) this.keys.add(k); if (this.young) { if (k === "Escape" && !this.onClose?.()) this.onPause?.(); return; }
     if (k === "Escape") { if (!this.onClose?.()) this.onPause?.(); } else if (k === "KeyP") this.onPause?.(); else if (way >= 0) this.step(sh, way); else this.pickKey(k);
@@ -263,7 +266,7 @@ export class Controls {
     const ax = g.axes[2] ?? 0, ay = g.axes[3] ?? 0, am = Math.hypot(ax, ay); this.padAim = am > 0.3 ? { dx: ax / am, dy: ay / am, d: Math.min(1, (am - 0.2) / 0.75) } : null; if (this.padAim) this.pads = true;
     const sh = this.lying(); if (sh && this.pads) this.keep(sh); if (sh) { const way = [12, 15, 13, 14].findIndex((i) => hit(i)); if (way >= 0) this.step(sh, way); }
     if (sh && this.enabled) { if (hit(9) && !this.onClose?.()) this.onPause?.(); if (hit(0) && !this.young) this.pressIt(sh); if (hit(1)) this.onClose?.(); else if (hit(8)) this.onKeyPick?.(8); this.padWas = now; this.padFire = now[7] ?? false; return this.padStick(g); }
-    if (!this.enabled) { if (hit(9)) this.onPause?.(); if (hit(0) && !(sh && this.pressIt(sh))) this.onOk?.(); this.padWas = now; this.padFire = false; return null; }
+    if (!this.enabled) { if (hit(9) || hit(1)) this.onPause?.(); if (hit(0) && !(sh && this.pressIt(sh))) this.onOk?.(); this.padWas = now; this.padFire = false; return null; }
     if (hit(0)) this.tap(B.dash); if (hit(1)) { if (this.aim?.by === "pad") this.aim = null; else this.setAuto(!this.auto); } if (hit(2)) this.setOff(this.chosen); if (hit(3)) this.tap(B.swap); if (hit(9)) this.onPause?.();
     // hold a bumper to aim with the right stick, let go to throw
     for (const [i, what] of [[5, "bell"], [6, "bell"], [4, "gadget"]] as const) { if (hit(i)) this.ready(what, "pad", String(i)); if (let_(i) && this.aim?.by === "pad" && this.aim.key === String(i)) this.finish(); }
@@ -283,7 +286,7 @@ export class Controls {
     const mag = (m < 0.14 ? 0 : (soft ? !this.fast : m < 0.62) ? 1 : 2) as 0 | 1 | 2;
     // a press that comes a moment too early waits for its button. One that can't work says so at once
     let b = this.queue, wait = 0; const t = this.throws[0]; if (t) b |= t.b;
-    if (this.can) for (const q of [B.dash, B.bell, B.gadget]) if (b & q) { const c = this.can(q); if (c === "yes") continue; b &= ~q; if (c === "soon" && this.kept < 10) wait |= q; else if (c === "no" || q !== B.dash) this.onDeny?.(q); }
+    if (this.can) for (const q of [B.dash, B.bell, B.gadget, B.swap]) if (b & q) { const c = this.can(q); if (c === "yes") continue; b &= ~q; if (c === "soon" && this.kept < 10) wait |= q; else if (c === "no" || q !== B.dash) this.onDeny?.(q); }
     this.kept = wait ? this.kept + 1 : 0; const thrown = !!t && (b & t.b) !== 0; if (t && !(wait & t.b)) this.throws.shift(); else if (t && this.throws.length > 1) this.throws.push(this.throws.shift()!);
     this.queue = wait & B.dash; if (!(wait & B.dash)) this.flick = null;
     // a quick tap on fire gets its one shot even if the gun needs a moment

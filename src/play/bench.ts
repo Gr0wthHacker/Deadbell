@@ -2,7 +2,7 @@
 import { WEAPONS, type WeaponId } from "../core/data";
 import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunAt, gunOf, hybridOf, isGun, isPart, merge, PRY_COST, PARTS, SLOTS_LINE, slotsOf, TIER, tryWeld, type Build, type Kit, type PartId } from "../core/parts";
 import type { Good, Sim } from "../core/sim";
-import { h, ic } from "../ui/screens/dom";
+import { h, ic, soft } from "../ui/screens/dom";
 import { part, thing } from "./art";
 import { might, weakest } from "../core/compare";
 import { against, said } from "./rating";
@@ -47,7 +47,7 @@ export class Bench {
     const at = this.sel.indexOf(i); this.said = ""; if (at >= 0) this.sel.splice(at, 1); else if (this.sel.length < 2 && (!this.sel.length || this.can(this.sel[0], i))) this.sel.push(i); else this.sel = [i]; this.draw(); }
   private tile(i: number, name: string, sub: string, art: HTMLElement | null, cls = "", more: HTMLElement | null = null, say = "") {
     if (!art) return h("div.wt.empty", { class: cls }, h("span", null, name)); const ld = this.load, on = ld ? isPart(i) && ld.includes(i - AT.part) : this.sel.includes(i), hot = this.sel.length === 1 && !on && this.can(this.sel[0], i), dim = ld ? !isPart(i) : this.sel.length === 1 && !on && !hot;
-    return h("button.wt", { class: `${cls}${on ? " on" : ""}${hot ? " hot" : ""}${dim ? " dim" : ""}`, "aria-pressed": String(on), "aria-label": `${name}. ${sub}${say ? `. ${say}` : ""}`, onclick: () => this.tap(i) }, more, h("span.ba", null, art), h("b", null, name));
+    return h("button.wt", { class: `${cls}${on ? " on" : ""}${hot ? " hot" : ""}${dim ? " dim" : ""}`, "aria-pressed": String(on), "aria-label": `${name}. ${sub}${say ? `. ${say}` : ""}`, onclick: () => this.tap(i) }, more, h("span.ba", null, art), h("b", null, soft(name)));
   }
   private gun(i: number, empty: string) { const b = gunAt(this.s.kit, i); return b ? this.tile(i, gunOf(b).name, gunOf(b).line, gunArt(b, 58), "gun", places(b), placesSay(b)) : this.tile(i, empty, "", null, "gun"); }
   private draw() {

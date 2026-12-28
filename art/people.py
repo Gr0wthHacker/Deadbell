@@ -6,7 +6,7 @@ import os, pickle, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cast import *  # noqa
 from cast import BUILD
-import cast_ringers, cast_ringers2, cast_hushed, cast_bosses, cast_late, cast_bosses2  # noqa
+import cast_ringers, cast_ringers2, cast_hushed, cast_bosses, cast_late, cast_bosses2, cast_town  # noqa
 from cast_hushed import LO
 LO["button"] = 520
 

@@ -36,6 +36,17 @@ export const PARTS4: Record<string, L[]> = {
   // little lights, lit one by one and put out together
   lamplighter: live((c, i) => (i % 4 === 3 ? [[0, "vibes", c[0] + 12, 0.7]] : [0, 1, 2, 3].map((k): [number, string, number, number] => [k * 0.5 + (i % 2 ? 2 : 0), "tine", c[k % 3] + (k === 3 ? 24 : 12), 0.6]))),
 };
+/** what each new attack says before it comes, and as it lands: sample, how loud, how fast, seconds later */
+type S = [n: string, vol: number, rate: number, delay?: number];
+export const WARNS: Record<string, S[]> = {
+  hook: [["chargewarn", 0.8, 0.8], ["metal", 0.6, 1.3, 0.25], ["metal", 0.6, 1.45, 0.5]], note: [["choir_roar", 0.9, 0.75], ["choir_roar", 0.5, 1.12, 0.5]], gas: [["hitdry", 0.9, 0.7], ["burner", 0.5, 0.6, 0.2]], dig: [["parcel_land", 0.6, 0.5], ["hitdry", 0.6, 0.5, 0.35]],
+  big: [["parcel_ring", 1, 0.62], ["parcel_ring", 0.8, 0.62, 0.7]], gallop: [["carousel_roar", 0.7, 1.3], ["carousel_whirl", 0.7, 1.5, 0.3]], quarter: [["ca_note", 0.7, 0.75], ["ca_note", 0.7, 1, 0.25]], gush: [["diver_dive", 0.35, 1.5]], tide: [["diver_roar", 1, 0.7], ["diver_dive", 0.9, 0.6, 0.6]],
+  bag: [["understudy_gasp", 0.8, 1.15], ["signalman_points", 0.5, 1.4, 0.3]], sweep: [["signalman_set", 1, 0.7], ["si_note", 0.9, 0.6, 0.3], ["si_note", 0.9, 0.6, 0.7]], listen: [["hush_gasp", 1, 0.7], ["hush_quiet", 0.8, 0.8, 0.3]], dark: [["hush_roar", 0.9, 0.65], ["hush_quiet", 0.9, 0.6, 0.8]],
+};
+export const LANDS: Record<string, S[]> = {
+  hook: [["strike", 1, 0.6], ["metal", 0.7, 0.9]], note: [["choir_roar", 1, 1.35], ["bosshit", 0.6, 1.2]], gas: [["burner", 1, 0.8], ["rush", 0.8, 0.6]], dig: [["bosshit", 0.6, 0.7]], gallop: [["carousel_whirl", 1, 1.25]], quarter: [["carousel_crack", 0.4, 0.8], ["bosshit", 0.4, 1]], gush: [["diver_rise", 0.5, 1.3]], tide: [["diver_rise", 1, 0.65], ["bosshit", 0.8, 0.6]],
+  bag: [["parcel_land", 1, 0.55], ["bosshit", 0.9, 0.7]], sweep: [["signalman_points", 0.7, 0.8]], listen: [["hush_gasp", 0.6, 0.6]], dark: [["hush_quiet", 1, 0.55], ["bosshit", 0.6, 0.5]],
+};
 /** beats in one round of the track */
 export const ROUND = BARS * 4;
 
@@ -47,7 +58,7 @@ export class BossSound {
     const a = this.a, at = { x: e.x, y: e.y }, p = (n: string, vol = 1, rate = 1, delay = 0) => a.play(n, { ...at, vol, rate, delay });
     switch (e.t) {
       case "boss": if (!PARTS6[e.k!]) return false; a.play(e.k + "_roar"); a.duck(0.5, 0.6); a.music("boss"); this.beat = -1; return true;
-      case "phase": if (!PARTS6[e.k!]) { p("bosshit"); return false; } p(e.k + "_roar", 0.8, 1.12); p("metal", 0.7, 0.7); p("bosshit", 0.8, 0.8); a.duck(0.4, 0.3); return true;
+      case "phase": if (!PARTS6[e.k!]) { a.play(e.k + "_roar", { ...at, vol: 0.9, rate: 0.86 }); p("metal", 0.7, 0.62); p("bosshit", 0.9, 0.7); a.duck(0.4, 0.4); return true; } p(e.k + "_roar", 0.8, 1.12); p("metal", 0.7, 0.7); p("bosshit", 0.8, 0.8); a.duck(0.4, 0.3); return true;
       case "kill": if (!PARTS6[e.k!]) return false; p(e.k + "_roar", 1, 0.7); if (e.k === "postmaster") p("parcel_pop", 0.8, 0.7, 0.9); if (e.k === "carousel") for (let i = 0; i < 4; i++) p("carousel_crack", 0.8, 0.75 + i * 0.09, 0.3 + i * 0.27); if (e.k === "diver") p("diver_dive", 1, 0.6, 0.7); if (e.k === "understudy") { p("understudy_pages", 1, 0.8, 0.4); p("understudy_gasp", 0.9, 0.9, 1.1); } if (e.k === "signalman") p("signalman_points", 1, 0.7, 1.2); if (e.k === "hush") p("hush_quiet", 1, 0.8, 1.2); return true;
       case "stagger": if (!PARTS6[e.k!]) return false; p("metal", 0.8, 0.6); p("bosshit", 0.7, 0.7); return true;
       case "wind": if (!PARTS6[e.k!]) return false; p("wu_" + e.k); if (e.k === "signalman") p("signalman_set", 0.9); else if (e.k === "postmaster") p("understudy_pages", 0.7, 0.8); else if (e.k === "diver") p("diver_roar", 0.35, 1.5); else if (e.k === "carousel") p("carousel_whirl", 0.6, 1.2); p("rush", 0.6, 0.6); return true;
@@ -58,6 +69,11 @@ export class BossSound {
       case "copy": p("understudy_pages"); p("understudy_roar", 0.4, 1.3); return true; case "act": if (e.k === "crowd") { p("understudy_gasp"); return true; } if (e.k === "bell") p("handbell", 0.6, 0.82, 0.7); else { p("understudy_pages", 0.8, 1.2); if (e.n && e.n < 1) a.play(e.k!, { ...at, vol: 0.4, rate: 0.78, delay: e.n - 0.02 }); else p("understudy_roar", 0.55, 1.1); } return true; case "bossdash": p("dash", 0.8, 0.8); p("understudy_pages", 0.5, 1.5); return true;
       case "signal": p("signalman_set"); p("si_note", 0.9, 0.75, 0.2); return true; case "points": p("signalman_points"); return true; case "trams": a.play("trampass", { x: s.x + (e.x! - s.x) * 0.4, y: s.y + (e.y! - s.y) * 0.4, vol: 1, rate: 1.4 }); p("tramhorn", 0.8, 1.1); return true; case "ownlane": p("tramhorn", 0.6, 1.3); p("bosshit", 1, 0.6); p("diver_clang", 0.7, 0.8); a.duck(0.6, 0.4); return true; case "laneend": return true;
       case "breath": p("hush_gasp", e.n ? 0.06 : 0.12, 0.7); return true; case "gasp": p("hush_gasp"); a.duck(0.75, 0.6); return true; case "seen": p("hush_seen"); return true; case "quieted": p("hush_quiet"); a.duck(0.4, 0.4); return true;
+      // what is new since the turn. Each has a sound for its warning and another when it lands, so it can be told apart with the eyes elsewhere
+      case "blow": { const q = WARNS[e.k!]; if (q) for (const [n, v, w, d] of q) p(n, v, w, d ?? 0); if (e.k !== "gush" && e.k !== "quarter" && e.k !== "dig") a.duck(0.7, 0.3); return true; }
+      case "blowland": { const q = LANDS[e.k!]; if (q) for (const [n, v, w, d] of q) p(n, v, w, d ?? 0); return true; }
+      case "blowhit": case "blowend": case "pitend": return true; case "snag": p("metal", 1, e.k === "wall" ? 0.7 : 0.5); p("hitdry", 0.8, 0.5); return true; case "hush4": p("handbell", 0.8, 1.2); p("choir_roar", 0.8, 1.5); a.duck(0.5, 0.3); return true; case "pit": p("parcel_land", 0.8, 0.6); return true; case "pitfall": p("bosshit", 1, 0.55); p("sexton_roar", 0.7, 1.2); return true;
+      case "bagged": p("understudy_gasp", 1, 0.9); p("bosshit", 1, 0.6); return true; case "heard": p("hush_roar", 0.8, 1.15); return true; case "unheard": p("hush_seen", 0.9, 0.9); return true;
       case "openup": if (!PARTS6[e.k!]) return false; p("chime", 0.3, 1.2); return true;
     }
     return false;

@@ -2,6 +2,7 @@
  *  One sheet of quads for everything flat, one box for all parcels, one rod for the ride's chains, one cone for the stage light. All of it lies under the danger rings. */
 import * as THREE from "three";
 import type { BossState, Lane } from "../core/bosses";
+import { NEWT, TURN, type Blow } from "../core/turns";
 import type { WeaponId } from "../core/data";
 import { St, type Ev, type FoeE, type Sim } from "../core/sim";
 import type { ClipName } from "./anim";
@@ -18,15 +19,15 @@ const SIZE: Record<LateId, number> = { postmaster: 1.32, carousel: 1.32, diver: 
 const COAT: Record<string, number> = { mara: 0xc4762e, wren: 0xa8643c, odell: 0xb03c30, ash: 0xa86a2c, juno: 0x2f9aa0, bram: 0x8a8254, tilda: 0x9a5488, hollis: 0x3f72a8, vesper: 0x5a55b8, cass: 0xd0c8b8 };
 /** seconds the last fall takes, and how long they lie there */
 const FALL = 2.4, LIE = 6.2;
-const POOL = 0, LANE = 1, SPOT = 2, PRINT = 3, GRAY = 4, STILL = 5, FUSE = 6, STAMP = 7;
+const POOL = 0, LANE = 1, SPOT = 2, PRINT = 3, GRAY = 4, STILL = 5, FUSE = 6, STAMP = 7, BAND = 8, SLICE = 9, SAFE = 10, HOLE = 11, RED = 0xff4a2c, AMBER = 0xffb23c;
 
 class Pads {
   n = 0; mesh: THREE.Mesh; private g = new THREE.InstancedBufferGeometry(); private at: THREE.InstancedBufferAttribute[]; u = { uT: { value: 0 } };
   constructor(scene: THREE.Object3D, private max: number) {
     this.g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); this.g.setIndex([0, 1, 2, 0, 2, 3]); this.at = ["aP", "aS", "aC"].map((k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.g.setAttribute(k, a); return a; });
-    this.mesh = new THREE.Mesh(this.g, new THREE.ShaderMaterial({ ...PRE, uniforms: this.u, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, vertexShader: `
+    this.mesh = new THREE.Mesh(this.g, new THREE.ShaderMaterial({ ...PRE, uniforms: this.u, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, vertexShader: `
       attribute vec4 aP; attribute vec4 aS; attribute vec4 aC; varying vec2 vP; varying vec4 vS; varying vec4 vC; varying float vR; // aP: x, height, z, size. aS: kind, turn, half depth or its own number, how far along
-      void main(){ vC=aC; vS=aS; vR=aP.w; float c=cos(aS.y),s=sin(aS.y); vec2 q=position.xy*vec2(aP.w,abs(aS.x-1.)<.5?aS.z:aP.w); vP=abs(aS.x-1.)<.5?q:position.xy; q=vec2(c*q.x-s*q.y,s*q.x+c*q.y); gl_Position=projectionMatrix*viewMatrix*vec4(aP.x+q.x,aP.y,aP.z+q.y,1.); }`, fragmentShader: NOISE + `
+      void main(){ vC=aC; vS=aS; vR=aP.w; float c=cos(aS.y),s=sin(aS.y); bool lng=abs(aS.x-1.)<.5||abs(aS.x-8.)<.5; vec2 q=position.xy*vec2(aP.w,lng?aS.z:aP.w); vP=lng?q:position.xy; q=vec2(c*q.x-s*q.y,s*q.x+c*q.y); gl_Position=projectionMatrix*viewMatrix*vec4(aP.x+q.x,aP.y,aP.z+q.y,1.); }`, fragmentShader: NOISE + `
       uniform float uT; varying vec2 vP; varying vec4 vS; varying vec4 vC; varying float vR;
       void main(){ float d=length(vP),a=0.,add=.28; vec3 c=vC.rgb; int k=int(vS.x+.5); float an=atan(vP.y,vP.x);
         if(k==0){ // standing water. vS.y: ice 0 to 1, vS.z: seed, vS.w: how near something is to the surface
@@ -44,6 +45,14 @@ class Pads {
           float r=fract(uT*.35),q=smoothstep(.05,0.,abs(d-r*.92))*(1.-r)*.5; float dots=step(.5,fract(an/6.2832*36.+uT*.15)); a=(smoothstep(.035,.012,abs(d-.95))*dots*.9+q+.2*smoothstep(.96,.3,d))*vC.a*vS.w; add=.55; }
         else if(k==6){ // the time a parcel has left, going round. vS.w: share left, vS.z: 1 when it is about to go
           float g=mod(an+1.5708+6.2832,6.2832)/6.2832,band=smoothstep(.1,.06,abs(d-.84)); a=band*(step(g,vS.w)*.95+.2); a+=smoothstep(.03,.01,abs(fract(g*12.+.5)-.5)/12.*6.)*step(.6,d)*step(d,.72)*.5; a+=vS.z*.35*step(d,.76)*(.5+.5*sin(uT*30.)); a*=vC.a; add=.45; }
+        else if(k==8){ // a strip something is about to come down. along x. vS.z: half its width, vS.w: how soon, 1 and more once it is there
+          float x=vP.x+vR,L=2.*vR,W=vS.z,y=abs(vP.y),on=min(1.,vS.w); float ed=max(smoothstep(.16,.05,W-y),smoothstep(.16,.05,L-x)); float run=fract((x-uT*(2.+5.*on))/1.5),chev=smoothstep(.2,.1,abs(run-.5+.3*(y/W)))*step(y,W*.8); float full=step(x,L*on); a=(.2+.3*full+ed*.75+chev*.3*(.4+.6*on)+step(1.001,vS.w)*.25)*smoothstep(0.,.7,x)*vC.a; add=.5; }
+        else if(k==9){ // round shapes. vS.z: the part of the middle that is free, and 100 times the angle to each side, vS.w: how soon
+          float in0=fract(vS.z),w=floor(vS.z)/100.,on=min(1.,vS.w),aa=abs(an); if(aa>w||d>1.||d<in0)discard; float e=min((1.-d)*vR,in0>.01?(d-in0)*vR:9.); if(w<3.1)e=min(e,d*vR*sin(min(w-aa,1.57))); float ed=smoothstep(.17,.05,e),full=step(d,mix(in0,1.,on)),str=smoothstep(.62,.5,abs(fract((d*vR-uT*1.6)/1.3)-.5)*2.); a=(.17+.26*full+ed*.8+str*.1)*vC.a; add=.5; }
+        else if(k==10){ // the one place it does not reach. vS.w: how soon
+          float e=smoothstep(.1,.04,abs(d-.93)),q=smoothstep(.07,.02,abs(d-fract(uT*-.9)*.9))*.5,cl=smoothstep(.96,.9,d); a=(cl*.34+e+q*cl)*vC.a; add=.55; }
+        else if(k==11){ // an open grave: a dark mouth, the near wall of it in light, loose earth round it
+          vec2 q=vP*vec2(1.,1.12); float b=.74+.07*sin(an*5.+vS.z)+.05*sin(an*9.-vS.z*2.); float in_=smoothstep(b,b-.04,d),rim=smoothstep(1.,b+.02,d+.12*n2(vP*9.+vS.z))*(1.-in_); float wall=smoothstep(b-.3,b-.05,d)*step(vP.y,.12)*in_; c=mix(vec3(.004,.006,.008),vec3(.17,.1,.055)*(.5+.7*n2(vP*12.)),wall); c=mix(c,vec3(.3,.19,.1)*(.5+.8*n2(vP*14.)),rim); c+=vec3(.9,.16,.06)*smoothstep(.06,.0,abs(d-b))*.55; a=max(in_,rim)*vC.a*vS.w; add=1.; }
         else { // the mark his maul leaves: a round postmark with wavy lines through it
           float s=smoothstep(.05,.02,abs(d-.9))+smoothstep(.04,.015,abs(d-.6)); s=max(s,smoothstep(.05,.02,abs(vP.y-.09*sin(vP.x*14.)-.16*floor(vP.y/.16+.5)))*step(d,.56)*step(abs(vP.y),.33)); float t=fract(an/6.2832*22.); s=max(s,step(.25,t)*step(t,.7)*step(.69,d)*step(d,.81)); a=s*(.45+.55*n2(vP*13.))*vC.a*vS.w; add=.9; }
         if(a<.004)discard; a=min(a,1.4); gl_FragColor=vec4(c,1.);
@@ -71,12 +80,12 @@ interface Rider { t: number; up: number; x: number; z: number; a: number; ph: nu
 export class BossFx {
   private pads: Pads; private parcels: THREE.InstancedMesh; private rods: THREE.InstancedMesh; private cone: THREE.Mesh; private mem = new Map<number, Mem>(); private fallen: Fallen[] = []; private riders = new Map<number, Rider>(); private stamps: { x: number; z: number; a: number; t: number }[] = []; /** 0 to 1: how much color the Hush has taken from the street */ gray = 0; private np = 0; private nr = 0; private light = 0;
   constructor(scene: THREE.Scene, private flare: (x: number, z: number, col: number, p: number, T: number) => void, private low: boolean) {
-    this.pads = new Pads(scene, 110); const mat = (o: THREE.MeshStandardMaterialParameters) => (low ? new THREE.MeshLambertMaterial({ vertexColors: o.vertexColors, color: o.color }) : new THREE.MeshStandardMaterial(o));
+    this.pads = new Pads(scene, 140); const mat = (o: THREE.MeshStandardMaterialParameters) => (low ? new THREE.MeshLambertMaterial({ vertexColors: o.vertexColors, color: o.color }) : new THREE.MeshStandardMaterial(o));
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.castShadow = true; q.receiveShadow = true; q.count = 0; q.visible = false; scene.add(q); return q; };
     this.parcels = inst(parcelShape(), mat({ vertexColors: true, roughness: 0.8 }), 12); this.parcels.setColorAt(0, COL.setHex(0xffffff)); this.rods = inst(new THREE.CylinderGeometry(0.022, 0.022, 1, 5, 1, true).translate(0, 0.5, 0), mat({ color: 0xb08a48, roughness: 0.35, metalness: 0.6 }), 40);
     this.cone = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 1, 1, 24, 1, true).translate(0, 0.5, 0), new THREE.ShaderMaterial({ ...PRE, uniforms: { uK: { value: 0 } }, vertexShader: `varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY=position.y; vec4 w=modelMatrix*vec4(position,1.); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }`, fragmentShader: `uniform float uK; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float f=abs(dot(normalize(vN),vV)); float a=pow(f,1.6)*(.1+.3*vY*vY)*smoothstep(0.,.08,vY)*uK; if(a<.004)discard; gl_FragColor=vec4(vec3(1.,.93,.76)*a,a*.04); }` })); this.cone.renderOrder = 7; this.cone.visible = false; this.cone.frustumCulled = false; scene.add(this.cone);
   }
-  clear() { this.mem.clear(); this.fallen = []; this.riders.clear(); this.stamps = []; this.gray = 0; this.light = 0; this.pads.end(); this.parcels.visible = this.rods.visible = this.cone.visible = false; }
+  clear() { this.snags = []; this.mem.clear(); this.fallen = []; this.riders.clear(); this.stamps = []; this.gray = 0; this.light = 0; this.pads.end(); this.parcels.visible = this.rods.visible = this.cone.visible = false; }
   /** draws one of each far below the floor, so no shader is built in the middle of a fight */
   warm(x: number, z: number) { this.pads.put(x, -60, z, 1, POOL, 0, 0, 0, 0xffffff, 1); this.pads.end(); M.makeTranslation(x, -60, z); for (const m of [this.parcels, this.rods]) { m.setMatrixAt(0, M); m.count = 1; m.visible = true; m.instanceMatrix.needsUpdate = true; } this.cone.position.set(x, -60, z); this.cone.visible = !this.low; }
   owns(k: string): k is LateId { return k in SIZE; }
@@ -85,7 +94,7 @@ export class BossFx {
 
   // ------------------------------------------------------------------ what happened
   event(e: Ev, s: Sim, o: Hands): boolean {
-    const x = e.x ?? 0, z = e.y ?? 0, { fx, T } = o, n = (q: number) => Math.max(1, Math.round(q * o.k)), a = e.a ?? 0, r = e.r ?? 2, m = this.mem.get(e.id ?? -1);
+    const x = e.x ?? 0, z = e.y ?? 0, { fx, T } = o, n = (q: number) => Math.max(1, Math.round(q * o.k)), a = e.a ?? 0, r = e.r ?? 2, m = this.mem.get(e.id ?? -1); if (this.fresh(e, s, o)) return true;
     switch (e.t) {
       case "boss": if (this.owns(e.k!)) { const q = this.of(e.id!, e.k as LateId, T); q.rise = T; this.entrance(e.k as LateId, x, z, o, n); } return false;
       case "phase": if (m) { m.brk = T; m.stage = e.n ?? 0; o.shake(0.5); fx.ring(x, z, 0.4, 7, 0xfff0d0, 0.5, 0.9, 4); this.breakOff(m.k, x, z, o, n, e.n ?? 1); } return false;
@@ -122,6 +131,49 @@ export class BossFx {
       case "openup": if (this.owns(e.k!)) { fx.ring(x, z, 2.2, 0.5, 0xffe08a, 0.4, 0.9); if (m) m.bow = T; return true; } return false;
     }
     return false;
+  }
+  /** hooks that hold fast in a wall, and what the first four do in a turn and with what is new. They are drawn by view.ts, so this keeps no memory of them */
+  private snags: { x: number; z: number; id: number; t: number }[] = [];
+  private fresh(e: Ev, s: Sim, o: Hands): boolean {
+    const x = e.x ?? 0, z = e.y ?? 0, { fx, T } = o, n = (q: number) => Math.max(1, Math.round(q * o.k)), a = e.a ?? 0, R = e.r ?? 2, near = o.near(x, z);
+    switch (e.t) {
+      case "blow": if (e.k === "sweep" || e.k === "note") fx.ring(x, z, 0.4, 3, e.k === "note" ? 0x9fb8ff : 0xff4030, 0.6, 0.9, 4); if (e.k === "dark") fx.ring(x, z, R, 0.5, 0x9fc4d8, 1.2, 0.8, 2); if (e.k === "listen") fx.ring(x, z, 6, R, 0xdff4ff, 0.7, 0.9, 2); return true;
+      case "blowland": switch (e.k) {
+        case "hook": this.snags.push({ x: x + Math.cos(a) * R, z: z + Math.sin(a) * R, id: -1, t: T }); for (let i = 1; i < 8; i++) fx.burst(x + (Math.cos(a) * R * i) / 7, 0.7, z + (Math.sin(a) * R * i) / 7, 2, 3, 0xffd8a0, { s0: 0.07, life: 0.25, ang: a, cone: 0.8 }); o.shake(0.35 * near); break;
+        case "note": for (let i = 0; i < 3; i++) fx.ring(x, z, NEWT.note.near, R, 0xa9c0ff, 0.35 + i * 0.12, 1, i ? 0 : 4); for (let i = 0; i < n(30); i++) { const q = Math.random() * TAU; fx.p(x + Math.cos(q) * 3, 0.5 + Math.random(), z + Math.sin(q) * 3, Math.cos(q) * 13, 0.4, Math.sin(q) * 13, 0, 0xbccbff, 0.7, 0.16, 0.05, 0.4, 1, 1.2); } o.shake(0.5 * near); break;
+        case "gas": for (let d = 1; d < R; d += 1) fx.burst(x + Math.cos(a) * d, 0.3, z + Math.sin(a) * d, n(5), 2.2, d % 2 ? 0x7fc8ff : 0xffa040, { up: 5, s0: 0.2, life: 0.45 }); o.light(x + Math.cos(a) * R * 0.5, z + Math.sin(a) * R * 0.5, 6, 0xffa040, 0.7, 0.4); o.shake(0.3 * near); break;
+        case "dig": fx.rubble(x, z, n(12), 4, 0x5a3a22, 0.2); fx.ring(x, z, 0.3, R * 1.3, 0xd8a878, 0.35, 0.8, 4); o.shake(0.3 * near); break;
+        case "quarter": for (let i = 0; i < n(18); i++) { const q = a + (Math.random() - 0.5) * 1.5, d = 1.5 + Math.random() * (R - 2); fx.p(x + Math.cos(q) * d, 0.1, z + Math.sin(q) * d, 0, 3 + Math.random() * 4, 0, 0, i & 1 ? 0xffd070 : 0xff7a40, 1, 0.2, 0.05, 0.4, 1, 1); } o.shake(0.25 * near); break;
+        case "gush": this.splash(o, x, z, R * 0.7, n(16)); fx.p(x, 1.2, z, 0, 7, 0, 9, 0xd8f6fa, 0.8, 0.7, 1.4, 0.5, 0.3, 0.5); break;
+        case "tide": for (let i = 0; i < 9; i++) { const q = (i / 9) * TAU, d = 3 + (i % 3) * 2.6; this.splash(o, x + Math.cos(q) * d, z + Math.sin(q) * d, 1.7, n(9)); } fx.ring(x, z, 1, R, 0xbfeaf0, 0.6, 1, 4); o.shake(0.7); break;
+        case "bag": fx.rubble(x, z, n(14), 4, 0xc9a86a, 0.18); fx.burst(x, 0.4, z, n(18), 5, 0xe0c48a, { add: 0, a: 0.7, s0: 0.25, s1: 0.8, life: 0.7, up: 2, g: 2 }); fx.ring(x, z, 0.3, R * 1.4, 0xffe6b0, 0.35, 1, 4); o.shake(0.5 * near); break;
+        case "dark": fx.ring(x, z, R, 0.4, 0xbfe0f0, 0.5, 0.8, 4); o.shake(0.4); break; } return true;
+      case "snag": { const q = this.snags[this.snags.length - 1]; if (q) q.id = e.id!; fx.burst(x, 0.9, z, n(14), 5, 0xffd8a0, { up: 2, s0: 0.09, life: 0.4 }); fx.rubble(x, z, n(6), 3, 0x9a8a78, 0.16); return true; }
+      case "blowhit": case "blowend": return true; case "hush4": fx.ring(x, z, 0.4, 5, 0xffe08a, 0.5, 1, 4); fx.burst(x, 1.6, z, n(18), 5, 0xffe08a, { up: 3, s0: 0.1, life: 0.5 }); return true;
+      case "pit": case "pitend": fx.rubble(x, z, n(7), 2.4, 0x5a3a22, 0.18); return true; case "pitfall": fx.ring(x, z, 0.3, 3.4, 0xffe0a0, 0.45, 1, 4); fx.rubble(x, z, n(18), 5, 0x6a4628, 0.24); o.shake(0.6); return true;
+      case "bagged": fx.ring(x, z, 0.4, 4.5, 0xffe0a0, 0.5, 1, 4); this.pages(o, x, 1.8, z, n(20)); return true; case "heard": fx.ring(x, z, 0.3, 3, 0xff6048, 0.4, 1, 4); return true; case "unheard": fx.ring(x, z, 0.4, 4, 0xc8f0a0, 0.6, 0.9); return true;
+      case "phase": if (this.owns(e.k!)) return false; o.shake(0.6); fx.ring(x, z, 0.4, TURN.push, 0xfff0d0, 0.6, 1, 4); fx.ring(x, z, 0.4, 5, 0xff8a50, 0.8, 0.8); fx.rubble(x, z, n(16), 5.5, { haulback: 0x8a8f94, choir: 0x7a86b8, lamplighter: 0x5a5248, sexton: 0x5a3a22 }[e.k!] ?? 0x807060, 0.22); o.light(x, z, 5, 0xfff0c0, 0.5, 0.5); return true;
+    }
+    return false;
+  }
+  /** a new attack on the ground, in its exact shape */
+  private blow(q: Blow, s: Sim, o: Hands) {
+    const { T, G, fx } = o, S = this.pads, w = clamp(1 - q.left / q.n), up = q.left <= 0 ? 1.2 : w, f = s.foes.find((e) => e.id === q.by), bx = f?.x ?? q.x, bz = f?.y ?? q.y;
+    const round = (a: number, wide: number, col: number, al: number, on = up) => S.put(q.x, 0.115, q.y, q.r, SLICE, a, Math.floor(wide * 100) + clamp(q.r0 / q.r, 0, 0.98), on, col, al);
+    switch (q.k) {
+      case "hook": S.put(q.x + (Math.cos(q.a) * q.r) / 2, 0.115, q.y + (Math.sin(q.a) * q.r) / 2, q.r / 2, BAND, q.a, q.r0, up, RED, 1); if (q.left > 0) { const h = T * (9 + 9 * w), R = 1.5, x1 = bx + Math.cos(h) * R, z1 = bz + Math.sin(h) * R; this.rod(bx, 2, bz, x1, 2.9, z1); G.add(x1, 2.9, z1, 0.5, 0xffd8a0, 0.8); } else this.rod(bx, 1.2, bz, s.x, 0.9, s.y); break;
+      case "gas": S.put(q.x + (Math.cos(q.a) * q.r) / 2, 0.115, q.y + (Math.sin(q.a) * q.r) / 2, q.r / 2, BAND, q.a, q.r0, up, RED, 1); for (let d = 1.2; d < q.r; d += 0.9) if (d < q.r * (w * 1.6)) G.add(q.x + Math.cos(q.a) * d, 0.22, q.y + Math.sin(q.a) * d, 0.42 + 0.1 * Math.sin(T * 20 + d * 3), 0x5fb0ff, 0.85); break;
+      case "gallop": S.put(q.x + (Math.cos(q.a) * q.r) / 2, 0.115, q.y + (Math.sin(q.a) * q.r) / 2, q.r / 2, BAND, q.a, q.r0, up, RED, 1); break;
+      case "note": round(0, 3.15, RED, 1); S.put(q.x, 0.12, q.y, q.r0, SAFE, 0, 0, w, 0xb8f0a0, 0.85); if (o.on(14)) fx.ring(q.x, q.y, q.r0 + 0.2, q.r, 0xa9c0ff, 0.6, 0.45); break;
+      case "quarter": round(q.a, q.wide, q.left > 1.25 ? AMBER : RED, q.left > 1.25 ? 0.4 : 1); break;
+      case "dig": round(0, 3.15, RED, 1); if (o.on(8)) fx.rubble(q.x, q.y, 2, 1.8, 0x5a3a22, 0.13); break;
+      case "gush": round(0, 3.15, RED, 1); if (o.on(3)) { const a = Math.random() * TAU, R = Math.random() * q.r * 0.8; fx.p(q.x + Math.cos(a) * R, 0.08, q.y + Math.sin(a) * R, 0, 1 + 2 * w, 0, 0, 0xd0f8f8, 0.9, 0.06, 0.16, 0.35, 0, 0); } break;
+      case "tide": S.put(q.x, 0.115, q.y, q.r * 1.12, POOL, 0, 2.4, 0, 0xffffff, 0.25 + 0.75 * ease(w * 1.3)); round(0, 3.15, RED, 0.3, w); for (const h of q.holes) { S.put(h.x, 0.125, h.y, h.r, SAFE, 0, 0, w, 0xeaffc0, 0.8); S.put(h.x, 0.122, h.y, h.r * 0.95, SPOT, 0, 0, 0, 0xffe0a0, 0.6); G.add(h.x, 0.3, h.y, 1.7, 0xd8f090, 0.3 + 0.2 * Math.sin(T * 8), true); } break;
+      case "dark": S.put(q.x, 0.115, q.y, q.r * 1.15, GRAY, 0, 0, 0, 0x04060c, 0.85 + 0.6 * w); round(0, 3.15, 0x5a78a8, 0.35, w); for (const h of q.holes) { S.put(h.x, 0.125, h.y, h.r, SAFE, 0, 0, w, 0xffeaa8, 1); G.add(h.x, 0.3, h.y, h.r * 1.2, 0xffd880, 0.42 + 0.12 * Math.sin(T * 7), true); } break;
+      case "bag": { const lock = q.left < NEWT.bag.lock, k = clamp(1 - q.left / NEWT.bag.lock); S.put(q.x, 0.115, q.y, q.r, SPOT, 0, 0, 0, 0xfff2d0, 1.5); round(0, 3.15, lock ? RED : AMBER, lock ? 1 : 0.55, lock ? k : 0); G.add(q.x, 0.2, q.y, q.r * 1.3, 0xfff0c8, 0.35, true); if (lock && k > 0.4 && this.np < 12) { const y = 9 * (1 - (k - 0.4) / 0.6); M.compose(P3.set(q.x, y, q.y), Q.setFromEuler(E.set(0.3, T * 3, 0.2)), S3.set(3, 3.4, 3)); this.parcels.setMatrixAt(this.np, M); this.parcels.setColorAt(this.np, COL.setHex(0xe8d8b0)); this.np++; } break; }
+      case "sweep": { round(q.a, q.wide, RED, 1); if (q.left > 0) for (let i = 1; i < 4; i++) round(q.a + Math.sign(q.spin) * i * 0.75, 0.1, AMBER, 0.55 * (Math.sin(T * 10 - i * 1.3) > 0 ? 1 : 0.35), 0); for (let d = 1.4; d < q.r; d += 1.5) G.add(q.x + Math.cos(q.a) * d, 0.12, q.y + Math.sin(q.a) * d, 0.5 + d * 0.13, 0xff4030, 0.4, true); break; }
+      case "listen": { const live = q.left <= 0; S.put(s.x, 0.115, s.y, 2.2, STILL, 0, 0, 1, live ? 0xffffff : 0x9fd8f0, 1.4); S.put(s.x, 0.118, s.y, live ? 1.1 : 1.1 + 4.4 * (1 - w), SLICE, 0, 315 + 0.9, 0, live ? 0xff5a40 : 0xdff4ff, 1); break; }
+    }
   }
   private entrance(k: LateId, x: number, z: number, o: Hands, n: (q: number) => number) {
     const { fx } = o; o.shake(0.4); switch (k) { case "postmaster": this.paper(o, x, 2.4, z, n(26), 5); break; case "carousel": fx.ring(x, z, 0.5, 6, 0xffd070, 0.8, 1, 4); for (let i = 0; i < 12; i++) fx.p(x + Math.cos(i * 0.5236) * 2, 0.4, z + Math.sin(i * 0.5236) * 2, 0, 3.4, 0, 2, 0xffd884, 1, 0.12, 0.06, 1.1, 1, 0.4); break; case "diver": this.splash(o, x, z, 2.4, n(44)); break; case "understudy": this.pages(o, x, 2.4, z, n(14)); break; case "signalman": for (let i = 0; i < 3; i++) fx.ring(x, z, 0.4, 4 + i * 2, i & 1 ? 0x3fe070 : 0xff4030, 0.5 + i * 0.2, 0.8); break; case "hush": for (let i = 0; i < n(20); i++) { const q = Math.random() * TAU; fx.p(x + Math.cos(q) * 2.4, 0.2, z + Math.sin(q) * 2.4, -Math.cos(q) * 1.6, 1.2, -Math.sin(q) * 1.6, 0, 0xb8dcea, 0.4, 0.3, 0.9, 1.1, 0, 0.8); } break; } }
@@ -162,6 +214,8 @@ export class BossFx {
         const K = asleep ? 0 : 1; this.light += (K - this.light) * Math.min(1, dt * 3); if (!o.low) { this.cone.visible = this.light > 0.02; this.cone.position.set(x, 0, z); this.cone.scale.set(1.7, 9, 1.7); this.cone.rotation.set(0.12 * Math.sin(T * 0.7), 0, -0.16); (this.cone.material as THREE.ShaderMaterial).uniforms.uK.value = this.light * (0.8 + 0.06 * Math.sin(T * 9)); } this.pads.put(x, 0.045, z, 1.75, SPOT, 0, 0, 0, 0xfff0c8, 1.1 * this.light); break;
       }
     }
+    // a turn begins with something breaking off and ends in a roar. What is new after it is one long gesture, held until it lands
+    if (b.mode === "turn" && clip !== "brk") { clip = "rise"; t = 0.55 * D("rise") + 0.4 * D("rise") * clamp((T - m.mAt - 0.8) / 0.8); } else if (b.mode === "new" && f.stun <= 0 && clip !== "brk") { const own = s.blows.find((e) => e.by === f.id), left = own ? own.left : 0; if (k === "carousel") clip = own?.k === "quarter" ? "rush" : clip; else { clip = "cast"; t = left > 0 || own ? Math.min(0.5, T - m.mAt) : Math.min(D("cast") - 0.02, 0.56 + (T - m.mAt) * 0.3); } }
     if (asleep && clip !== "rise") { clip = k === "hush" ? "idle" : "reel"; t = T * 0.35; if (k === "carousel" || k === "understudy") clip = "idle"; }
     // one clip melts into the next
     if (clip !== m.clip) { m.was = m.clip; m.wasT = m.t; m.cut = T; m.clip = clip; } m.t = t; const bl = 1 - (T - m.cut) / 0.13; if (bl > 0) { q.clipB = m.was; q.timeB = m.wasT; q.blend = bl; } q.stage = m.stage;
@@ -210,15 +264,17 @@ export class BossFx {
     for (const f of s.foes) if (f.k === "diver" && f.b?.under) { const x = L(f.px, f.x), z = L(f.py, f.y), up = f.b.mode === "rise"; S.put(x, 0.04, z, up ? 1.9 : 1.35, POOL, 0, 3, up ? 1 : 0.75, 0xffffff, 1); G.add(x, 0.1, z, up ? 0.7 : 0.4, 0xa8f060, 0.7 + 0.25 * Math.sin(T * 9), true); if (up && o.on(3)) { const a = Math.random() * TAU, R = Math.random() * 1.5; fx.p(x + Math.cos(a) * R, 0.06, z + Math.sin(a) * R, 0, 1.2, 0, 0, 0xd0f8f8, 0.85, 0.05, 0.13, 0.35, 0, 0); } const m = this.mem.get(f.id); if (m) { m.seen = T; m.x = x; m.z = z; } }
     for (const l of s.lanes) this.lane(l, o);
     for (const p of s.prints) { const age = p.until - s.t; S.put(p.x - Math.sin(p.a) * (p.left ? 0.2 : -0.2), 0.042, p.y + Math.cos(p.a) * (p.left ? 0.2 : -0.2), 0.36, PRINT, p.a, p.left ? 1 : -1, clamp(age / 1.4) * (age > 3.1 ? 1 : 0.9), p.fake ? 0x8a9aa4 : 0xc8ecfa, p.fake ? 0.6 : 1.1); }
+    for (const p of s.pits) S.put(p.x, 0.1, p.y, p.r * 1.35, HOLE, 0, p.id % 6, clamp(Math.min((s.t - p.from) / 0.3, (p.until - s.t) / 0.6)), 0xffffff, 1);
     for (const p of s.quiets) S.put(p.x, 0.045, p.y, p.r, STILL, 0, 0, clamp((p.until - s.t) / 1), 0x9fc8e0, 0.9);
     for (let i = this.stamps.length - 1; i >= 0; i--) { const q = this.stamps[i], u = T - q.t; if (u > 7) { this.stamps.splice(i, 1); continue; } S.put(q.x, 0.04, q.z, 1.7, STAMP, -q.a, 0, clamp((7 - u) / 2), 0xb0302a, 0.85); }
     // parcels: they tick, they swell, and the ring says how long
     this.np = 0; for (const p of s.parcels) {
-      const fly = p.air, x = p.x + (p.sx - p.x) * fly, z = p.y + (p.sy - p.y) * fly, y = fly > 0 ? 2.2 * fly + 2.4 * Math.sin(fly * Math.PI) : 0, k = clamp(p.left / p.n), hot = p.root ? 1 : 0, beat = Math.max(0, Math.sin(T * (6 + 26 * (1 - k)))), sw = hot ? 1.15 + 0.45 * (1 - p.left / 0.95) + 0.08 * beat : 0.98 + 0.05 * beat, v = Math.hypot(p.vx, p.vy); if (this.np >= 12) break;
+      const fly = p.air, x = p.x + (p.sx - p.x) * fly, z = p.y + (p.sy - p.y) * fly, y = fly > 0 ? 2.2 * fly + 2.4 * Math.sin(fly * Math.PI) : 0, k = clamp(p.left / p.n), hot = p.root ? 1 : 0, beat = Math.max(0, Math.sin(T * (6 + 26 * (1 - k)))), sw = (p.big ? 2.3 : 1) * (hot ? 1.15 + 0.45 * (1 - p.left / 0.95) + 0.08 * beat : 0.98 + 0.05 * beat), v = Math.hypot(p.vx, p.vy); if (this.np >= 12) break;
       M.compose(P3.set(x, y + (v > 1 ? Math.abs(Math.sin(T * 14 + p.id)) * 0.12 : 0), z), Q.setFromEuler(E.set(fly * 5 + Math.sin(T * 9 + p.id) * 0.05 * (v > 1 ? 3 : 1), p.id * 1.3 + fly * 4 + v * 0.1 * T, Math.sin(T * 31) * 0.06 * (hot + 0.2), "YXZ")), S3.set(sw * 1.12, sw * 1.12, sw * 1.12)); this.parcels.setMatrixAt(this.np, M); this.parcels.setColorAt(this.np, COL.setHex(p.you ? 0xffb0a0 : 0xffffff).lerp(COL2.setHex(0xff5030), hot * (0.35 + 0.45 * beat))); this.np++;
-      if (fly <= 0) { S.put(p.x, 0.05, p.y, p.you ? 1.05 : 0.85, FUSE, 0, hot, k, k < 0.35 ? 0xff5030 : p.you ? 0xff9a50 : 0xffd070, 0.95); G.add(x, 0.62, z, 0.35 + 0.3 * beat, 0xff6a38, 0.3 + 0.6 * beat * (1.2 - k)); }
+      if (p.big) S.put(p.x, 0.115, p.y, p.r, SLICE, 0, 315, 1 - k, k < 0.45 ? RED : AMBER, k < 0.45 ? 1 : 0.7); if (fly <= 0) { S.put(p.x, 0.05, p.y, p.big ? 1.7 : p.you ? 1.05 : 0.85, FUSE, 0, hot, k, k < 0.35 ? 0xff5030 : p.you ? 0xff9a50 : 0xffd070, 0.95); G.add(x, 0.62, z, 0.35 + 0.3 * beat, 0xff6a38, 0.3 + 0.6 * beat * (1.2 - k)); }
       if (p.you && o.on(8)) fx.ring(p.x, p.y, 0.2, 1, 0xff7a50, 0.3, 0.5);
     }
+    for (const q of s.blows) this.blow(q, s, o); this.snags = this.snags.filter((q) => { const f = s.foes.find((e) => e.id === q.id); if (f && f.stun > 0) this.rod(f.x, 1.3, f.y, q.x, 0.8, q.z); return T - q.t < 0.2 || (!!f && f.stun > 0); });
     this.parcels.count = this.np; this.parcels.visible = this.np > 0; if (this.np) { this.parcels.instanceMatrix.needsUpdate = true; this.parcels.instanceColor!.needsUpdate = true; }
     this.rods.count = this.nr; this.rods.visible = this.nr > 0; if (this.nr) this.rods.instanceMatrix.needsUpdate = true; this.nr = 0;
     if (![...this.mem.values()].some((m) => m.k === "understudy" && T - m.seen < 0.3)) { this.light *= 1 - Math.min(1, dt * 3); if (this.light < 0.02) this.cone.visible = false; else (this.cone.material as THREE.ShaderMaterial).uniforms.uK.value = this.light * 0.8; }

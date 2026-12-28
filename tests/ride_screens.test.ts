@@ -99,7 +99,7 @@ describe("the thirty lines on screen", () => {
   });
   it("a fall says what struck, how to answer it, how close it was, and one thing to do", () => {
     const t = setup((s) => { s.stats.runs = 9; s.lineOpen = 5; s.modes.line = 5; s.modes.falls = 1; s.scrap = 9000; }), run = startRun(t.save, { mode: "line", now: NOW, seed: 7 }); for (const z of ["win", "win", "win", "lose"]) { pickOffer(run, 0); const r = fakeZone(pickOfferConfig(run), z); if (z === "lose") { r.by = "haulback"; r.near = 0.8; } applyResult(run, r); } mountHaul(t.root, t.app, run, bank(t.save, run), () => {});
-    const x = t.root.querySelector(".fallbox")!.textContent!; expect(x).toContain("The Haulback got you"); expect(x).toContain("Let it charge into a wall"); expect(x).toContain("The Haulback had 20% health left"); expect(x).toContain("sends a box ahead"); expect(t.root.querySelectorAll(".lesson .helprow").length).toBe(1); expect(t.root.textContent).toContain("All experience and gear is yours");
+    const x = t.root.querySelector(".fallbox")!.textContent!; expect(x).toContain("The Haulback got you"); expect(x).toContain("Let it charge into a wall"); expect(x).toContain("The Haulback had 20% health left"); expect(x).toContain("sends a box ahead"); expect(t.root.querySelectorAll(".lesson .helprow").length).toBe(1); expect(t.root.textContent).toContain("All experience and gear are yours");
   });
 });
 describe("home, laid out for a thumb", () => {

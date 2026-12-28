@@ -397,8 +397,9 @@ export class View {
       const m = this.meshOf(f.k, f.id), ice = f.frz > 0, sp = Math.sqrt(f.vx * f.vx + f.vy * f.vy); let clip: ClipName = "idle", t = v.ph; const o: AddOpts = { tint: FTINT[f.id % FTINT.length], scale: (f.lead ? 1.36 : f.k === "marked" ? 1.12 : f.d.boss ? 1.1 : 0.95) + ((f.id * 37) % 13) / 100 };
       if (f.lead) { o.tint = 0xffc860; this.glows.add(fx, 0.05, fz, 1.9, 0xffa820, 0.7 + 0.2 * Math.sin(T * 6)); } else if (f.paint > 0) o.tint = 0xff8ac8; else if (ice) o.tint = 0x8fdcff; else if ((f.cold > 0 && f.slow > 0) || f.ice > 0.3) o.tint = 0xa8e0ff;
       if (ice) { clip = sp > 1 || f.id % 2 ? "walk" : "windup"; t = 0.2 + (f.id % 5) * 0.06; } // stopped dead in mid stride
+      else if (f.b && !this.boss.owns(f.k) && (f.b.mode === "turn" || f.b.mode === "new") && f.stun <= 0) { const q = f.b.mode === "turn", own = s.blows.find((e) => e.by === f.id); clip = q ? "scream" : own && own.left <= 0 ? "strike" : f.k === "choir" ? "scream" : "windup"; t = (q ? Math.max(0, Math.min(1, 1 - f.b.t / 1.6)) : own ? (own.left > 0 ? Math.min(1, (1 - own.left / own.n) * 1.6) : 0.4) : 1) * c.dur(m, clip) * 0.98; } // a roar at the turn, then one long gesture for what is new
       else if (f.stun > 0) { clip = f.d.boss ? "stagger" : "sway"; t = f.d.boss ? Math.min(0.5, T - v.at) : T * 2.4 + f.id; }
-      else if (f.st === St.wind) { clip = f.k === "crier" ? "scream" : f.k === "gob" ? "spit" : "windup"; t = (1 - Math.max(0, f.t) / f.d.wind) * c.dur(m, clip) * 0.98; }
+      else if (f.st === St.wind) { clip = f.k === "crier" ? "scream" : f.k === "gob" ? "spit" : "windup"; t = Math.max(0, 1 - Math.max(0, f.t) / f.d.wind) * c.dur(m, clip) * 0.98; }
       else if (f.k === "haulback" && f.ai === 3) { clip = "charge"; v.ph += dt; t = v.ph; }
       else if (f.cd > f.d.cd - 0.38 && f.st === St.hunt && f.d.reach < 5) { clip = "strike"; t = f.d.cd - f.cd; }
       else if (sp > 0.25) { clip = f.k === "low" ? "crawl" : sp > 2.5 ? "rush" : "walk"; v.ph += (dt * sp) / (clip === "rush" ? 3.6 : clip === "crawl" ? 2.4 : 1.35); t = v.ph; }

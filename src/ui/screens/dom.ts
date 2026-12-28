@@ -31,6 +31,12 @@ export function ic(name: string, size = 24, label = ""): HTMLElement {
   return t;
 }
 export const n = (x: number) => Math.round(x).toLocaleString("en-US");
+/** "is", or "are" for boots, shoes and soles. */
+export const are = (name: string) => (/(boots|shoes|soles)$/i.test(name) ? "are" : "is");
+/** A long word may break where a tile is narrower than it is. */
+export const soft = (name: string) => name.replace("extinguisher", "extin\u00ADguisher");
+/** The same number where there is little room: 128K, 9.9M. */
+export const nShort = (v: number) => (v >= 1e6 ? `${(Math.floor(v / 1e5) / 10).toFixed(1)}M` : v >= 1e5 ? `${Math.floor(v / 1e3)}K` : n(v));
 export function bar(share: number, kind = "", label = ""): HTMLElement {
   return h("div.bar", { class: kind, role: "img", "aria-label": label || `${Math.round(share * 100)}%` }, h("i", { style: `width:${Math.max(0, Math.min(100, share * 100)).toFixed(1)}%` }));
 }
@@ -55,7 +61,7 @@ const STUFF: [string, "scrap" | "bronze" | "meds" | "cores"][] = [["scrap", "scr
 const called = (k: string) => explain(`mat:${k}`)!.name.toLowerCase();
 /** What you own, as a strip of pictures and numbers. A tap says what each one is. */
 export function purse(app: App): HTMLElement {
-  return h("button.purse", { "aria-label": `Materials: ${STUFF.map(([, k]) => `${n(app.save[k])} ${called(k)}`).join(", ")}. What are these?`, onclick: (e: Event) => whatis(app, e), oncontextmenu: (e: Event) => { e.preventDefault(); whatis(app, e); } }, STUFF.map(([i, k]) => { const v = app.save[k]; return h("div", null, art(i, 34, i), h("b", null, v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e5 ? `${Math.floor(v / 1e3)}K` : n(v))); }));
+  return h("button.purse", { "aria-label": `Materials: ${STUFF.map(([, k]) => `${n(app.save[k])} ${called(k)}`).join(", ")}. What are these?`, onclick: (e: Event) => whatis(app, e), oncontextmenu: (e: Event) => { e.preventDefault(); whatis(app, e); } }, STUFF.map(([i, k]) => { const v = app.save[k]; return h("div", null, art(i, 34, i), h("b", null, nShort(v))); }));
 }
 /** A small plate over the screen that names the materials. It goes with a tap anywhere, with Close, Back or Escape. */
 export function whatis(app: App, e: Event): void {

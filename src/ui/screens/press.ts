@@ -13,7 +13,7 @@ import "../look-bench.css";
 import { mark } from "../tips";
 import type { App } from "./app";
 import { verdictLine } from "./bench";
-import { change, h, ic, lively, screen } from "./dom";
+import { change, h, ic, lively, screen, soft } from "./dom";
 import { bare, faceOff, HANDS, tuned, weakHand } from "./guns";
 
 let on: number[] = [], out: number | null = null, last = -1, every = false, busy = false;
@@ -40,7 +40,7 @@ export function mountPress(root: HTMLElement, app: App): void {
       !!o && h("p.jp-stay", null, `${staySay(o)}. ${tier}, level ${lo === hi ? lo : `${lo} to ${hi}`}`),
       h("button.main", { "data-b": "pull", disabled: need > 0, onclick: () => void pull() }, "Pull the lever", h("small", null, need > 0 ? (short1 > 0 ? `Needs ${short1} more junk from a ride` : `Put in ${need} more`) : `Uses up ${PRESS} junk`))];
   };
-  const box = h("div.hb-box", { role: "group", "aria-label": "Junk" }, s.junk.map((id, i) => { const k = on.includes(i); return h("button.hb-part", { class: k ? " on" : "", "data-b": `j${i}`, "aria-pressed": String(k), "aria-label": `${PARTS[id].name}. Leans toward ${KIN[id].map((w) => WEAPONS[w].name).join(" and ")}`, onclick: () => tap(i) }, part(id, 38), pips(id), h("small", null, PARTS[id].name)); }), Array.from({ length: Math.max(0, 6 - s.junk.length) }, () => h("span.hb-part.empty", { "aria-hidden": "true" })));
+  const box = h("div.hb-box", { role: "group", "aria-label": "Junk" }, s.junk.map((id, i) => { const k = on.includes(i); return h("button.hb-part", { class: k ? " on" : "", "data-b": `j${i}`, "aria-pressed": String(k), "aria-label": `${PARTS[id].name}. Leans toward ${KIN[id].map((w) => WEAPONS[w].name).join(" and ")}`, onclick: () => tap(i) }, part(id, 38), pips(id), h("small", null, soft(PARTS[id].name))); }), Array.from({ length: Math.max(0, 6 - s.junk.length) }, () => h("span.hb-part.empty", { "aria-hidden": "true" })));
   const p = last >= 0 ? s.junk[last] : null;
   screen(root, app, { title: "Junk press", back: "bench", tab: "home", cls: `see pressscr${parts.length || got ? " loaded" : ""}${was ? " again" : ""}` }, h("div.jp-cols", null, h("section.panel.fr-screws.jp-bench", null, ...(got ? result(got) : load())),
     h("div", null, h("div.hb-head", null, h("h2.withq", null, `Junk, ${s.junk.length} of ${JUNK_ROOM}`, mark("word:press")), need > 0 && s.junk.length > on.length && h("button.side.tiny.jp-way", { "data-b": "fill", onclick: fill }, on.length ? "Fill the rest" : "Fill with spares")), box, h("p.small.jp-kin", { "aria-live": "polite" }, p ? `${PARTS[p].name}: leans toward the ${WEAPONS[KIN[p][0]].name} and the ${WEAPONS[KIN[p][1]].name}` : got ? "Tap junk to load it again" : "Better junk makes a stronger gun"))));

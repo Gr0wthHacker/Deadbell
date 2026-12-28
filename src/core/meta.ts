@@ -383,7 +383,7 @@ export const Act = {
     if (a.tier < b.tier) { // the new item keeps its better tier
       b.lv = Math.max(b.lv, Math.min(a.lv, levelCap(b.tier)));
     } else { b.tier = a.tier; b.lv = Math.max(a.lv, b.lv); b.refine = Math.max(a.refine, b.refine); }
-    b.spent += a.spent;
+    b.spent += a.spent; if (a.pad && canPad(b)) b.pad = true; // the padding was paid for, and can be taken out again
     stripJunk(s, a); s.items = s.items.filter((i) => i !== a);
     if (s.equipped[a.slot] === a.id) { if (s.equipped[b.slot] === b.id) s.equipped[a.slot] = null; else { b.slot = a.slot; s.equipped[a.slot] = b.id; } }
     return "";

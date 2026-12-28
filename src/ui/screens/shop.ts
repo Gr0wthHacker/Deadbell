@@ -4,7 +4,7 @@ import { dayKey, msToNextDay } from "../../core/route";
 import { goodName, refOf, RESTOCKS, shopOn, stockOf, SUPPLY, type Good, type Price } from "../../core/shop";
 import { clockOf } from "../explain";
 import type { App, ScreenId } from "./app";
-import { art, beat, change, h, ic, kick, n, screen, sure } from "./dom";
+import { are, art, beat, change, h, ic, kick, n, screen, sure } from "./dom";
 import { mayOffer, packCard } from "./store";
 
 /** What Pell says, one a day. */
@@ -26,7 +26,7 @@ export function mountShop(root: HTMLElement, app: App): void {
   const short = (p: Price) => (s.scrap < p.scrap ? `${n(p.scrap - s.scrap)} scrap short` : s.bronze < p.bronze ? `${n(p.bronze - s.bronze)} bronze short` : "");
   const buy = async (i: number) => {
     const g = goods[i], ref = refOf(st, i), had = new Set(s.items.map((x) => x.id));
-    const ok = await change(root, app, g.kind === "supply" ? `${goodName(g)}: packed for your next line ride` : g.kind === "gear" ? `${goodName(g)} is in your bag` : `${goodName(g)} added`, () => {}, "shopBuy", ref);
+    const ok = await change(root, app, g.kind === "supply" ? `${goodName(g)}: packed for your next line ride` : g.kind === "gear" ? `${goodName(g)} ${are(goodName(g))} in your bag` : `${goodName(g)} added`, () => {}, "shopBuy", ref);
     if (ok && g.kind === "gear") bought = { ref, id: s.items.find((x) => !had.has(x.id))?.id ?? 0 };
     if (!root.querySelector(".scr.shop")) return; redo(); if (ok) { beat(app, root.querySelector(`[data-g="${i}"] .plate`), "buy"); kick(app, root.querySelector(".purse"), "paid"); }
   };

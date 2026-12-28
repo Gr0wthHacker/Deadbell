@@ -2,7 +2,7 @@
 import { climb } from "./climb";
 import { bossAt, JOB_AT, LINES, lineOf, RULE_AT } from "./lines";
 import { payMarks, type Won } from "./marks";
-import { copyKit, gunOf, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
+import { copyKit, gunOf, gunsIn, junkIn, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
 import { verdict } from "./compare";
 import { newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
@@ -14,7 +14,7 @@ import { payRanks, type PowerRank } from "./ranks";
 import { addPoints, payEarned, ridePoints } from "./looks";
 import { Rng, hashStr } from "./rng";
 import { buildOf, isTool, itemName, levelCap, makeDrop, SET_IDS, setBuild, SLOT_IDS, tierOfLine, slotName, type Item, type SlotId } from "./gear";
-import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, JUNK_ROOM, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
 import { nextRider, usedTrial, welcome } from "./ringers";
 import { packRun, type SupplyId } from "./shop";
 import { isMode, junkChoice, MODES, modePay, modesOf, noteLine, type ModeId, type ModePay } from "./modes";
@@ -299,13 +299,13 @@ export interface Haul {
   items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number; /** Lord sets this ride earned */ lords?: string[];
   /** Power ranks reached and paid by this run */ ranks: PowerRank[]; /** new stamps waiting in the field book after this run */ stamps: number;
   /** guns found on the ride that are yours now, and your own that came back changed */ guns: { item: Item; name: string; isNew: boolean; better: boolean }[];
-  /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number };
+  /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number }; /** pieces of junk the box at home had no room for, sold: their scrap is counted above */ sold?: number; /** people who got on the tram and found every bed taken */ noBed?: number;
   /** the one who rode along, after the ride */ mate: { person: Person; up: boolean } | null;
   contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; /** marks of a line earned on this ride */ won?: Won; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
 /** Guns and junk after a ride. What was carried at the end of a finished stop comes home for good. A fall or an early end costs only what was found or welded since. */
 function keepFinds(save: Save, run: Run, h: Haul): void {
-  if (!run.kit || !run.played.length) return; const down = run.over === "down", kit = down ? run.safe ?? newKit([]) : run.kit; const all = [...kit.builds, ...kit.guns, ...(kit.sack?.guns ?? [])], junk = [...kit.parts, ...(kit.sack?.parts ?? [])];
+  if (!run.kit || !run.played.length) return; const down = run.over === "down", kit = down ? run.safe ?? newKit([]) : run.kit; const all = gunsIn(kit), junk = junkIn(kit);
   const mine = [item(save, "tool"), item(save, "tool2")].filter((i): i is Item => !!i);
   if (!run.took) { run.took = []; for (const t of mine) { const b = all.find((q) => q.own === undefined && (q.a === t.kind || q.b === t.kind)); if (b) { b.own = t.id; run.took.push(buildOf(t)); } } } // a ride begun before guns came home: the first of the kind you hold is yours
   /** a loaner goes back, unless something was made of it */ const found = (b: Build) => b.own === undefined || (b.own === 0 && !!(b.b || b.parts.length));
@@ -313,16 +313,24 @@ function keepFinds(save: Save, run: Run, h: Haul): void {
   const g = new Rng(run.seed, "guns"), line = Math.min(30, run.level), had = new Set(save.items.filter(isTool).map((i) => nameOf(buildOf(i)))), own = mine.length ? mine.reduce((n, i) => n + i.lv, 0) / mine.length : 1;
   const low = mine.map((i) => gunOf(buildOf(i))), beats = (b: Build) => !low.length || low.some((q) => verdict(gunOf(b), q).word === "Better");
   for (const b of all) {
-    if (b.own) { // changed on the ride, and not changed at home since
-      const it = save.items.find((i) => i.id === b.own), was = run.took.find((q) => q.own === b.own); if (!it || !was || sameGun(b, was) || !sameGun(buildOf(it), was)) continue; const better = verdict(gunOf(b), gunOf(was)).word === "Better";
-      if (b.ate) { const two = save.items.find((i) => i.id === b.ate), w2 = run.took.find((q) => q.own === b.ate); if (!two || !w2 || !sameGun(buildOf(two), w2)) continue; useUp(save, it, two); }
+    if (b.own) { // changed on the ride
+      const it = save.items.find((i) => i.id === b.own), was = run.took.find((q) => q.own === b.own); if (!was || sameGun(b, was)) continue; const two = b.ate ? save.items.find((i) => i.id === b.ate) : null, w2 = b.ate ? run.took.find((q) => q.own === b.ate) : null;
+      if (!it || !sameGun(buildOf(it), was) || (b.ate && (!two || !w2 || !sameGun(buildOf(two), w2)))) { loose(b, was, w2 ?? null); continue; } const better = verdict(gunOf(b), gunOf(was)).word === "Better";
+      if (two) useUp(save, it, two);
       setBuild(it, b); h.guns.push({ item: it, name: itemName(it), isNew: false, better });
-    } else if (found(b)) {
-      const tier = tierOfLine(line), it: Item = { id: save.nextItem++, slot: "tool", tier, lv: Math.max(1, Math.min(levelCap(tier), Math.floor(own) - g.int(1, 3))), refine: 0, set: g.pick(SET_IDS), kind: b.a, spent: 0, found: run.level, ...(b.made && !b.b ? { made: true } : {}) };
-      setBuild(it, b); save.items.push(it); h.guns.push({ item: it, name: itemName(it), isNew: !had.has(nameOf(b)), better: beats(b) });
-    }
+    } else if (found(b)) take(b);
   }
-  h.junk = junk; h.scrap += storeJunk(save, junk);
+  h.junk = junk; h.sold = Math.max(0, save.junk.length + junk.length - JUNK_ROOM); h.scrap += storeJunk(save, junk);
+  /** a gun off the street becomes one of yours */
+  function take(b: Build) {
+    const tier = tierOfLine(line), it: Item = { id: save.nextItem++, slot: "tool", tier, lv: Math.max(1, Math.min(levelCap(tier), Math.floor(own) - g.int(1, 3))), refine: 0, set: g.pick(SET_IDS), kind: b.a, spent: 0, found: run.level, ...(b.made && !b.b ? { made: true } : {}) };
+    setBuild(it, b); save.items.push(it); h.guns.push({ item: it, name: itemName(it), isNew: !had.has(nameOf(b)), better: beats(b) });
+  }
+  /** The gun was welded, joined or scrapped at home while the ride waited, so the weld can't go on it any more. What the ride put on it comes home by itself: the junk in the box, a found gun on the rack. */
+  function loose(b: Build, was: Build, w2: Build | null) {
+    const old = [...was.parts, ...(w2?.parts ?? [])]; for (const p of b.parts) { const i = old.indexOf(p); if (i >= 0) old.splice(i, 1); else junk.push(p); } for (const p of old) { const i = junk.indexOf(p); if (i >= 0) junk.splice(i, 1); } // and what was pried off it is still on it at home
+    if (b.b && !was.b && !b.ate) take({ ...plain(b.a === was.a ? b.b : b.a), slots: b.slots });
+  }
 }
 /** A second gun from home went into the first: the better of both levels stays, as on the bench at home. */
 function useUp(save: Save, it: Item, two: Item): void {
@@ -331,7 +339,7 @@ function useUp(save: Save, it: Item, two: Item): void {
 }
 /** Survivors who got on the tram stay at the depot while there are beds. Whoever rode along learns from it, or rests if they were hurt. */
 function keepPeople(save: Save, run: Run, h: Haul): void {
-  run.played.forEach((p, i) => { if (!p.result.cleared) return; const g = new Rng(run.seed, "people" + i); for (let k = 0; k < p.result.rescued && save.people.length < PEOPLE_ROOM; k++) { const q = newPerson(g, save.nextPerson++, run.equal ? Math.min(30, save.lineOpen) : run.level, save.people); save.people.push(q); h.people.push(q); } });
+  run.played.forEach((p, i) => { if (!p.result.cleared) return; const g = new Rng(run.seed, "people" + i); for (let k = 0; k < p.result.rescued; k++) { if (save.people.length >= PEOPLE_ROOM) { h.noBed = (h.noBed ?? 0) + 1; continue; } const q = newPerson(g, save.nextPerson++, run.equal ? Math.min(30, save.lineOpen) : run.level, save.people); save.people.push(q); h.people.push(q); } });
   for (const p of save.people) if (p.id !== run.mate?.id) p.hurt = false;
   const p = run.mate && save.people.find((q) => q.id === run.mate!.id); if (!p) return;
   p.rides++; p.hurt = !!run.mateDown; h.mate = { person: p, up: teach(p, run.played.filter((q) => q.result.cleared).length) };
@@ -341,7 +349,7 @@ function paySide(save: Save, run: Run, h: Haul): void {
   const r = run.played.at(-1)?.result, m = run.mode as ModeId; if (!r) return; const st = modesOf(save), today = junkChoice(save.id, Math.min(30, save.lineOpen), run.key), want = st.want && today.includes(st.want) ? st.want : today[0];
   const p = modePay(save, m, r, run.key, SIDE_BRONZE * bronzeAt(run.level), want), g = new Rng(run.seed, "side"); h.mode = p;
   h.scrap += p.scrap; h.bronze += p.bronze; h.meds += p.meds; h.cores += p.cores; h.marks += p.marks; save.scrap += p.scrap; save.bronze += p.bronze; save.meds += p.meds; save.cores += p.cores; save.marks += p.marks;
-  if (p.part) { const js = Array.from({ length: p.parts }, () => p.part!); h.junk.push(...js); h.scrap += storeJunk(save, js); }
+  if (p.part) { const js = Array.from({ length: p.parts }, () => p.part!); h.junk.push(...js); h.sold = (h.sold ?? 0) + Math.max(0, save.junk.length + js.length - JUNK_ROOM); h.scrap += storeJunk(save, js); }
   if (p.person) { save.rescued++; if (save.people.length < PEOPLE_ROOM) { const q = newPerson(g, save.nextPerson++, run.level, save.people); save.people.push(q); h.people.push(q); } else { p.person = false; p.meds = 6; h.meds += 6; save.meds += 6; } }
   if (p.padded) { const d = makeDrop(run.seed, "side", Math.min(30, run.level), g.chance(0.6) ? "coat" : "boots", save.pity, save.nextItem++, weaponPool(save), bellPool(save), 1); save.pity = d.pity; save.items.push(d.item); h.items.push({ item: d.item, name: itemName(d.item), slot: slotName(d.item.slot), lucky: d.lucky }); }
 }
