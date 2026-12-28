@@ -26,7 +26,7 @@ export function mountWardrobe(root: HTMLElement, app: App, arg?: unknown): void 
   const now = every.find((l) => l.id === last) ?? every.find((l) => l.kind === "outfit" && l.ringer === s.ringer && wearing(s, l)) ?? every[0], on = every.filter((l) => wearing(s, l)).length;
   const press = async (l: Look) => { last = l.id; await dressUp(root, app, l, redo); };
   screen(root, app, { ...top, sub: `${every.length} ${every.length === 1 ? "look" : "looks"}, ${on} in use`, cls: `see mk s-wardrobe${again}`, extra: mayOffer(root, app) && h("button.iconbtn", { "aria-label": "Store", onclick: () => app.go("store", { from: "wardrobe" }) }, ic("store", 24)) },
-    windowOf(app, now, h("p.wd-name", null, h("b", null, now.name), now.ringer ? `, ${RINGERS[now.ringer].name}` : "")),
+    windowOf(app, now, now.kind !== "title" && now.kind !== "plate" && h("p.wd-name", null, h("b", null, now.name), now.ringer ? `, ${RINGERS[now.ringer].name}` : "")),
     h("div.mk-rack", { "data-solid": true }, racks.map((x) => h("section.wd-rack", { "aria-label": x.name }, h("h2", null, x.name), h("div.mk-shelf.n4", null, x.all.map((l) => { const y = wearing(s, l), up = l.kind === "decor"; return ware(l, { own: s.name, name: l.ringer && !l.dye ? `${RINGERS[l.ringer].name}, ${l.name.toLowerCase()}` : l.name, on: y, tag: y ? (up ? "Up now" : "Worn") : up ? "Put up" : "Wear", say: `${y ? (up ? "Take down" : "Take off") : up ? "Put up" : "Wear"} ${l.name}`, press: () => void press(l) }); })))),
       h("div.wd-more", null, way("side"))));
   show(root, app, now);
