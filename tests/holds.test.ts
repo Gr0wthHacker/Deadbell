@@ -58,6 +58,12 @@ describe("feet on the ground", () => {
         const b = q ? 16 : 13, d = r.rows, o = b * 12, j = J[b], x = j[0], y = 0, z = j[2] + j[1] * 1.25, X = i.x - i.vx / 60 + d[o] * x + d[o + 1] * y + d[o + 2] * z + d[o + 3], Y = d[o + 4] * x + d[o + 5] * y + d[o + 6] * z + d[o + 7], Z = i.z - i.vz / 60 + d[o + 8] * x + d[o + 9] * y + d[o + 10] * z + d[o + 11]; if (r.feet[q].down && r.feet[q].pitch >= -0.01) { if (Number.isNaN(down[q * 2])) { down[q * 2] = X; down[q * 2 + 1] = Z; } worst = Math.max(worst, Math.hypot(X - down[q * 2], Z - down[q * 2 + 1])); high = Math.max(high, Math.abs(Y)); } else down[q * 2] = NaN; void was; } });
     } } console.log(`feet: worst slide while standing on it ${(worst * 100).toFixed(2)} cm, worst gap to the ground ${(high * 100).toFixed(2)} cm`); expect(worst).toBeLessThan(0.03); expect(high).toBeLessThan(0.03);
   });
+  it("knees point the way the hips do after any number of turns, forward, sideways and backward", () => {
+    for (const n of RINGER_IDS) { if (n === "juno") continue; for (const off of [0, 0.5, Math.PI, Math.PI - 0.5]) {
+      const J = joints(n), r = new Rig(J, n), i = rigIn(); i.gun = "repeater"; i.aiming = true; const step = () => { i.vx = Math.sin(i.yaw + off) * 4.8; i.vz = Math.cos(i.yaw + off) * 4.8; }; go(r, i, 1.4, () => { i.yaw += 0.15; step(); }); go(r, i, 0.5, step); let worst = 9;
+      go(r, i, 0.8, () => { step(); const d = r.rows, at = (b: number) => [0, 2].map((q) => d[b * 12 + q * 4] * J[b][0] + d[b * 12 + q * 4 + 1] * J[b][1] + d[b * 12 + q * 4 + 2] * J[b][2] + d[b * 12 + q * 4 + 3]), y = (b: number) => d[b * 12 + 4] * J[b][0] + d[b * 12 + 5] * J[b][1] + d[b * 12 + 6] * J[b][2] + d[b * 12 + 7]; for (const b of [11, 14]) { const h = at(b), k = at(b + 1), a = at(b + 2), t = (y(b) - y(b + 1)) / Math.max(0.05, y(b) - y(b + 2)); worst = Math.min(worst, k[1] - (h[1] + (a[1] - h[1]) * t)); } }); expect(worst, `${n} ${off}`).toBeGreaterThan(-0.03);
+    } }
+  });
   it("standing still after a run leaves the feet alone", () => { const r = new Rig(joints("mara"), "mara"), i = rigIn(); i.gun = "nailer"; i.vz = 4.8; go(r, i, 1); i.vz = 0; go(r, i, 1); const a = r.feet.map((f) => [f.x, f.z]); go(r, i, 2); r.feet.forEach((f, q) => { expect(Math.hypot(f.x - a[q][0], f.z - a[q][1])).toBeLessThan(0.005); expect(f.down).toBe(true); }); });
 });
 
