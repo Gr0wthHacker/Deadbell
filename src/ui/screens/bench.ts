@@ -4,10 +4,12 @@ import { buildOf, isTool, itemName, levelCap, salvageValue, TIERS, type Item } f
 import { canWeldHome, guns, gunWorth, leastJunk, pryCost, whyNoPry, worseGuns, type OnBench } from "../../core/homebench";
 import { item, JUNK_ROOM, power, type Save } from "../../core/meta";
 import { gunOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
+import { PRESS } from "../../core/press";
 import { part } from "../../play/art";
 import { gunArt, pips, places, tierWord } from "../../play/bench";
 import { badge, meter, short } from "../../play/rating";
 import "../look-bench.css";
+import "../look-press.css";
 import { mark } from "../tips";
 import type { App } from "./app";
 import { art, bar, beat, change, h, ic, kick, n, screen, sure } from "./dom";
@@ -99,7 +101,7 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
       h("div.hb-left", null, h("div.hb-head", null, h("h2.withq", null, `Guns, ${all.length}`, mark("word:rack")), bad.length > 0 && asking !== "worse" && h("button.side.tiny", { "data-b": "worse", onclick: () => { asking = "worse"; redo(); }, "aria-label": `Scrap the ${bad.length} worse ${bad.length === 1 ? "gun" : "guns"} for ${n(pays)} scrap` }, bad.length === 1 ? "Scrap the worse one" : `Scrap the ${bad.length} worse`)),
         asking === "worse" && h("div.panel.fr-red.hb-sure", null, sure(`Scrap ${bad.length} ${bad.length === 1 ? "gun" : "guns"} weaker than yours for ${n(pays)} scrap? ${bad.length === 1 ? "It is" : "They are"} gone for good.`, "Scrap them", () => void clear(), () => { asking = ""; redo(); })), rack),
       bench,
-      h("div.hb-junkbox", null, h("div.hb-head", null, h("h2.withq", null, `Junk, ${s.junk.length} of ${JUNK_ROOM}`, mark("word:junkhome"))), s.junk.length ? box : h("p.panel.fr-dark.small.hb-nojunk", null, `Junk you find on a ride comes home when the ride does. ${SLOTS_LINE}.`))));
+      h("div.hb-junkbox", null, h("div.hb-head", null, h("h2.withq", null, `Junk, ${s.junk.length} of ${JUNK_ROOM}`, mark("word:junkhome")), h("button.side.tiny.jp-way", { class: s.junk.length >= PRESS ? "ready" : "", "data-b": "press", onclick: () => app.go("press"), "aria-label": `Junk press. Turns ${PRESS} pieces of junk into a gun` }, ic("scrap", 18), "Make a gun")), s.junk.length ? box : h("p.panel.fr-dark.small.hb-nojunk", null, `Junk you find on a ride comes home when the ride does. ${SLOTS_LINE}.`))));
   const el = root.querySelector<HTMLElement>(".hb-rack")!; el.scrollLeft = held; if (was) root.scrollTop = scroll; app.stage?.view("depot", { focus: "workshop" });
   if (at) { const again = root.querySelector<HTMLElement>(`[data-b="${at}"]:not([disabled])`) ?? root.querySelector<HTMLElement>(".hb-bench button:not([disabled])"); again?.focus?.({ preventScroll: true }); }
   // what is on offer has now been seen: the mark at home goes. It is kept by whoever keeps the save

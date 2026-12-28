@@ -1,9 +1,11 @@
 /** The bench at home: weld junk or a second gun onto a gun that is yours, take junk off again, and clear out the guns that are worse than yours.
  *  The sums are those of the bench in the street, see parts.ts. Everything here changes a save, so it goes through applyChange. */
 import { might, verdict, type Verdict } from "./compare";
-import { attackValue, buildOf, isTool, itemName, levelCap, levelCost, setBuild, type Item, type SlotId } from "./gear";
-import { item, JUNK_ROOM, NO_HALL, power, storeJunk, type HallBonus, type Save } from "./meta";
+import { attackValue, buildOf, isTool, itemName, levelCap, levelCost, SET_IDS, setBuild, tierOfLine, type Item, type SlotId } from "./gear";
+import { item, JUNK_ROOM, NO_HALL, power, storeJunk, weaponPool, type HallBonus, type Save } from "./meta";
 import { AT, gunOf, HYBRID, JUNK_SCRAP, merge, newKit, pairId, PARTS, slotsOf, tryWeld, type Build, type PartId } from "./parts";
+import { type Odds, oddsOf, PRESS, pull, rankOf, streetPool } from "./press";
+import { hashStr, Rng } from "./rng";
 
 /** A thing on the bench: an item's number, or a piece in the junk box by its place. */
 export type OnBench = number | { part: number };
@@ -15,7 +17,7 @@ const held = (s: Save, it: Item) => s.equipped.tool === it.id || s.equipped.tool
 
 /** The gun two of yours would make. The first keeps its number and its set, and the better of both levels, tiers and refining. */
 function joined(a: Item, b: Item): Item {
-  const hi = b.tier > a.tier ? b : a, lo = hi === a ? b : a, it: Item = { ...a, tier: hi.tier, lv: Math.max(hi.lv, Math.min(lo.lv, levelCap(hi.tier))), refine: Math.max(a.refine, b.refine), spent: a.spent + b.spent };
+  const hi = b.tier > a.tier ? b : a, lo = hi === a ? b : a, it: Item = { ...a, tier: hi.tier, lv: Math.max(hi.lv, Math.min(lo.lv, levelCap(hi.tier))), refine: Math.max(a.refine, b.refine), spent: a.spent + b.spent }; if (!(a.made && b.made)) delete it.made;
   setBuild(it, merge(buildOf(a), buildOf(b))); return it;
 }
 /** What joining two things would make. x is a gun, y another gun or a piece of junk; the other way round works too. Changes nothing. */
@@ -81,3 +83,25 @@ export function onBench(v: number | string | undefined): OnBench { const m = /^p
 /** What a pair of guns is called, or "" when there is no such pair. */
 export const pairName = (a: Build, b: Build) => HYBRID[pairId(a.a, b.a)]?.name ?? "";
 export { PARTS };
+
+// ------------------------------------------------------------------ the junk press at home
+const owned = (s: Save) => new Set(guns(s).flatMap((i) => { const b = buildOf(i); return b.b ? [b.a, b.b] : [b.a]; }));
+/** the levels a gun made now can have: a little below the guns in hand, closer with better junk */
+export function pressLevels(s: Save, parts: readonly PartId[]): [number, number] {
+  const mine = [item(s, "tool"), item(s, "tool2")].filter((i): i is Item => !!i), own = mine.length ? Math.floor(mine.reduce((n, i) => n + i.lv, 0) / mine.length) : 1, up = Math.floor(parts.reduce((n, p) => n + rankOf(p), 0) / 2), cap = levelCap(tierOfLine(Math.min(30, s.lineOpen))), f = (n: number) => Math.max(1, Math.min(cap, own, n));
+  return [f(own - 3 + up), f(own - 1 + up)];
+}
+export const homeOdds = (s: Save, parts: readonly PartId[]): Odds => { const have = owned(s); return oddsOf(parts, streetPool(Math.min(30, s.lineOpen), [...weaponPool(s), ...have]), have); };
+/** The places in the box that are missed least: plain before rare, and of those what there is most of. */
+export function spare(s: Save, not: readonly number[] = [], n = PRESS - not.length): number[] {
+  const left = s.junk.map((p, i) => ({ p, i })).filter((q) => !not.includes(q.i)), out: number[] = [];
+  while (out.length < n && left.length) { const many = (p: PartId) => left.filter((q) => q.p === p).length; let at = 0; for (let k = 1; k < left.length; k++) { const a = left[k].p, b = left[at].p, d = rankOf(a) - rankOf(b); if (d < 0 || (!d && many(a) > many(b))) at = k; } out.push(left.splice(at, 1)[0].i); }
+  return out;
+}
+/** Five pieces from the box become a gun that is yours. at: their places. The same save and the same junk always give the same gun, so asking twice changes nothing. */
+export function pressGun(s: Save, at: readonly number[]): string {
+  const set = [...new Set(at)]; if (set.length !== PRESS || set.some((i) => !Number.isInteger(i) || !s.junk[i])) return `It takes ${PRESS} pieces of junk`;
+  const parts = set.sort((a, b) => a - b).map((i) => s.junk[i]), g = new Rng(hashStr(s.id), `press${s.nextItem}|${parts.join()}`), got = pull(g, homeOdds(s, parts)), [lo, hi] = pressLevels(s, parts);
+  const it: Item = { id: s.nextItem++, slot: "tool", tier: tierOfLine(Math.min(30, s.lineOpen)), lv: g.int(lo, hi), refine: 0, set: g.pick(SET_IDS), kind: got.w, spent: 0, made: true };
+  if (got.part) setBuild(it, { a: got.w, b: null, parts: [got.part] }); s.junk = s.junk.filter((_, i) => !set.includes(i)); s.items.push(it); return "";
+}

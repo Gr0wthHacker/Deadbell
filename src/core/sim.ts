@@ -10,8 +10,9 @@ import { climb, mettle, type Climb } from "./climb";
 import { might } from "./compare";
 import { mixOf, bossOf } from "./lines";
 import { fell, leaveBox } from "./fell";
-import { GUN_AT, planOf, rollGun, rollPair, rollPart, softAt, type Plan, type Source } from "./loot";
-import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, isGun, PRY_COST, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
+import { foundSlots, planOf, rollGun, rollPair, rollPart, softAt, type Plan, type Source } from "./loot";
+import { oddsOf, PRESS, pull, streetPool } from "./press";
+import { bellName, copyBuild, copyKit, gunOf, hybridOf, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, isGun, PRY_COST, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
 import { TRICKS, type TrickId } from "./tricks";
 import { BELLHOP, GUNNER, HAULER, LOOKOUT, MEDIC, type Mate, type TradeId } from "./people";
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
@@ -719,7 +720,7 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- the bench and the trader's table
-  /** pick: 1 join aim and dist, 2 swap spare gun aim into hand dist, 3 take a spare apart, 4 melt junk into a gun, 5 done, 6 pry piece dist off gun aim */
+  /** pick: 1 join aim and dist, 2 swap spare gun aim into hand dist, 3 take a spare apart, 4 press the junk at the places in aim into a gun, 5 done, 6 pry piece dist off gun aim */
   private atBench(inp: Input) {
     const k = this.kit, i = inp.aim, j = inp.dist; if (!inp.pick) return; const was = [...this.guns];
     if (inp.pick === 5) { this.bench = false; this.emit({ t: "benchend" }); return; }
@@ -727,13 +728,18 @@ export class Sim {
     else if (inp.pick === 2) { const a = k.guns[i - AT.spare], b = k.builds[j]; if (!a || j > 1) return; if (b) { k.guns[i - AT.spare] = b; k.builds[j] = a; } else { k.guns.splice(i - AT.spare, 1); k.builds.push(a); } this.emit({ t: "swap", k: gunOf(a).id }); }
     else if (inp.pick === 6) { const g = isGun(i) ? gunAt(k, i) : null, p = g?.parts[j]; if (!g || !p || this.scrap < PRY_COST) return; g.parts.splice(j, 1); this.scrap -= PRY_COST; if (k.parts.length < BAG_PARTS) k.parts.push(p); else this.dropPart(this.x, this.y, p); this.emit({ t: "pried", k: PARTS[p].name, x: this.x, y: this.y, n: PRY_COST }); }
     else if (inp.pick === 3) { const a = k.guns[i - AT.spare]; if (!a) return; k.guns.splice(i - AT.spare, 1); if (a.own) { this.sendHome(a); this.sync(); return; } this.stow(a.parts); this.scrap += a.b ? 14 : 7; this.emit({ t: "apart", n: a.b ? 14 : 7 }); }
-    else if (inp.pick === 4) { if (k.guns.length >= BAG_GUNS && k.builds.length > 1) return; const m = melt(k, this.rng, WEAPON_IDS.filter((w) => this.cfg.ranked || GUN_AT[w] <= Math.max(6, this.cfg.spec.line + 4)), this.junk); if (!m) return; if (k.builds.length < 2) k.builds.push(m); else k.guns.push(m); const hy = hybridOf(m); if (hy && !this.welds.includes(hy.id)) this.welds.push(hy.id); this.emit({ t: "weld", k: gunOf(m).name, x: this.x, y: this.y, n: 2 }); }
+    else if (inp.pick === 4) { // the junk press: aim says which pieces, one bit each. Nothing goes in without a place for what comes out
+      if (k.guns.length >= BAG_GUNS && k.builds.length > 1) return; const at = k.parts.map((_, n) => n).filter((n) => (inp.aim >> n) & 1); if (at.length !== PRESS) return; const got = pull(this.rng, this.pressOdds(at)), b: Build = { ...plain(got.w), parts: got.part ? [got.part] : [], slots: foundSlots(this.cfg.spec.line), made: true };
+      k.parts = k.parts.filter((_, n) => !at.includes(n)); if (k.builds.length < 2) k.builds.push(b); else k.guns.push(b); this.emit({ t: "pressed", k: gunOf(b).name, x: this.x, y: this.y, n: k.builds.includes(b) ? k.builds.indexOf(b) : AT.spare + k.guns.length - 1, r: got.ahead ? 1 : 0 });
+    }
     this.sync(); this.ammo = this.guns.map((g, n) => (was[n] === g ? this.ammo[n] ?? g.mag : g.mag)); if (was[this.wi] !== this.guns[this.wi]) this.reload = 0;
   }
   /** junk off a gun: into the bag, and what does not fit lies at your feet */
   private stow(ps: readonly PartId[]) { for (const p of ps) if (this.kit.parts.length < BAG_PARTS) this.kit.parts.push(p); else this.dropPart(this.x, this.y, p); }
   /** no room for another piece of junk, on you or on whoever carries for you */
   get stuffed(): boolean { const k = this.kit; return k.parts.length >= BAG_PARTS && !(k.sack && this.mate && k.sack.parts.length < HAULER.junk(this.mate.lv ?? 1)); }
+  /** what the press would make of the junk at these places */
+  pressOdds(at: readonly number[]) { const k = this.kit; return oddsOf(at.map((n) => k.parts[n]), streetPool(this.cfg.spec.line, this.cfg.pool, this.cfg.ranked), new Set([...k.builds, ...k.guns].flatMap((b) => (b.b ? [b.a, b.b] : [b.a])))); }
   /** A gun from home is never scrapped in the street: it goes back as it was, and pays nothing. */
   private sendHome(b: Build) { this.emit({ t: "senthome", k: gunOf(b).name, x: this.x, y: this.y }); }
   // ---------------------------------------------------------------- the bag

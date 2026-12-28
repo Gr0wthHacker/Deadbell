@@ -3,6 +3,7 @@ import { mountDepot, mountGear, mountItem } from "./depot";
 import { mountRingers } from "./ringers";
 import { RINGER_IDS, type RingerId } from "../../core/data";
 import { mountBench } from "./bench";
+import { mountPress } from "./press";
 import { mountBook, mountLandmarks } from "./book";
 import { mountBoards, mountEvents } from "./boards";
 import { mountFindGuild, mountGuild, mountGuildSet, mountMembers, mountRaid, mountWar } from "./guild";
@@ -47,6 +48,7 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "guide": return mountGuide(root, app, arg as string | undefined);
     case "shop": return mountShop(root, app);
     case "bench": return mountBench(root, app, arg);
+    case "press": return mountPress(root, app);
     case "people": return mountPeople(root, app, arg);
     case "sides": return mountSides(root, app, arg);
     case "landmarks": return mountLandmarks(root, app, arg as any);

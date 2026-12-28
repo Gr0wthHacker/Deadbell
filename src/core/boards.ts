@@ -2,7 +2,7 @@
  *  HttpProvider talks to the server in /server and is a drop-in replacement. */
 import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
-import { benchSeen, onBench, pry, sellJunk, weldHome, worseGuns } from "./homebench";
+import { benchSeen, onBench, pressGun, pry, sellJunk, weldHome, worseGuns } from "./homebench";
 import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, takeOver, type Haul, weekKey, weekday, type Run } from "./route";
 import { buyScrap, collectStep, setLimit, wear } from "./looks";
@@ -42,7 +42,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "buyLook" | "step" | "limit" | "rank" | "weldHome" | "pry" | "sellJunk" | "scrapWorse" | "benchSeen" | "mate" | "mode";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "buyLook" | "step" | "limit" | "rank" | "weldHome" | "pry" | "sellJunk" | "pressGun" | "scrapWorse" | "benchSeen" | "mate" | "mode";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -72,6 +72,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "weldHome": return y === undefined ? "Pick two things" : weldHome(s, onBench(x), onBench(y));
     case "pry": return pry(s, id, Math.floor(Number(y)));
     case "sellJunk": return sellJunk(s, id);
+    case "pressGun": return pressGun(s, String(x ?? "").split(",").filter(Boolean).slice(0, 20).map(Number));
     case "scrapWorse": { const w = worseGuns(s); for (const i of w) Act.salvage(s, i.id); return w.length ? "" : "No gun here is worse than yours"; }
     case "benchSeen": return benchSeen(s, hall);
     case "mate": { if (!id) { s.mate = null; return ""; } const p = s.people.find((q) => q.id === id); if (!p) return "They are not here"; if (p.hurt) return `${p.name} is hurt and rests for one ride`; s.mate = id; return ""; }
@@ -342,7 +343,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "10";
+export const GAME_VERSION = "11";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }

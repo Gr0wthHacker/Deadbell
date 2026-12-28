@@ -6,7 +6,7 @@ import pymupdf
 from PIL import Image
 d, W, H, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 root = os.path.join(os.path.dirname(__file__), "../..")
-css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "look-bench", "look-sides", "look-ringers", "look-map", "look-home", "look-win")) + open(root + "/src/ui/hud.css").read()
+css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "look-bench", "look-sides", "look-ringers", "look-map", "look-home", "look-win", "look-press")) + open(root + "/src/ui/hud.css").read()
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 OWN = ("g1", "g2", "edge", "fam", "tier", "p", "ink", "muted", "print2", "tint", "pi", "pa", "pb")  # set again further down the page: left to the cascade

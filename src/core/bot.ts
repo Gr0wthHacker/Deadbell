@@ -6,6 +6,7 @@ import { walk } from "./gen/build";
 import type { FoeE, Sim } from "./sim";
 import { St } from "./sim";
 import { tryWeld } from "./parts";
+import { PRESS } from "./press";
 import { jobPoint, PIT, RING } from "./jobs";
 import { bossTip } from "./bossbot";
 import { hidden } from "./bosses";
@@ -27,7 +28,7 @@ function benchwork(s: Sim, care: number, f: () => number): Input | null {
   if (s.bench) {
     const can = (i: number, j: number) => tryWeld(k, s.bell, s.gadget, i, j).ok;
     for (let g = 4; g < 4 + k.guns.length; g++) for (const h of [s.wi, s.wi ^ 1]) if (h < k.builds.length && can(h, g)) return o(1, h, g);
-    if (k.parts.length) { const j = 6 + Math.floor(f() * k.parts.length), at = [s.wi, s.wi ^ 1, 2, 3].filter((i) => can(i, j)); if (at.length) return o(1, at[Math.floor(f() * at.length)], j); if (k.parts.length >= 3 && k.guns.length < 2) return o(4); }
+    if (k.parts.length) { const j = 6 + Math.floor(f() * k.parts.length), at = [s.wi, s.wi ^ 1, 2, 3].filter((i) => can(i, j)); if (at.length) return o(1, at[Math.floor(f() * at.length)], j); if (k.parts.length >= PRESS && k.guns.length < 2) return o(4, (1 << PRESS) - 1); }
     return o(5);
   }
   if (s.draft || s.carry) return null; let n = 0, near = 0; for (const q of s.foes) if (q.st === St.hunt || q.st === St.wind) { const d = (q.x - s.x) ** 2 + (q.y - s.y) ** 2; if (d < 81) n++; if (d < 160) near++; }

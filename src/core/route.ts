@@ -318,7 +318,7 @@ function keepFinds(save: Save, run: Run, h: Haul): void {
       if (b.ate) { const two = save.items.find((i) => i.id === b.ate), w2 = run.took.find((q) => q.own === b.ate); if (!two || !w2 || !sameGun(buildOf(two), w2)) continue; useUp(save, it, two); }
       setBuild(it, b); h.guns.push({ item: it, name: itemName(it), isNew: false, better });
     } else if (found(b)) {
-      const tier = tierOfLine(line), it: Item = { id: save.nextItem++, slot: "tool", tier, lv: Math.max(1, Math.min(levelCap(tier), Math.floor(own) - g.int(1, 3))), refine: 0, set: g.pick(SET_IDS), kind: b.a, spent: 0, found: run.level };
+      const tier = tierOfLine(line), it: Item = { id: save.nextItem++, slot: "tool", tier, lv: Math.max(1, Math.min(levelCap(tier), Math.floor(own) - g.int(1, 3))), refine: 0, set: g.pick(SET_IDS), kind: b.a, spent: 0, found: run.level, ...(b.made && !b.b ? { made: true } : {}) };
       setBuild(it, b); save.items.push(it); h.guns.push({ item: it, name: itemName(it), isNew: !had.has(nameOf(b)), better: beats(b) });
     }
   }
@@ -326,7 +326,7 @@ function keepFinds(save: Save, run: Run, h: Haul): void {
 }
 /** A second gun from home went into the first: the better of both levels stays, as on the bench at home. */
 function useUp(save: Save, it: Item, two: Item): void {
-  const hi = two.tier > it.tier ? two : it, lo = hi === it ? two : it; it.lv = Math.max(hi.lv, Math.min(lo.lv, levelCap(hi.tier))); it.tier = hi.tier; it.refine = Math.max(it.refine, two.refine); it.spent += two.spent;
+  const hi = two.tier > it.tier ? two : it, lo = hi === it ? two : it; it.lv = Math.max(hi.lv, Math.min(lo.lv, levelCap(hi.tier))); it.tier = hi.tier; it.refine = Math.max(it.refine, two.refine); it.spent += two.spent; if (!two.made) delete it.made;
   save.items = save.items.filter((i) => i !== two); if (save.equipped[two.slot] === two.id) save.equipped[two.slot] = null;
 }
 /** Survivors who got on the tram stay at the depot while there are beds. Whoever rode along learns from it, or rests if they were hurt. */

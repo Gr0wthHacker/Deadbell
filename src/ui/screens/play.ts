@@ -36,6 +36,7 @@ import { art, bar, h, ic, moodOf, n, planOf, screen, ticks, whatis } from "./dom
 import { EARN, LOOK } from "../../core/looks";
 import { countUp, fill, moves, sequence, soon, tween, type Step } from "./motion";
 import { mountBench } from "./bench";
+import { mountPress } from "./press";
 import { mountBook } from "./book";
 import { bare, faceOff, idea, inHand, itemArt, weakHand } from "./guns";
 import { mountGuide } from "./guide";
@@ -235,7 +236,7 @@ function sheetOver(under: HTMLElement, app: App, draw: (host: HTMLElement, a: Ap
   const shut = () => { if (!box.isConnected) return; box.remove(); useTips(app); closed(); from?.focus?.({ preventScroll: true }); };
   const box = h("div.over1", { role: "dialog", "aria-modal": "true", "aria-label": "A closer look" }, host, h("div.over1foot", null, h("button.side", { "aria-label": "Close", onclick: shut }, ic("back", 20), "Back to results")));
   const inner: App = Object.create(app, { stage: { value: null }, go: { value: (id: ScreenId, arg?: unknown) => {
-    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "bench") mountBench(host, inner, arg); else if (id === "people") mountPeople(host, inner); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
+    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "bench") mountBench(host, inner, arg); else if (id === "press") mountPress(host, inner); else if (id === "people") mountPeople(host, inner); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
     host.scrollTop = 0;
   } } });
   under.append(box); draw(host, inner); app.sound?.("uitap", { vol: 0.5 });

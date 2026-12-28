@@ -49,7 +49,7 @@ export const TIER_OF = Object.fromEntries(PART_IDS.map((p) => [p, PARTS[p].tier]
 export const partsAt = (line: number): PartId[] => PART_IDS.filter((p) => PARTS[p].at <= line);
 
 /** What a gun is made of. a gives the body, b what it does on top. */
-export interface Build { a: WeaponId; b: WeaponId | null; parts: PartId[]; /** places for junk its metal gives it, see placesAt. One when left out */ slots?: number; /** the item at home this gun is. 0 is a loaner, none is a find */ own?: number; /** a second one from home that went into it */ ate?: number }
+export interface Build { a: WeaponId; b: WeaponId | null; parts: PartId[]; /** places for junk its metal gives it, see placesAt. One when left out */ slots?: number; /** the item at home this gun is. 0 is a loaner, none is a find */ own?: number; /** a second one from home that went into it */ ate?: number; /** out of the junk press */ made?: boolean }
 /** What a player carries that can be welded. */
 export interface Kit { builds: Build[]; bell: PartId | null; gadget: PartId | null; parts: PartId[]; guns: Build[]; /** what a hauler carries: it goes straight home */ sack?: { parts: PartId[]; guns: Build[] } }
 export const BAG_PARTS = 6, BAG_GUNS = 2;
@@ -63,7 +63,7 @@ export const SLOTS_LINE = "Tin guns hold one piece of junk, copper two, iron thr
 export const plain = (a: WeaponId): Build => ({ a, b: null, parts: [] });
 export const newKit = (weapons: readonly WeaponId[]): Kit => ({ builds: weapons.map(plain), bell: null, gadget: null, parts: [], guns: [] });
 export const copyKit = (k: Kit): Kit => ({ builds: k.builds.map(copyBuild), bell: k.bell, gadget: k.gadget, parts: [...k.parts], guns: k.guns.map(copyBuild), ...(k.sack ? { sack: { parts: [...k.sack.parts], guns: k.sack.guns.map(copyBuild) } } : {}) });
-export const copyBuild = (b: Build): Build => ({ a: b.a, b: b.b, parts: [...b.parts], ...(b.slots ? { slots: b.slots } : {}), ...(b.own !== undefined ? { own: b.own } : {}), ...(b.ate ? { ate: b.ate } : {}) });
+export const copyBuild = (b: Build): Build => ({ a: b.a, b: b.b, parts: [...b.parts], ...(b.slots ? { slots: b.slots } : {}), ...(b.own !== undefined ? { own: b.own } : {}), ...(b.ate ? { ate: b.ate } : {}), ...(b.made ? { made: true } : {}) });
 /** the same gun, whoever it belongs to */
 /** What is in the bag now and was not there when the last stop was finished: a fall or an early end leaves it behind. saved: the kit as it stood then */
 export function unsaved(now: Kit, saved: Kit | null | undefined): { guns: Build[]; parts: PartId[] } {
@@ -295,10 +295,4 @@ export function weld(k: Kit, bell: BellId, gadget: GadgetId | null, i: number, j
   const lo = Math.min(i, j), hi = Math.max(i, j), m = merge(gunAt(k, lo)!, gunAt(k, hi)!);
   if (hi < 2) { k.builds[0] = m; k.builds.splice(1, 1); if (k.guns.length) k.builds.push(k.guns.shift()!); } else { k.guns.splice(hi - 4, 1); if (lo < 2) k.builds[lo] = m; else k.guns[0] = m; }
   return w;
-}
-/** Three pieces of junk melt into a gun nobody planned. */
-export const MELT = 3;
-export function melt(k: Kit, g: Rng, pool: readonly WeaponId[], junk: readonly PartId[] = PART_IDS): Build | null {
-  if (k.parts.length < MELT) return null; const used = k.parts.splice(k.parts.length - MELT, MELT), ws = pool.length > 1 ? pool : (Object.keys(WEAPONS) as WeaponId[]);
-  const a = g.pick([...ws]); let b = g.pick([...ws]); if (a === b) b = g.pick([...ws]); const m = merge(plain(a), plain(b)); m.parts = [g.pick(used)]; if (g.f() < 0.3) m.parts.push(g.pick([...junk])); return m;
 }

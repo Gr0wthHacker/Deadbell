@@ -45,7 +45,7 @@ export interface Item {
   spent: number;
   /** what is welded to a gun */ weld?: { b: WeaponId | null; parts: PartId[] };
   /** padded clothes: cuts blasts, costs speed */ pad?: boolean;
-  /** the line it was found on, for a gun from the street */ found?: number;
+  /** the line it was found on, for a gun from the street */ found?: number; /** came out of the junk press: scrapped, it pays less than its junk would have */ made?: boolean;
 }
 export const isTool = (it: { slot: SlotId }): boolean => it.slot === "tool" || it.slot === "tool2";
 /** Any gun fits either hand. The rest goes where it goes. */
@@ -120,7 +120,7 @@ export function refineCost(n: number, discount = 0): { scrap: number; bronze: nu
   return { scrap: Math.round((1000 + 46 * n) * (1 - discount)), bronze: Math.round((45 + n) * (1 - discount)) };
 }
 export function salvageValue(it: Item): number {
-  return Math.floor(it.spent * 0.8) + 8 + it.tier * 8;
+  return Math.floor(it.spent * 0.8) + (it.made ? 4 : 8 + it.tier * 8);
 }
 
 // ------------------------------------------------------------------ drops
