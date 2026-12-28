@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LocalProvider } from "../src/core/boards";
 import type { Item } from "../src/core/gear";
 import { benchNews, guns } from "../src/core/homebench";
-import { newSave, NO_HALL, power, type Save } from "../src/core/meta";
+import { JUNK_ROOM, newSave, NO_HALL, power, type Save } from "../src/core/meta";
 import { applyResult, bank, pickOffer, startRun, type Haul, type Run } from "../src/core/route";
 import { explain, WHY_KEYS } from "../src/ui/explain";
 import { idea, racked, weakHand } from "../src/ui/screens/guns";
@@ -37,6 +37,12 @@ describe("the bench at home", () => {
   it("raises a gun, pries junk off, and takes any gun in either hand", async () => {
     app.save.items.push(gun(20, "repeater", { weld: { b: null, parts: ["spring"] } })); app.go("bench", 20); await click(/^Level up for/); expect(app.save.items.find((i) => i.id === 20)!.lv).toBe(2); expect(root.textContent).toContain("Level 2");
     await click(/^Pry off the bed spring/); expect(app.save.junk).toEqual(["spring"]); await click(/^Take .* in hand 2, in place of Crossbow/); expect(app.save.equipped.tool2).toBe(20); await click(/^Take .* in hand 1/); expect([app.save.equipped.tool, app.save.equipped.tool2]).toEqual([20, 1]);
+  });
+  it("pries off a gun found on a ride with the box full, by making room, and says why when scrap is short", async () => {
+    app.save.items.push(gun(20, "nailer", { weld: { b: "sawcaster", parts: ["battery", "disco"] } })); app.save.junk = Array(JUNK_ROOM).fill("spring"); app.save.junk[4] = "vane"; app.save.scrap = 100; app.go("bench", 20);
+    await click(/^Pry off the disco ball/); expect(root.querySelector(".sure")!.textContent).toContain("The junk box is full. Sell the bed spring"); expect(app.save.items.find((i) => i.id === 20)!.weld!.parts).toHaveLength(2);
+    await click(/^Sell it and pry/); expect(app.save.items.find((i) => i.id === 20)!.weld).toEqual({ b: "sawcaster", parts: ["battery"] }); expect(app.save.junk).toHaveLength(JUNK_ROOM); expect(app.save.junk).toContain("disco"); expect(app.save.junk).toContain("vane"); expect(app.save.scrap).toBe(92);
+    app.save.scrap = 3; app.go("bench", 20); app.said.length = 0; const b = btn(/^Pry off the car battery/); expect(b.textContent).toContain("Needs 7 more scrap"); b.click(); await wait(); expect(app.said.join()).toContain("7 more scrap"); expect(app.save.items.find((i) => i.id === 20)!.weld!.parts).toEqual(["battery"]);
   });
   it("scraps the worse guns only after asking once, and never one in hand", async () => {
     const s = app.save; for (const id of [1, 4]) s.items.find((i) => i.id === id)!.lv = 9; s.items.push(gun(20, "nailer"), gun(21, "nailer"), gun(22, "sawcaster", { tier: 2, lv: 20 })); app.go("bench"); await click(/^Scrap the 2 worse guns for/); expect(guns(s).length).toBe(5); expect(btn(/^Scrap them/)).toBeTruthy(); await click(/^Scrap them/); expect(guns(s).map((i) => i.id)).toEqual([1, 4, 22]);

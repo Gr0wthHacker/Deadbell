@@ -101,3 +101,12 @@ describe("in a whole stop", () => {
   }, 60000);
   it("turn up one after another, on lines and from the workshop", () => { const at = WEAPON_IDS.map((w) => GUN_AT[w]).sort((a, b) => a - b); for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1]).toBeLessThanOrEqual(4); expect(at.at(-1)!).toBeLessThanOrEqual(26); const s = newSave(1, "a"); let was = 0; for (let l = 0; l <= 10; l++) { s.depot.workshop = l; const n = weaponPool(s).length; expect(n).toBeGreaterThanOrEqual(was + (l > 0 ? 1 : 0)); was = n; } expect(was).toBe(20); });
 });
+
+describe("prying in the street", () => {
+  it("takes a piece off a gun in hand for scrap from the ride, and drops it at your feet when the bag is full", () => {
+    const cfg = setup(31, "power", [], { kit: { builds: [{ a: "nailer", b: "sawcaster", parts: ["battery", "spring"] }, plain("crossbow")], bell: null, gadget: null, parts: ["saw", "dice", "soap", "glue", "saw"], guns: [] } }, 3), s = new Sim(cfg), act = (aim: number, dist: number): Input => ({ dir: 0, mag: 0, b: 0, aim, dist, pick: 6 });
+    s.bench = true; s.scrap = 3; s.step(act(0, 0)); expect(s.kit.builds[0].parts).toEqual(["battery", "spring"]);
+    s.scrap = 14; s.step(act(0, 0)); expect(s.kit.builds[0].parts).toEqual(["spring"]); expect(s.kit.parts).toHaveLength(6); expect(s.kit.parts).toContain("battery"); expect(s.scrap).toBe(8);
+    const n = s.picks.length; s.step(act(0, 0)); expect(s.kit.builds[0].parts).toEqual([]); expect(s.picks.length).toBe(n + 1); expect(s.scrap).toBe(2); s.step(act(0, 9)); s.step(act(7, 0));
+  });
+});

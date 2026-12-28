@@ -1,6 +1,6 @@
 /** The weld bench and the trader's table: the two places in the street where play stands still and the player makes something or buys it. */
 import { WEAPONS } from "../core/data";
-import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunAt, gunOf, hybridOf, isGun, isPart, MELT, merge, PARTS, SLOTS_LINE, slotsOf, TIER, tryWeld, type Build, type Kit, type PartId } from "../core/parts";
+import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunAt, gunOf, hybridOf, isGun, isPart, MELT, merge, PRY_COST, PARTS, SLOTS_LINE, slotsOf, TIER, tryWeld, type Build, type Kit, type PartId } from "../core/parts";
 import type { Good, Sim } from "../core/sim";
 import { h, ic } from "../ui/screens/dom";
 import { part, thing } from "./art";
@@ -32,7 +32,7 @@ export class Bench {
     this.el = h("div.draft.bench", { role: "dialog", "aria-label": "Weld bench" }, h("div.bbox", null, h("div.bhead", null, h("h2", null, "Weld bench"), h("p", null, "Pick two things to join them")), h("div.bmain", null, this.grid, h("div.bmake", null, this.out, this.acts)))); this.draw();
   }
   /** the simulation has answered: show what is on the bench now */
-  update(ev: { t: string; k?: string; n?: number }[]) { for (const e of ev) if (e.t === "weld") { this.said = e.k ?? ""; this.flash = e.n ? "big" : "small"; } else if (e.t === "apart") this.said = `Taken apart for ${e.n} scrap`; this.sel = []; this.draw(); }
+  update(ev: { t: string; k?: string; n?: number }[]) { for (const e of ev) if (e.t === "weld") { this.said = e.k ?? ""; this.flash = e.n ? "big" : "small"; } else if (e.t === "pried") this.said = `${e.k} is off again`; else if (e.t === "apart") this.said = `Taken apart for ${e.n} scrap`; this.sel = []; this.draw(); }
   private can(i: number, j: number) { return tryWeld(this.s.kit, this.s.bell, this.s.gadget, i, j).ok; }
   private tap(i: number) { const at = this.sel.indexOf(i); this.said = ""; if (at >= 0) this.sel.splice(at, 1); else if (this.sel.length < 2 && (!this.sel.length || this.can(this.sel[0], i))) this.sel.push(i); else this.sel = [i]; this.draw(); }
   private tile(i: number, name: string, sub: string, art: HTMLElement | null, cls = "", more: HTMLElement | null = null, say = "") {
@@ -56,8 +56,9 @@ export class Bench {
     else kids = [h("b", null, k.parts.length || spare ? "Gun and gun, gun and junk, bell and junk" : "Nothing to weld yet"), h("span", null, k.parts.length || spare ? SLOTS_LINE : "Junk lies in chests and rooms. Leaders of hordes carry guns")];
     if (this.sel.length === 1 && (a === 4 || a === 5)) { main = h("button.main", { onclick: () => this.send(2, a, k.builds.length < 2 ? 1 : s.wi) }, h("span", null, k.builds.length < 2 ? "Take it in hand" : `Swap for ${WEAPONS[k.builds[s.wi].a].name}`)); const g = gunAt(k, a)!; side = h("button.again", { onclick: () => this.send(3, a) }, h("span", null, `Take apart, ${g.b ? 14 : 7} scrap`)); }
     else if (!this.sel.length && k.parts.length >= MELT && (spare < BAG_GUNS || k.builds.length < 2)) side = h("button.again", { onclick: () => this.send(4) }, h("span", null, "Melt 3 junk into a surprise gun"));
+    const pg = this.sel.length === 1 && isGun(a) ? gunAt(k, a) : null, pries = (pg?.parts ?? []).map((p, i) => { const short = s.scrap < PRY_COST; return h("button.again.pryb", { disabled: short, "aria-label": `Pry off the ${PARTS[p].name.toLowerCase()} for ${PRY_COST} scrap`, onclick: () => this.send(6, a, i) }, part(p, 24), h("span", null, short ? `Pry off: needs ${PRY_COST - s.scrap} more scrap` : `Pry off ${PARTS[p].name.toLowerCase()}, ${PRY_COST} scrap`)); });
     this.out.className = `bout${this.said && !this.sel.length ? ` said ${this.flash}` : ""}`; this.out.replaceChildren(...kids.filter((q): q is Node => !!q));
-    this.acts.replaceChildren(...[main, side, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Back to the street"), h("kbd", null, "T"), h("kbd.pb", null, "B"))].filter((q): q is HTMLElement => !!q));
+    this.acts.replaceChildren(...[main, ...pries, side, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Back to the street"), h("kbd", null, "T"), h("kbd.pb", null, "B"))].filter((q): q is HTMLElement => !!q));
   }
   private about(i: number): Node[] {
     const s = this.s, k = s.kit; if (isPart(i)) { const p = PARTS[k.parts[i - AT.part]]; return [h("b", null, p.name), tierWord(p.id), h("span", null, `On a gun: ${p.gun.toLowerCase()}`), h("span", null, `On a bell or gadget: ${p.burst.toLowerCase()}`)]; }

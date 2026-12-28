@@ -439,7 +439,7 @@ export const Act = {
 };
 
 /** How much junk there is room for at home. What does not fit is sold. */
-export const JUNK_ROOM = 12;
+export const JUNK_ROOM = 20;
 /** Puts junk in the box at home. Returns the scrap paid for what did not fit. */
 export function storeJunk(s: Save, parts: readonly PartId[]): number { let pay = 0; for (const p of parts) if (s.junk.length < JUNK_ROOM) s.junk.push(p); else pay += JUNK_SCRAP; s.scrap += pay; return pay; }
 /** What was welded to an item goes back in the box before the item goes. */

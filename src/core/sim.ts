@@ -7,7 +7,7 @@ import {
   type BellId, type Foe, type FoeId, type GadgetId, type RuleId, type WeaponId,
 } from "./data";
 import { GUN_AT, planOf, rollGun, rollPair, rollPart, softAt, type Plan, type Source } from "./loot";
-import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
+import { bellName, copyBuild, copyKit, gunOf, hybridOf, melt, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, isGun, PRY_COST, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
 import { TRICKS, type TrickId } from "./tricks";
 import { BELLHOP, GUNNER, HAULER, LOOKOUT, MEDIC, type Mate, type TradeId } from "./people";
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
@@ -698,12 +698,13 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- the bench and the trader's table
-  /** pick: 1 join aim and dist, 2 swap spare gun aim into hand dist, 3 take a spare apart, 4 melt junk into a gun, 5 done */
+  /** pick: 1 join aim and dist, 2 swap spare gun aim into hand dist, 3 take a spare apart, 4 melt junk into a gun, 5 done, 6 pry piece dist off gun aim */
   private atBench(inp: Input) {
     const k = this.kit, i = inp.aim, j = inp.dist; if (!inp.pick) return; const was = [...this.guns];
     if (inp.pick === 5) { this.bench = false; this.emit({ t: "benchend" }); return; }
     if (inp.pick === 1) { const w = weld(k, this.bell, this.gadget, i, j); if (!w.ok) return; const made = w.hybrid ?? w.recipe; if (made) { if (!this.welds.includes(made)) this.welds.push(made); this.trick("weld", this.x, this.y); } this.emit({ t: "weld", k: w.name, x: this.x, y: this.y, n: made ? 1 : 0, r: w.recipe ? 1 : 0 }); }
     else if (inp.pick === 2) { const a = k.guns[i - AT.spare], b = k.builds[j]; if (!a || j > 1) return; if (b) { k.guns[i - AT.spare] = b; k.builds[j] = a; } else { k.guns.splice(i - AT.spare, 1); k.builds.push(a); } this.emit({ t: "swap", k: gunOf(a).id }); }
+    else if (inp.pick === 6) { const g = isGun(i) ? gunAt(k, i) : null, p = g?.parts[j]; if (!g || !p || this.scrap < PRY_COST) return; g.parts.splice(j, 1); this.scrap -= PRY_COST; if (k.parts.length < BAG_PARTS) k.parts.push(p); else this.dropPart(this.x, this.y, p); this.emit({ t: "pried", k: PARTS[p].name, x: this.x, y: this.y, n: PRY_COST }); }
     else if (inp.pick === 3) { const a = k.guns[i - AT.spare]; if (!a) return; k.guns.splice(i - AT.spare, 1); if (a.own) { this.sendHome(a); this.sync(); return; } for (const p of a.parts) if (k.parts.length < BAG_PARTS) k.parts.push(p); this.scrap += a.b ? 14 : 7; this.emit({ t: "apart", n: a.b ? 14 : 7 }); }
     else if (inp.pick === 4) { if (k.guns.length >= BAG_GUNS && k.builds.length > 1) return; const m = melt(k, this.rng, WEAPON_IDS.filter((w) => this.cfg.ranked || GUN_AT[w] <= Math.max(6, this.cfg.spec.line + 4)), this.junk); if (!m) return; if (k.builds.length < 2) k.builds.push(m); else k.guns.push(m); const hy = hybridOf(m); if (hy && !this.welds.includes(hy.id)) this.welds.push(hy.id); this.emit({ t: "weld", k: gunOf(m).name, x: this.x, y: this.y, n: 2 }); }
     this.sync(); this.ammo = this.guns.map((g, n) => (was[n] === g ? this.ammo[n] ?? g.mag : g.mag)); if (was[this.wi] !== this.guns[this.wi]) this.reload = 0;

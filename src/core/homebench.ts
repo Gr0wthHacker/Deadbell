@@ -43,11 +43,15 @@ export function weldHome(s: Save, x: OnBench, y: OnBench): string {
 }
 /** scrap to take one piece of junk off again */
 export const pryCost = (it: Item) => 10 + it.tier * 5;
-/** Takes a piece of junk off a gun and puts it back in the box. Two guns in one stay that way. */
+/** The piece in the box that is missed least: the plainest, and of those one there are most of. */
+export function leastJunk(s: Save): number { const rank = { plain: 0, good: 1, rare: 2 }, n = (p: PartId) => s.junk.filter((q) => q === p).length; let at = 0; for (let i = 1; i < s.junk.length; i++) { const a = s.junk[i], b = s.junk[at], d = rank[PARTS[a].tier] - rank[PARTS[b].tier]; if (d < 0 || (!d && n(a) > n(b))) at = i; } return at; }
+/** Why a piece can't come off now, or "". A full box is no reason: the piece missed least makes room. */
+export const whyNoPry = (s: Save, it: Item): string => (s.scrap < pryCost(it) ? `Needs ${pryCost(it) - s.scrap} more scrap` : "");
+/** Takes a piece of junk off a gun and puts it back in the box. With the box full, the piece missed least is sold first. Two guns in one stay that way. */
 export function pry(s: Save, id: number, at: number): string {
   const it = gunBy(s, id); if (!it) return "That gun is gone"; const b = buildOf(it); if (!b.parts[at]) return "Nothing there";
-  if (s.junk.length >= JUNK_ROOM) return "The junk box is full"; const c = pryCost(it); if (s.scrap < c) return `Needs ${c - s.scrap} more scrap`;
-  s.scrap -= c; s.junk.push(b.parts.splice(at, 1)[0]); setBuild(it, b); return "";
+  const no = whyNoPry(s, it); if (no) return no; if (s.junk.length >= JUNK_ROOM) sellJunk(s, leastJunk(s));
+  s.scrap -= pryCost(it); s.junk.push(b.parts.splice(at, 1)[0]); setBuild(it, b); return "";
 }
 /** Sells one piece from the box. */
 export function sellJunk(s: Save, at: number): string { if (!s.junk[at]) return "Nothing there"; s.junk.splice(at, 1); s.scrap += JUNK_SCRAP; return ""; }

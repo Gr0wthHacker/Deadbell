@@ -260,6 +260,8 @@ export const gadgetName = (g: GadgetId, p: PartId | null) => (p ? `${PARTS[p].ad
 export const AT = { hand: 0, bell: 2, gadget: 3, spare: 4, part: 6, ground: 12 } as const;
 /** what a piece of junk is worth as scrap */
 export const JUNK_SCRAP = 2;
+/** what prying a piece off a gun costs in the street, from the scrap of the ride */
+export const PRY_COST = 6;
 export const isPart = (i: number) => i >= AT.part && i < AT.ground, isGun = (i: number) => i < 2 || i === 4 || i === 5;
 export const gunAt = (k: Kit, i: number): Build | null => (i < 2 ? k.builds[i] : i === 4 || i === 5 ? k.guns[i - 4] : null) ?? null;
 export interface Weld { ok: boolean; why: string; name: string; line: string; /** a pair of guns, or a recipe, for the field book */ hybrid?: string; recipe?: string }

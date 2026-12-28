@@ -197,7 +197,7 @@ const ROW = 86;
 type Pick = { k: "line"; l: number } | { k: "daily" | "weekly" | "night" | "single" | "deep" };
 export function mountLines(root: HTMLElement, app: App): void {
   const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, top = Math.min(30, s.lineOpen), depth = s.deepest + 1;
-  const last = Math.min(30, top + 3), at = (l: number) => ({ x: WIND[(l - 1) % WIND.length], y: 46 + (last - l) * ROW }), H = 46 + (last - 1) * ROW + 58;
+  const last = 30, at = (l: number) => ({ x: WIND[(l - 1) % WIND.length], y: 46 + (last - l) * ROW }), H = 46 + (last - 1) * ROW + 58;
   const dock = h("section.dock", { "aria-live": "polite" }), nodes = new Map<string, HTMLElement>();
   const tries: Partial<Record<"daily" | "weekly", number | null>> = {};
   let rule: RuleId | null = deep ? deepRules(s, depth)[0] : null, now: Pick = deep ? { k: "deep" } : { k: "line", l: top };
@@ -225,7 +225,7 @@ export function mountLines(root: HTMLElement, app: App): void {
   const line = (cls: string, d: string, w: number, c: string, dash = "") => `<path class="${cls}" d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
   const rails = h("div.rails"); rails.innerHTML = `<svg viewBox="0 0 320 ${H}" width="320" height="${H}" aria-hidden="true">${line("bed", path(1, last), 20, "#0a1213")}${line("off", path(1, last), 12, "#33464a")}${top > 1 ? line("lit", path(1, top), 12, "#e0a03e") + line("shine", path(1, top), 3, "#ffe2a0") : ""}${line("ties", path(1, last), 2, "#0a1213", "2 14")}</svg>`;
   const map = h("ol.tram", { style: `height:${H}px`, "aria-label": "Lines" }, h("li.under", { "aria-hidden": "true" }, rails), Array.from({ length: last }, (_, i) => last - i).map((l) => {
-    const q = at(l), isOpen = l <= s.lineOpen, done = !!s.linesDone[l], here = l === s.lineOpen, m = matchup(pw, recommendedPower(l)), right = q.x > 160 || (q.x === 160 && l % 16 === 1), gift = brings(l)[0], fade = isOpen ? 1 : Math.max(0.3, 1 - (l - top) * 0.24);
+    const q = at(l), isOpen = l <= s.lineOpen, done = !!s.linesDone[l], here = l === s.lineOpen, m = matchup(pw, recommendedPower(l)), right = q.x > 160 || (q.x === 160 && l % 16 === 1), gift = brings(l)[0], fade = isOpen ? 1 : Math.max(0.55, 1 - (l - top) * 0.15);
     const b = h("button.stop", { class: `${here ? "here" : done ? "done" : isOpen ? "open" : "shut"}`, style: `left:${q.x}px;top:${q.y}px;opacity:${fade}`, onclick: () => choose({ k: "line", l }), "aria-label": `Line ${l}, ${!isOpen ? "closed" : done ? `best ${n(s.linesDone[l])}` : m.word}` }, here ? face(s.ringer, 60) : isOpen ? h("b", null, String(l)) : ic("lock", 20));
     nodes.set(`l${l}`, b);
     return h("li", null, b, h("span.side1", { class: right ? "l" : "r", style: `${right ? `right:${320 - q.x + 42}px` : `left:${q.x + 42}px`};top:${q.y}px;opacity:${fade}` }, round(gift[0], here ? 50 : 42, gift[0] === "job_boss" ? "red" : "", gift[1]), h("span", null, h("b", null, here || !isOpen ? `Line ${l}` : gift[2]), h("i", { class: isOpen && !done ? HARD[m.word].cls : "" }, here ? m.word : !isOpen ? gift[2] : done ? n(s.linesDone[l]) : ""))));

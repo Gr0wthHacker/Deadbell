@@ -1,7 +1,7 @@
 /** The bench at home: every gun that is yours on a rack, the junk box, and a bench between them. One thing on the bench can be raised, taken in hand or taken apart; two things can be joined. */
 import { goodFor, powers, stats, telling, type Verdict } from "../../core/compare";
 import { buildOf, isTool, itemName, levelCap, salvageValue, TIERS, type Item } from "../../core/gear";
-import { canWeldHome, guns, gunWorth, pryCost, worseGuns, type OnBench } from "../../core/homebench";
+import { canWeldHome, guns, gunWorth, leastJunk, pryCost, whyNoPry, worseGuns, type OnBench } from "../../core/homebench";
 import { item, JUNK_ROOM, power, type Save } from "../../core/meta";
 import { gunOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
 import { part } from "../../play/art";
@@ -13,7 +13,7 @@ import type { App } from "./app";
 import { art, bar, beat, change, h, ic, kick, n, screen, sure } from "./dom";
 import { bare, faceOff, HANDS, handTag, idea, inHand, looked, newGuns, racked, raise, together, tuned, weakHand } from "./guns";
 
-let sel: OnBench[] = [], said = "", asking: "" | "worse" | "scrap" = "", along = 0;
+let sel: OnBench[] = [], said = "", asking = "", along = 0;
 const same = (a: OnBench, b: OnBench) => (typeof a === "number" || typeof b === "number" ? a === b : a.part === b.part);
 const wire = (x: OnBench): string | number => (typeof x === "number" ? x : `part:${x.part}`);
 const there = (s: Save, x: OnBench) => (typeof x === "number" ? s.items.some((i) => i.id === x && isTool(i)) : !!s.junk[x.part]);
@@ -68,11 +68,13 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
   const reach = (it: Item) => { let k = 0, cost = 0; for (let lv = it.lv; lv < levelCap(it.tier); lv++) { const c = raise({ ...s, scrap: 1e12 }, { ...it, lv }, d).scrap; if (cost + c > s.scrap) break; cost += c; k++; } return { k, cost }; };
   const take = async (it: Item, k: 0 | 1) => { const ok = await change(root, app, "", () => {}, "equip", it.id, HANDS[k]); if (ok) { said = `In hand ${k + 1}`; app.stage?.play("equip"); app.sound?.("upgrade"); } redo(); };
   const drop = async (it: Item) => { asking = ""; const back = salvageValue(it), ok = await change(root, app, "", () => {}, "salvage", it.id); if (ok) { said = `${bare(it)} scrapped for ${n(back)}`; app.sound?.("buy"); } redo(); };
+  const pull = async (it: Item, i: number) => { asking = ""; const p = buildOf(it).parts[i], ok = await change(root, app, "", () => {}, "pry", it.id, i); if (ok) { said = `${PARTS[p].name} is back in the box`; app.sound?.("uiconfirm"); } redo(); };
   const one = (it: Item): HTMLElement[] => {
     const k = inHand(s, it), g = tuned(it), plus = powers(g), cap = levelCap(it.tier), r = raise(s, it, d), many = r.k === "level" ? reach(it) : { k: 0, cost: 0 }, b = buildOf(it), free = slotsOf(b) - b.parts.length, v = !k && weak.it ? faceOff(it, weak.it) : null, lone = guns(s).length < 2;
     return [h("div.hb-res", null, h("span.plate.hb-big", { class: `t${it.tier}` }, gunArt(b, 78)), h("div.grow", null, h("b.hb-title", null, bare(it)), h("p.hb-lv", null, h("span", { style: `color:${TIERS[it.tier].color}` }, TIERS[it.tier].name), ` level ${it.lv} of ${cap}`, places(b)), bar(it.lv / cap, "b", `Level ${it.lv} of ${cap}`))),
       v ? verdictLine(v, `next to your ${bare(weak.it!)}`) : h("p.small.hb-good", null, `${goodFor(gunOf(b))}${plus.length ? `. ${plus.slice(0, 3).join(", ")}` : ""}`), bars(g, v ? tuned(weak.it!) : null, 4),
-      h("div.hb-parts", null, h("small", null, sel.length === 1 && all.length + s.junk.length > 1 && (free || !b.b) ? `${free ? `${free} free ${free === 1 ? "place" : "places"} for junk` : "No free place for junk"}. Tap what is lit to join it` : free ? `${free} free ${free === 1 ? "place" : "places"} for junk` : "No free place for junk"), b.parts.map((p, i) => h("button.hb-pry", { "data-hint": `junk:${p}`, "data-b": `p${i}`, disabled: s.junk.length >= JUNK_ROOM, "aria-label": `Pry off the ${PARTS[p].name.toLowerCase()} for ${pryCost(it)} scrap. ${PARTS[p].gun}`, onclick: () => void change(root, app, "", () => { redo(); }, "pry", it.id, i).then((ok) => { if (ok) { said = `${PARTS[p].name} is back in the box`; redo(); } }) }, part(p, 30), h("span", null, h("b", null, "Pry off"), h("small", null, `${pryCost(it)} scrap`))))),
+      h("div.hb-parts", null, h("small", null, sel.length === 1 && all.length + s.junk.length > 1 && (free || !b.b) ? `${free ? `${free} free ${free === 1 ? "place" : "places"} for junk` : "No free place for junk"}. Tap what is lit to join it` : free ? `${free} free ${free === 1 ? "place" : "places"} for junk` : "No free place for junk"), b.parts.map((p, i) => { const short = whyNoPry(s, it); return h("button.hb-pry", { "data-hint": `junk:${p}`, "data-b": `p${i}`, class: short ? "poor" : "", "aria-disabled": String(!!short), "aria-label": `Pry off the ${PARTS[p].name.toLowerCase()} for ${pryCost(it)} scrap. ${short || PARTS[p].gun}`, onclick: () => { if (short) { said = ""; app.toast(`${short} to pry it off`); return; } if (s.junk.length >= JUNK_ROOM) { asking = `pry${i}`; return redo(); } void pull(it, i); } }, part(p, 30), h("span", null, h("b", null, "Pry off"), h("small", null, short || `${pryCost(it)} scrap`))); })),
+      asking.startsWith("pry") && b.parts[+asking.slice(3)] && sure(`The junk box is full. Sell the ${PARTS[s.junk[leastJunk(s)]].name.toLowerCase()} for ${JUNK_SCRAP} scrap to make room?`, "Sell it and pry", () => void pull(it, +asking.slice(3)), () => { asking = ""; redo(); }),
       h("div.hb-acts", null,
         h("button.main.hb-up", { "data-b": "up", disabled: !r.can, onclick: () => void up(it, 1), "aria-label": r.k === "level" ? `Level up for ${n(r.scrap)} scrap` : r.k === "tier" ? `Raise to ${TIERS[it.tier + 1].name} for ${n(r.bronze)} bronze and ${r.cores} boss cores` : "Refine it" }, r.k === "level" ? ["Level up", h("span.price", null, art("scrap", 28), n(r.scrap))] : r.k === "tier" ? [`To ${TIERS[it.tier + 1].name}`, h("span.price", null, art("bronze", 28), n(r.bronze), art("core", 28), n(r.cores))] : "Refine it"),
         many.k > 1 && h("button.side", { "data-b": "many", onclick: () => void up(it, many.k), "aria-label": `${many.k} levels for ${n(many.cost)} scrap` }, h("span.hb-two", null, h("b", null, `+${many.k} levels`), h("small", null, `${n(many.cost)} scrap`)))),
