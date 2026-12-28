@@ -71,7 +71,7 @@ def postmaster():
     RED, DARK, BRASS, CANV, MUD = "#a8362b", "#33262a", "#d8a440", "#cdb789", "#66543a"
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
     s = 1.62; hc = J[4] + V([0, .09, .05]) * s
-    P = visage(c, hc, s, "#bcc2ac", 4, tris=700, jaw=.9, chin=-.035, nose=1.9, hook=.01, hollow=1.7, cheek=1.2, brow=1.3, mouth=(.034, .016, -.078), teeth=0, slant=-.01, er=.0135, neck=(J[3] + V([0, -.03, .02]), .1), dark="#2a2c28", drop=lambda q: q[:, 1] > .085, emis=.1)
+    P = visage(c, hc, s, "#bcc2ac", 4, tris=700, jaw=.9, chin=-.035, nose=1.3, hook=0, hollow=1.5, cheek=1.2, brow=1.3, mouth=(.034, .016, -.078), teeth=0, slant=-.01, er=.0135, neck=(J[3] + V([0, -.03, .02]), .1), dark="#2a2c28", drop=lambda q: q[:, 1] > .085, emis=.1)
     # a letter stuffed in the mouth and sealed there
     letter(c, P(0, -.092, .102), (.105 * s, .06 * s), (14, 0, 5), 4, bend=.18)
     for g in (1, -1): # white side whiskers, long enough to blow about
@@ -318,9 +318,9 @@ def understudy():
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
     wd = wood(WOOD_, 5, 1); wire = lambda v: hexc("#8d8b84") * (.8 + .4 * vnoise(v, 20, 1))[:, None]
     s = 1.55; hc = J[4] + V([0, .115, .03]) * s; P = lambda x, y, z: hc + V([x, y, z]) * s
-    # no face behind it: a hank of dark strips and a stage-hand's hood
+    # no face behind it: a hank of torn curtain and a stage-hand's hood
     c.blob(U(ell(P(0, .0, -.03), V([.075, .105, .08]) * s), cone(J[3] + V([0, -.02, 0]), P(0, -.06, -.02), .055, .05 * s), k=.04), 160, noisy(INK, 12, .5), (3, 4), vox=.03, kind="cloth", crease=120)
-    locks(c, hc, s, "#1d1a22", 15, .52, r=.02, a0=.38, a1=1.62, wave=.03, tip="#5a2a4a")
+    locks(c, hc, s, "#8d2636", 15, .52, r=.02, a0=.38, a1=1.62, wave=.03, tip="#d8a63c")
     # the mask: bigger than a head, papier-mache over wire, tied on. Four of them, one for each act
     sm = s * 1.28; Pm = lambda x, y, z: hc + V([x, y - .012, z + .01]) * sm
     def mask(k, eye, mouth, brow, tear=False, crack=False):
@@ -334,7 +334,7 @@ def understudy():
         vs = np.array(vs); no = lambda F: np.cross(vs[F[:, 1]] - vs[F[:, 0]], vs[F[:, 2]] - vs[F[:, 0]]); F = np.array(F); F = np.where((no(F)[:, 2] < 0)[:, None], F[:, ::-1], F)
         m = lambda x, y: .1 - .075 * min(1, math.hypot(x / rx, y / ry)) ** 2.2
         vv = np.vstack([vs, vs - [0, 0, .014]]); n = len(vs); rim = [1 + 4 * ns + j for j in range(ns)]; F2 = [(x, x + n, y + n) for x, y in zip(rim, rim[1:] + rim[:1])] + [(x, y + n, y) for x, y in zip(rim, rim[1:] + rim[:1])]
-        bl = lambda v: hexc(WHITE) * (.86 + .16 * vnoise(v, 9 / sm, 3))[:, None]
+        bl = lambda v: np.where((v[:, 0] < hc[0] - .004 + .006 * np.sin(v[:, 1] * 40))[:, None], hexc("#e2b75c"), hexc("#efe6cf")) * (.8 + .24 * vnoise(v, 9 / sm, 3))[:, None]      # half of it gilded
         kw = dict(tint=AT(k), crease=80, rough=.42, kind="glass")
         # brow, nose and cheeks pressed out of the paper
         c.add(np.array([Pm(*x) for x in vv]), np.vstack([F, F[:, ::-1] + n, F2]), lambda v: np.where((np.arange(len(v)) < n)[:, None], bl(v), hexc("#8a7f6a")), 4, emis=lambda v: .16 * (np.arange(len(v)) < n), **kw)
@@ -345,15 +345,14 @@ def understudy():
         for g in (1, -1):
             pts = [(g * (.044 + x * .03), .028 + y * .03) for x, y in eye]; shape(pts, "#0b0a0e"); gx, gy = np.mean(pts, 0); shape([(gx + .0085 * math.sin(a), gy - .002 + .0085 * math.cos(a)) for a in np.arange(7) * TAU / 7], "#a6ff4a", .009, emis=1.0); raw(c)
             c.tube([Q(g * x, y, .007) for x, y in brow], [(.004 * sm, .003 * sm), (.0075 * sm, .004 * sm), (.002 * sm, .002 * sm)], INK, 4, seg=5, **kb)
-            shape([(g * .062 + .017 * math.sin(a), -.028 + .015 * math.cos(a)) for a in np.arange(9) * TAU / 9], "#d9566a", .003)
             if tear: c.tube([Q(g * .046, .008), Q(g * .048, -.03), Q(g * .044, -.07), Q(g * .046, -.105)], [(.003 * sm, .003), (.0045 * sm, .004), (.006 * sm, .005), (.002 * sm, .002)], "#2a2f6a", 4, seg=4, **kb)
         shape(mouth, "#4a0d18" if not crack else "#7dff2a", .005, **(dict(emis=1.0) if crack else {}))
-        n_ = len(mouth); c.tube([Q(*p, .007) for p in mouth] + [Q(*mouth[0], .007)], [.0042 * sm] * (n_ + 1), "#b3202f", 4, seg=5, cap=(False, False), **kb)
+        n_ = len(mouth); c.tube([Q(*p, .007) for p in mouth] + [Q(*mouth[0], .007)], [.0034 * sm] * (n_ + 1), "#6b4d2a", 4, seg=5, cap=(False, False), **kb)
         if crack: # split from brow to jaw, light coming through
             c.tube([Q(-.03, .145, .003), Q(-.012, .1, .004), Q(-.03, .066, .004), Q(-.004, .036, .006), Q(-.022, -.006, .012), Q(-.012, -.05, .004)], [.004, .013, .009, .014, .009, .003], "#8dff3a", 4, seg=4, emis=1.0, tint=AT(k)); raw(c)
             c.tube([Q(-.03, .066, .004), Q(-.066, .07, .004), Q(-.09, .05, .004)], [.009, .007, .002], "#8dff3a", 4, seg=4, emis=1.0, tint=AT(k)); raw(c)
-    mask(0, [(-.9, 0), (-.45, .42), (.45, .42), (.9, 0), (.45, -.42), (-.45, -.42)], [(-.03, -.075), (0, -.07), (.03, -.075), (.02, -.081), (0, -.083), (-.02, -.081)], [(.022, .068), (.046, .074), (.07, .066)])
-    mask(1, [(-1, -.2), (-.5, .5), (.1, .7), (1, .1), (.5, .05), (-.3, .0)], [(-.062, -.056), (-.03, -.076), (0, -.082), (.03, -.076), (.062, -.056), (.045, -.1), (0, -.122), (-.045, -.1)], [(.02, .072), (.05, .095), (.082, .07)])
+    mask(0, [(-.95, .3), (0, .36), (.95, .3), (.72, -.4), (0, -.72), (-.72, -.4)], [(-.046, -.078), (0, -.075), (.046, -.078), (.042, -.091), (0, -.094), (-.042, -.091)], [(.014, .062), (.046, .068), (.078, .06)])
+    mask(1, [(-1, -.35), (-.7, .25), (0, .6), (.7, .25), (1, -.35), (.5, -.1), (0, .05), (-.5, -.1)], [(-.062, -.056), (-.03, -.076), (0, -.082), (.03, -.076), (.062, -.056), (.045, -.1), (0, -.122), (-.045, -.1)], [(.02, .072), (.05, .095), (.082, .07)])
     mask(2, [(-1, .5), (-.2, .5), (.9, -.5), (.4, -.75), (-.5, -.5)], [(-.05, -.115), (-.03, -.085), (0, -.072), (.03, -.085), (.05, -.115), (.03, -.105), (0, -.096), (-.03, -.105)], [(.02, .095), (.05, .075), (.082, .045)], tear=True)
     mask(3, [(-1, .1), (-.4, .1), (1, .9), (.7, -.4), (-.3, -.6)], [(-.056, -.05), (-.02, -.062), (.02, -.062), (.056, -.05), (.05, -.105), (.02, -.128), (-.02, -.128), (-.05, -.105)], [(.012, .04), (.05, .07), (.09, .1)], crack=True)
     for g in (1, -1): c.tube([P(g * .1, .02, .035), P(g * .1, .025, -.03), P(g * .05, .02, -.118)], [(.004 * s, .012 * s)] * 3, CURT, 4, seg=4, ref=(0, 1, 0), kind="cloth")
@@ -428,19 +427,19 @@ def signalman():
     c = Char("signalman", J)
     COAT, PIPE, BRASS, REDP, WHT, MUD = "#2c3a58", "#e8a02c", "#d4a448", "#d2362a", "#f2ecdc", "#5a5042"
     s = 1.5; hc = J[4] + V([0, .1, .03]) * s
-    P = visage(c, hc, s, "#b7c0b4", 4, tris=640, jaw=1.05, chin=-.02, nose=1.35, hollow=1.6, cheek=1.2, brow=1.5, mouth=(.03, .008, -.076), teeth=0, eyes=None, socket=1.35, lid=0, neck=(J[3] + V([0, -.03, .02]), .085), dark="#0e1216", drop=lambda q: q[:, 1] > .085, emis=.08)
+    P = visage(c, hc, s, "#b7c0b4", 4, tris=640, jaw=1.05, chin=-.02, nose=1.1, hollow=1.4, cheek=1.2, brow=1.5, mouth=(.03, .008, -.076), teeth=0, eyes=None, socket=1.35, lid=0, neck=(J[3] + V([0, -.03, .02]), .085), dark="#0e1216", drop=lambda q: q[:, 1] > .085, emis=.08)
     # two lenses for eyes, one stop, one go
     for g, col, hot in ((1, "#ff3a20", "#ffd0a0"), (-1, "#38e06a", "#e0ffd0")):
         e = P(g * .037, .009, .082); c.lathe([(.022 * s, -.012 * s), (.027 * s, -.006 * s), (.027 * s, .008 * s), (.021 * s, .01 * s)], noisy("#3a3432", 20, .3), 4, e, (90, 0, 0), 11, metal=.6, rough=.35, kind="metal", crease=42)
         c.lathe([(.021 * s, .006 * s), (.012 * s, .013 * s), (.0002, .015 * s)], lambda v, e=e, col=col, hot=hot: lerp(hexc(hot), hexc(col), ss(.0, .022, np.linalg.norm(v - e - V([0, 0, .015 * s]), axis=1))[:, None]), 4, e, (90, 0, 0), 11, emis=1.0, kind="glass", crease=110); raw(c)
     for g in (1, -1): c.tube([P(g * .004, -.05, .112), P(g * .035, -.058, .106), P(g * .062, -.05, .08), P(g * .085, -.032, .065)], [(.011 * s, .008 * s), (.014 * s, .01 * s), (.01 * s, .008 * s), (.002, .002)], "#5a5a52", 4, seg=6, kind="hair", crease=90)
-    # pillbox cap with a neck cloth, a lamp clipped to the front
+    # pillbox cap over cropped gray hair, a lamp clipped to the front
     t = P(0, .068, -.012); navy = noisy("#26314a", 9, .4)
     c.loft([(t + V([0, y, z]), a, b, -8) for y, z, a, b in ((-.03, 0, .137, .157), (.03, .002, .14, .16), (.12, -.008, .146, .166), (.14, -.012, .13, .148), (.142, -.012, .06, .06))], navy, 4, seg=18, crease=48, kind="cloth")
     c.loft([(t + V([0, y, 0]), a, b, -8) for y, a, b in ((-.026, .139, .159), (-.022, .147, .167), (.03, .149, .169), (.034, .141, .161))], noisy(REDP, 14, .25), 4, seg=18, cap=(False, False), crease=50, kind="cloth")
     sheet(c, [[t + V([math.sin(a) * r * .92, -.028 - .045 * (r - .14) / .08, math.cos(a) * r * 1.12]) for r in (.14, .19, .235 - .05 * a * a)] for a in np.linspace(-.9, .9, 8)], "#16161a", 4, .01, out=t - V([0, 1, 0]), kind="leather", rough=.2)
     c.lathe([(.04, 0), (.045, .012), (.03, .03), (.001, .036)], BRASS, 4, t + V([0, .075, .165]), (80, 0, 0), 9, metal=.8, rough=.25, kind="metal", crease=45)
-    sheet(c, [[t + V([math.sin(a) * (.14 + .05 * v), -.02 - .28 * v, math.cos(a) * (.158 + .05 * v)]) for v in (0, .4, 1)] for a in np.linspace(1.9, TAU - 1.9, 9)], navy, (4, 3), .014, True, out=t, kind="cloth", crease=80)
+    locks(c, hc, s, "#8d8b7c", 17, .13, r=.0105, a0=.5, a1=1.5, top=.03, wave=.008, out=.02)
     # the coat: to the ground, double breasted, wide skirts, the edges piped in amber
     b = "skirt0"
     def body(v):

@@ -2,13 +2,13 @@
 import * as THREE from "three";
 import type { Guild } from "../core/guild";
 import { ROOM_IDS, hallLevel } from "../core/guild";
-import { RINGER_IDS } from "../core/data";
+import { RINGER_IDS, type WeaponId } from "../core/data";
 import { item, padded, type BuildingId, type Save } from "../core/meta";
 import { TIERS } from "../core/gear";
 import type { StageApi } from "../ui/screens/app";
 import { Crowd, type AddOpts, type PeoplePack } from "./crowd";
 import type { ClipName } from "./anim";
-import { HOLD, REST } from "./armfx";
+import { rigIn } from "./holds";
 import { bellSkin, ringOf } from "./bells";
 import { skinTram, TRAM_LIGHT, TRAMS } from "./dress";
 import type { Pad } from "./padded";
@@ -53,7 +53,6 @@ const PIC: Record<string, string> = { hand: "bell_hand", tin: "bell_tin", musicb
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const box = (x: number, y: number, z: number, w: number, h: number, d: number): V3[] => { const o: V3[] = []; for (const i of [-1, 1]) for (const j of [0, 1]) for (const k of [-1, 1]) o.push([x + (i * w) / 2, y + j * h, z + (k * d) / 2]); return o; };
 
-const restM = new THREE.Matrix4(), rest = (n: string, k: number) => { const q = REST[n] ?? [0, 0, 0, 1]; return restM.makeScale(k * q[3], k * q[3], k * q[3]).setPosition(q[0], q[1], q[2]); };
 export class Stage implements StageApi {
   scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(40, 1, 0.3, 260); onPick: ((id: string) => void) | null = null; /** false keeps everything still */ motion = true; /** left edge of the free part on wide windows, in CSS pixels */ left = 430; /** wide windows only: the screen is a centered column, so the picture sits above it as on a phone */ column = false; /** rain tonight */ rain = Math.floor(Date.now() / 864e5) % 4 === 1;
   private crowd: Crowd; private fx: Fx; private glow: Glows; private mat = kitMaterial({ key: "stage", fade: false }); private cloth: THREE.MeshStandardMaterial; private time = { value: 0 };
@@ -226,18 +225,24 @@ export class Stage implements StageApi {
 
   private people(T: number, S: number, early: boolean) {
     const c = this.crowd, v = early ? (this.seen === "hall" ? "guild" : "home") : this.v, s = this.save; c.begin(T); const t = S ? T : 1, go = (n: string, x: number, y: number, z: number, r: number, k: ClipName, ph = 0, o?: AddOpts) => c.add(n, x, y, z, r, c.has(n) ? k : "idle", t + ph, this.note(n, x, y, z, r, o)), A = this.act, at = T - A.t, hop = (i: number) => (A.k === "cheer" && at < 1.8 ? Math.abs(Math.sin(at * 7 + i)) * 0.22 * (1 - at / 1.8) : 0); this.held.visible = false; this.crate.visible = false; this.lordAt = null; if (this.seen === "fit") { this.fitting(T, S, early ? this.showWas : this.show); c.end(); return; } if (this.seen === "rail" || (this.seen === "hall" && (this.v === "fitting" || this.o.look))) { c.end(); return; }
-    const hold = (n: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, tw = 0) => { if (!this.kit.has(this.held.geometry.name)) return; c.handMatrix(n, clip, time, 10, this.hm, tw); this.wm.makeRotationY(yaw).setPosition(x, y, z).multiply(this.hm).multiply(rest(this.armed, 1.3)); this.held.matrix.copy(this.wm); this.held.matrixWorldNeedsUpdate = true; this.held.visible = true; };
     if (v === "guild") { this.members(t, hop, go); c.end(); return; }
-    const grip = HOLD[this.armed]; if (v === "ringers") { const f = this.front(), q = this.slide; if (q.from !== f) { q.d = S && q.from ? this.along(f, q.from) : 0; q.from = f; q.t = T; } const k = Math.abs(q.d) > 2 ? 0 : 1 - ease(Math.min(1, (T - q.t) / 0.3)); for (const id of RINGER_IDS) { if (Math.abs(this.along(id)) > 2) continue; const p = this.spot(id); p[0] += q.d * k * RING.gap; if (id === f) p[2] -= 1.5 * k; const own = s?.ringersOwned.includes(id) ?? false, on = id === this.front(), eq = A.k === "equip" && at < 1.1 && on ? ease(Math.min(1, at / 0.7)) * 6.283 : 0, r = (on ? this.turn + 0.12 : (RING.x - p[0]) * 0.07) + eq; go(id, p[0], p[1] + (on ? hop(0) : 0), p[2], r, on && own && grip ? grip : on && own && A.k === "equip" && at < 1.6 ? "aim" : "idle", RINGER_IDS.indexOf(id) * 0.7, own ? { wear: this.wear(id), pad: this.pad(id) } : { flash: -1, wear: this.wear(id) }); if (id === "cass") go("button", p[0] + 0.36, p[1] + (on ? hop(1) : 0), p[2] + 0.16, r + 0.25, "idle", 0.3, own ? undefined : { flash: -1 }); if (on && own) hold(id, p[0], p[1] + hop(0), p[2], r, grip ? grip : A.k === "equip" && at < 1.6 ? "aim" : "idle", t + RINGER_IDS.indexOf(id) * 0.7); } }
+    if (v === "ringers") { const f = this.front(), q = this.slide; if (q.from !== f) { q.d = S && q.from ? this.along(f, q.from) : 0; q.from = f; q.t = T; } const k = Math.abs(q.d) > 2 ? 0 : 1 - ease(Math.min(1, (T - q.t) / 0.3)); for (const id of RINGER_IDS) { if (Math.abs(this.along(id)) > 2) continue; const p = this.spot(id); p[0] += q.d * k * RING.gap; if (id === f) p[2] -= 1.5 * k; const own = s?.ringersOwned.includes(id) ?? false, on = id === this.front(), eq = A.k === "equip" && at < 1.1 && on ? ease(Math.min(1, at / 0.7)) * 6.283 : 0, r = (on ? this.turn + 0.12 : (RING.x - p[0]) * 0.07) + eq; if (on && own) this.holding(id, p[0], p[1] + hop(0), p[2], r, t, S, A.k === "equip" && at < 1.6, { wear: this.wear(id), pad: this.pad(id) }); else go(id, p[0], p[1] + (on ? hop(0) : 0), p[2], r, "idle", RINGER_IDS.indexOf(id) * 0.7, own ? { wear: this.wear(id), pad: this.pad(id) } : { flash: -1, wear: this.wear(id) }); if (id === "cass") go("button", p[0] + 0.36, p[1] + (on ? hop(1) : 0), p[2] + 0.16, r + 0.25, "idle", 0.3, own ? undefined : { flash: -1 }); } }
     else {
-      const me = this.chosen(), wear = this.wear(me), pad = this.pad(me), [x, y, z] = this.heroAt(this.seen), lost = v === "haul" && this.o.won === false; let yaw = v === "haul" ? -0.42 : v === "gear" ? HERO_AZ + 0.62 : HERO_AZ - 0.12, clip: ClipName = v === "gear" ? "aim" : "idle", o: AddOpts | undefined; const eq = at < 1.5 && A.k === "equip"; if (eq) { yaw += ease(Math.min(1, at / 0.75)) * 6.283; clip = "aim"; } if (grip) clip = grip; yaw += this.turn;
+      const me = this.chosen(), wear = this.wear(me), pad = this.pad(me), [x, y, z] = this.heroAt(this.seen), lost = v === "haul" && this.o.won === false; let yaw = v === "haul" ? -0.42 : v === "gear" ? HERO_AZ + 0.62 : HERO_AZ - 0.12, aims = v === "gear"; const eq = at < 1.5 && A.k === "equip"; if (eq) { yaw += ease(Math.min(1, at / 0.75)) * 6.283; aims = true; } yaw += this.turn;
       if (lost) { this.crate.visible = true; this.crate.position.set(x - 0.05, y, z - 0.12); this.crate.rotation.y = yaw + 0.1; this.crate.scale.set(1, 0.62, 1); go(me, x, y + 0.02, z, yaw, "sit", 0, { wear, pad }); }
-      else { const look = S && clip === "idle" ? Math.sin(T * 0.37) * Math.max(0, Math.sin(T * 0.21)) * 0.55 : 0; if (clip === "idle") o = { upper: "idle", timeU: t, twist: look, upperW: 1 }; if (v === "haul") o = { upper: "idle", timeU: t, twist: look * 0.5 }; go(me, x, y + hop(0), z, yaw, clip, 0, { ...o, wear, pad }); if (me === "cass") go("button", x - 0.52, y + hop(1), z + 0.42, yaw + 0.3, "idle", 0.3); hold(me, x, y + hop(0), z, yaw, clip, t, clip === "idle" ? look : 0); }
+      else { this.holding(me, x, y + hop(0), z, yaw, t, S, aims, { wear, pad }); if (me === "cass") go("button", x - 0.52, y + hop(1), z + 0.42, yaw + 0.3, "idle", 0.3); }
       // people by the fire
       const n = Math.min(5, 2 + Math.ceil((s?.rescued ?? 0) / 4)); const [g0, o0] = this.guest(0, "survivor_a"), [g1, o1] = this.guest(1, "survivor_b"); go(g0, FIRE.x - 0.25, PY + 0.1, FIRE.z - 1.08, 0.12, "sit", 0, o0); go(g1, FIRE.x - 1.3, PY + 0.14, FIRE.z + 0.12, 1.45, "sit", 1.1, o1); if (n > 2) go("dog", FIRE.x + 0.95, PY, FIRE.z + 0.1, -1.2, "sit", 0.4); if (n > 3) go("survivor_a", 3.3, PY, -1.55, -0.5, "work", 0.3); if (n > 4) go("survivor_b", -4.6, PY, -1.0, 0.9, "idle", 0.9);
       if (v === "home" || v === "depot" || early) this.crew(t, S, go, hop);
     }
     c.end();
+  }
+  private body = rigIn(); private bodyT = 0;
+  /** someone with the gun in both hands, posed by holds.ts as in the street. aims: it comes up */
+  private holding(who: string, x: number, y: number, z: number, yaw: number, T: number, S: number, aims: boolean, o?: AddOpts, twist = 0) {
+    const rig = this.crowd.rig(1, who), B = this.body; if (!rig || !this.kit.has(this.held.geometry.name)) { this.crowd.add(who, x, y, z, yaw, "idle", S ? T : 1, this.note(who, x, y, z, yaw, o)); return; }
+    B.dt = S ? Math.min(0.05, Math.max(0, T - this.bodyT)) : 1; this.bodyT = T; B.t = T; B.still = !S; B.gun = this.armed as WeaponId; B.aiming = aims; B.twist = aims ? twist : 0; rig.step(B); this.crowd.posing(1, rig); this.crowd.add(who, x, y, z, yaw, "idle", T, { ...this.note(who, x, y, z, yaw, o), posed: 1 });
+    this.held.matrix.makeRotationY(yaw).setPosition(x, y, z); if (o?.scale) this.held.matrix.multiply(this.wm.makeScale(o.scale, o.scale, o.scale)); this.held.matrix.multiply(rig.gun); this.held.matrixWorldNeedsUpdate = true; this.held.visible = true;
   }
   /** remembers who stands in front in Lord gear, and passes their options on */
   private note(who: string, x: number, y: number, z: number, yaw: number, o?: AddOpts) { if (o?.wear?.startsWith("lord_") && (this.v === "fitting" || who === this.front()) && !((o.flash ?? 0) < 0)) this.lordAt = { x, y, z, yaw, who, wear: o.wear }; return o; }
@@ -253,7 +258,7 @@ export class Stage implements StageApi {
       const R = 0.95, v = 2.4, at = -0.62 + this.turn; if (S) { this.spun -= (v / R) * dt; this.walked += v * dt; } f.disc.rotation.y = this.spun; const x = Math.sin(at) * R, z = Math.cos(at) * R; c.add(q.ringer, FIT.x + x, FIT.y, FIT.z + z, at + Math.PI / 2, "run", S ? this.walked / 3.4 : 0.15, { wear: this.wear(q.ringer), scale: pop });
       const gap = TRAILS[q.id]?.gap ?? 1; if (S && T - this.stepT > gap / v) { this.stepT = T; this.side = -this.side; const b = at - this.spun - 0.12; f.trail.step(Math.sin(b) * R, Math.cos(b) * R, -b, T, this.side); } return; }
     if (q.kind === "gun") { // held up to the light, in its finish
-      const grip = HOLD[this.armed], wear = this.wear(q.ringer), yaw = 0.95 + this.turn, tw = 0.35; this.note(q.ringer, FIT.x, FIT.y, FIT.z, yaw, { wear }); c.add(q.ringer, FIT.x, FIT.y, FIT.z, yaw + eq, "idle", t, { wear, scale: pop, upper: grip ?? "aim", timeU: t % 1.6, twist: tw }); this.arm(this.armed, q.id); c.handMatrix(q.ringer, grip ?? "aim", t % 1.6, 10, this.hm, tw); this.held.matrix.makeRotationY(yaw + eq).setPosition(FIT.x, FIT.y, FIT.z).multiply(this.hm).multiply(rest(this.armed, 1.45)); this.held.matrixWorldNeedsUpdate = true; this.held.visible = true; return; }
+      const wear = this.wear(q.ringer); this.arm(this.armed, q.id); this.holding(q.ringer, FIT.x, FIT.y, FIT.z, 0.95 + this.turn + eq, t, S, true, { wear, scale: pop }, 0.35); return; }
     man(q.ringer, q.kind === "outfit" ? q.id : this.wear(q.ringer), 0, 0, 0.22 + this.turn, 0);
   }
   /** people working and walking in the yard */

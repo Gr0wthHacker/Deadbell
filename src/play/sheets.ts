@@ -27,13 +27,13 @@ function leaveSheet(s: Sim, d: PauseDeps, back: () => void): HTMLElement {
     s.cfg.keeps ? h("p.keeps", null, ic("check", 20), h("span", null, "You keep your experience, most of the scrap, and everything from finished stops.")) : null,
     h("button.main", { onclick: back }, "Keep riding"), h("button.side.danger", { onclick: d.leave }, "End the ride"));
 }
-export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; /** opens the bag, when nothing else is open */ bag?: (() => void) | null; volume(k: "music" | "sfx", v: number): void; setAuto(on: boolean): void }
+export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; /** opens the bag, when nothing else is open */ bag?: (() => void) | null; volume(k: "music" | "sfx" | "amb", v: number): void; setAuto(on: boolean): void }
 export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)];
   const show = (id: string, b: HTMLElement) => { for (const q of grid.querySelectorAll(".sel")) q.classList.remove("sel"); b.classList.add("sel"); const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length; info.replaceChildren(h("b", null, f.name), " ", ...numbers(f.line), c > 1 ? `. Held ${c} times` : ""); };
   const grid = h("div.fgrid", null, have.sort((a, b) => fams.indexOf(FIND_BY_ID[a].fam) - fams.indexOf(FIND_BY_ID[b].fam)).map((id) => { const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length, b: HTMLElement = h("button.gem", { class: `f-${f.fam}`, "aria-label": f.name, onclick: () => show(id, b) }, findArt(f.id, f.fam, 44), c > 1 && h("b", null, String(c))); return b; }));
   const sets = fams.filter((f) => familyCount(s.finds, f) > 0).map((f) => h("div.fset", { class: `f-${f}${s.chimes.has(f) ? " lit" : ""}` }, gems(Math.min(3, familyCount(s.finds, f))), h("b", null, FAMILIES[f].chime), h("span", null, s.chimes.has(f) ? FAMILIES[f].chimeLine : `${3 - familyCount(s.finds, f)} more ${FAMILIES[f].name}`)));
-  const vol = (k: "music" | "sfx", t: string) => h("label", null, h("span.vl", null, t), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(d.set[k]), oninput: (e: Event) => d.volume(k, Number((e.target as HTMLInputElement).value)) }));
+  const vol = (k: "music" | "sfx" | "amb", t: string) => h("label", null, h("span.vl", null, t), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(d.set[k] ?? d.set.sfx), oninput: (e: Event) => d.volume(k, Number((e.target as HTMLInputElement).value)) }));
   const quit = h("button.side.danger", { onclick: () => { const el = quit.closest(".over"); if (!el) return; el.replaceChildren(leaveSheet(s, d, d.resume)); el.querySelector<HTMLElement>(".main")?.focus(); } }, "End the ride");
   return h("div.over", null, h("div.sheet.psheet", { role: "dialog", "aria-label": "Paused" }, h("h1", null, "Paused"),
     h("button.main", { onclick: d.resume }, "Carry on"), d.bag && h("button.side.pbag", { onclick: d.bag }, ic("bag", 22), "Open your bag", h("b", null, String(s.kit.guns.length + s.kit.parts.length))),
@@ -41,7 +41,7 @@ export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
     h("h2", null, "Finds"), have.length ? [grid, info, sets] : h("p.none", null, "They come with each level and in blue caches"),
     h("label", null, h("input", { type: "checkbox", checked: d.auto, onchange: (e: Event) => d.setAuto((e.target as HTMLInputElement).checked) }), h("span", null, "Auto-fire: shoot on your own")),
     h("details.how", null, h("summary", null, "Show all the controls"), d.touch ? h("div.keysl.wide", null, CONTROLS.touch.map(([k, t]) => h("span", null, h("b", null, k), t))) : h("div.keysl.wide", null, CONTROLS.keys.map(([k, t]) => h("span", null, h("kbd", null, k), t)))),
-    h("h2", null, "Sounds"), vol("music", "Music"), vol("sfx", "Sounds"),
+    h("h2", null, "Sounds"), vol("music", "Music"), vol("sfx", "Effects"), vol("amb", "Ambience"),
     quit));
 }
 

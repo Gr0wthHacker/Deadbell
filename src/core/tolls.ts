@@ -27,8 +27,8 @@ export const TOLL = {
   mara: { r: 9.5 }, ash: { r: 7 }, wren: { secs: 6 }, odell: { secs: 7 },
   juno: { back: 3, len: 28, v: 24, wide: 1.7, dmg: 190, boss: 300 },
   bram: { ahead: 3.6, ring: 2.5, holes: 6, r: 1.35, pull: 5.6, secs: 4.5, big: 44, boss: 280 },
-  tilda: { secs: 4, more: 1, after: 1.3 },
-  hollis: { secs: 3.2, turns: 2, r: 12.5, dmg: 46, burn: 20, blind: 1.6 },
+  tilda: { secs: 4, more: 1.2, after: 1.3 },
+  hollis: { secs: 3.2, turns: 2, r: 12.5, dmg: 40, burn: 17, blind: 1.6 },
   vesper: { secs: 2.2, r: 10, burst: 3, dmg: 75, step: 6.5 },
   cass: { n: 12, secs: 7, bite: 18, every: 0.5, sp: 7.4 },
 } as const;
@@ -57,7 +57,7 @@ export function tollAim(s: Sim, inp: Input, len: number, wide: number): number {
 export function ringToll(s: Sim, inp: Input): number {
   const dm = s.cfg.stats.dmg, x = s.x, y = s.y;
   switch (s.cfg.ringer) {
-    case "mara": s.near(x, y, 9.5, (f) => { const a = datan2(f.y - y, f.x - x); f.kx += (dcos(a) * 17) / f.d.heavy; f.ky += (dsin(a) * 17) / f.d.heavy; s.hurtFoe(f, (f.d.boss ? 280 : 150) * dm, "bell", a, false, 2.4); f.stun = Math.max(f.stun, f.d.boss ? 1.5 : 2.4); }); s.shots = s.shots.filter((q) => !q.foe); s.danger = []; for (const h of s.haz) if (h.k === "wall" && !h.st && inside(h.x - x, h.y - y, 6)) s.breach(h); s.noise(x, y, 30, "bell", 3, 1.2, 0.05, {}); return 9;
+    case "mara": s.near(x, y, 9.5, (f) => { const a = datan2(f.y - y, f.x - x); f.kx += (dcos(a) * 17) / f.d.heavy; f.ky += (dsin(a) * 17) / f.d.heavy; s.hurtFoe(f, (f.d.boss ? 310 : 165) * dm, "bell", a, false, 2.4); f.stun = Math.max(f.stun, f.d.boss ? 1.5 : 2.4); }); s.shots = s.shots.filter((q) => !q.foe); s.danger = []; for (const h of s.haz) if (h.k === "wall" && !h.st && inside(h.x - x, h.y - y, 6)) s.breach(h); s.noise(x, y, 30, "bell", 3, 1.2, 0.05, {}); return 9;
     case "ash": s.near(x, y, 7, (f) => { s.hurtFoe(f, 40 * dm * s.mods.fireDmg, "fire", datan2(f.y - y, f.x - x), false, 1.6); if (!f.dead) s.ignite(f, 17, 3.5); }); for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; if (!s.sol(Math.floor(x + dcos(a) * 4.2), Math.floor(y + dsin(a) * 4.2))) s.fire(x + dcos(a) * 4.2, y + dsin(a) * 4.2, 1.9, 5.2, 16 * dm); } s.noise(x, y, 20, "gun", 2, 2, 0.05, {}); return 7;
     case "wren": s.tollT = 6; for (const f of s.foes) if ((f.st === St.hunt || f.st === St.wind) && !f.d.boss) { f.st = St.idle; f.t = 1.5; f.lost = 0; f.tgt = 0; } s.lockT = 0; s.dashCd = 0; return 5;
     case "odell": s.tollT = 7; s.near(x, y, 6, (f) => { f.stun = Math.max(f.stun, 0.8); s.hurtFoe(f, 40 * dm, "blast", datan2(f.y - y, f.x - x), false, 1.5); }); s.ammo[s.wi] = s.weapon.mag; s.reload = 0; s.noise(x, y, 18, "gun", 2, 2, 0.03, {}); return 6;

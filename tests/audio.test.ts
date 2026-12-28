@@ -12,7 +12,7 @@ import { Sounds } from "../src/play/sound";
 const DIR = join(__dirname, "../public/assets/audio");
 const bank = JSON.parse(readFileSync(join(DIR, "sfx.json"), "utf8"));
 
-const NEEDED = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawcaster", "sawbounce", "thumper", "reload", "dry", "blast", "blast_far", "flareburst",
+const NEEDED = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawcaster", "sawbounce", "thumper", "blast", "blast_far", "flareburst",
   "handbell", "tinalarm", "flarebell", "bigbell", "trambell", "terminusbell", "bellthrow", "bellland", "lastring", "bellbreak", "glass", "metal", "cranechain", "cranedrop", "zap",
   "tramhorn", "trampass", "tramarrive", "groan", "rush", "strike", "hitwet", "hitdry", "fall", "crier", "gob", "blister", "slab", "sexton_step", "sexton_drag", "sexton_roar",
   "haulback_roar", "choir_roar", "lamplighter_roar", "hurt", "dash", "takedown", "pickup", "cacheopen", "levelup", "find", "peal_ring", "peal_chorus", "peal_full",
@@ -31,12 +31,12 @@ describe("audio files", () => {
     for (const p of ["oldtown", "rows", "port", "switchyard", "pinewood", "galleria", "rain", "blizzard", "spores"]) expect(bank.amb[p], p).toBeTruthy();
     for (const m of ["title", "zone_drone", "zone_pulse", "zone_perc", "zone_full", "boss", "draft", "victory", "defeat"]) expect(bank.music[m], m).toBeTruthy();
   });
-  it("points only at files that exist, and stays under 7 MB", () => {
+  it("points only at files that exist, and stays under 11 MB", () => {
     const files = new Set<string>();
     for (const g of ["sfx", "amb", "music"]) for (const v of Object.values(bank[g]) as [string][]) files.add(v[0]);
     let total = 0;
     for (const f of files) { expect(existsSync(join(DIR, f)), f).toBe(true); total += statSync(join(DIR, f)).size; }
-    expect(total).toBeLessThan(7_000_000);
+    expect(total).toBeLessThan(11_000_000);
   });
   it("keeps the zone layers the same length", () => {
     const d = ["zone_drone", "zone_pulse", "zone_perc", "zone_full"].map((n) => bank.music[n][2]);

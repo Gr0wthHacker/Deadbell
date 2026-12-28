@@ -13,7 +13,7 @@ export class LateSound {
     const a = this.a, p = (n: string, vol = 1, rate = 1, delay = 0) => a.play(n, { x: e.x, y: e.y, vol, rate, delay });
     switch (e.t) {
       case "wind": if (!LATE.has(e.k!)) return false;
-        if (e.k === "tether") { if (e.n) p("tether_whirl"); else p("rush", 0.4); } else if (e.k === "wether") p("wether", 0.9, 0.8); else if (e.k === "halves") p("halves", 0.6, 1.5); else if (e.k === "snuffer") p("snuffer_run", 0.6, 1.3); else if (e.k === "stilt") p("stilt_over", 0.6, 1.4); else if (e.k === "waxer") p("waxer", 0.8, 1.45); else if (e.k === "kettle") p("kettle", 0.9, 1.3); return true;
+        if (e.k === "tether" && e.n) p("tether_whirl", 0.7); return false; // the breath before the blow is in foesound.ts
       case "strike": if (!LATE.has(e.k!)) return false; p("strike", e.k === "moth" ? 0.12 : 0.5); if (e.k === "waxer") p("waxer_hit"); else if (e.k === "stilt") p("stilt_stamp"); else if (e.k === "moth") p("moth_bite", 0.8); else if (e.k === "wether") p("metal", 0.6, 0.6); else if (e.k === "kettle") p("metal", 0.5, 0.8); return true;
       case "deaf": p("waxer", 0.6, 1.2); return true; case "led": if (Math.abs(s.t - this.called) > 7) { this.called = s.t; p("wether_call", 0.85); } return true; case "leadlost": p("wether_down"); return true;
       case "line": p("tether_throw"); return true; case "lineon": p("tether_hit"); a.duck(0.2, 0.1); this.haul = 0.35; return true; case "lineoff": p("tether", 0.7, 1.5); return true;
@@ -21,7 +21,9 @@ export class LateSound {
       case "over": p("stilt_over"); return true; case "trip": p("stilt_stamp", 0.8, 0.85); p("pins", 0.5, 0.8, 0.08); return true;
       case "flutter": for (let i = 0; i < 3; i++) p("moth", 0.9, 0.85 + i * 0.12, i * 0.13); return true; case "split": p("halves_rip"); return true;
       case "reach": p("snuffer", 0.9, 0.9); return true; case "snuffed": p("snuffer_out"); return true; case "darkrun": p("snuffer_run"); return true;
-      case "siege": p("rush", 0.8, 0.7); return true; case "twosides": p("groan", 0.7, 0.8); return true;
+      case "siege": p("rush", 0.8, 0.7); p("al_" + (LATE.has(e.k!) ? e.k : "drifter"), 0.9, 0.9, 0.1); return true;
+      case "twosides": a.play("wn_horde", { pan: Math.max(-0.7, Math.min(0.7, ((e.x ?? s.x) - s.x) / 20)), vol: 0.7, rate: 1.15 }); p("groan", 0.6, 0.8, 0.2); return true;
+      case "rush": p("wn_behind", 0.9, 0.85); p("al_skitter", 0.8, 0.8, 0.12); return true;
       case "kill": if (e.k === "kettle") p("kettle_scald", 0.45, 1.3); else if (e.k === "waxer") p("waxer_hit", 0.6, 0.8); else if (e.k === "stilt") p("pins", 0.6, 0.75); else if (e.k === "snuffer") p("snuffer_out", 0.6, 1.25); else if (e.k === "moth") p("moth_bite", 0.6, 1.2); return false;
     }
     return false;

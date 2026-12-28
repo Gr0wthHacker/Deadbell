@@ -199,10 +199,10 @@ export const OUTFITS: Record<string, Outfit> = {
       out.push({ geo: cord(path, 0.016, 9, 5), color: 0xc9a050, bone: CHEST, at: [0, 0, 0], rough: 0.5, keep: true });
       out.push(...lantern(0.13, 0.2, 0xff7a2a, CHEST, [0.55, c + 0.85, z + 0.215]), ...lantern(0.095, 0.15, 0xffc44a, CHEST, [0.33, c + 0.66, z + 0.05]), ...lantern(0.075, 0.12, 0xf0503a, CHEST, [0.2, c + 0.37, z + 0.01])); for (const q of out.slice(-16)) if (q.bone === CHEST) q.keep = true; return out; },
   },
-  // a crimson vest and gold sash over bare arms, war paint, fire for hair and two torches on the back
+  // a crimson vest and gold sash over bare arms, gold round the eyes, fire for hair and two torches on the back
   ash_eater: {
     ringer: "ash",
-    dyes: [{ ...ASH.coat(0xd29a72), y: [0.8, 1.5], bones: [5, 6, 8, 9] }, ASH.neck(0x3c1c2a), ASH.hem(GOLD), ASH.coat(0x5c1f2c), ASH.apron(0xb8302c), ASH.glove(0x5c1f2c), ...ASH.band(GOLD), ASH.legs(0x2e2838), { from: 0x4b3226, to: 0x2e2838, tol: 0.08, y: [0.2, 0.6], bones: LEGS }, { from: 0xd29a72, to: 0xc8281e, tol: 0.1, y: [1.65, 1.76], bones: [HEAD], kind: 1 }, { from: 0xd29a72, to: 0xf4e9da, tol: 0.1, y: [1.5, 1.8], bones: [HEAD], kind: 1 }],
+    dyes: [{ ...ASH.coat(0xd8ab8b), y: [0.8, 1.5], bones: [5, 6, 8, 9] }, ASH.neck(0x3c1c2a), ASH.hem(GOLD), ASH.coat(0x5c1f2c), ASH.apron(0xb8302c), ASH.glove(0x5c1f2c), ...ASH.band(GOLD), ASH.legs(0x2e2838), { from: 0x4b3226, to: 0x2e2838, tol: 0.08, y: [0.2, 0.6], bones: LEGS }, { from: 0xd8ab8b, to: 0xe8a83c, tol: 0.07, y: [1.655, 1.725], bones: [HEAD], kind: 1 }],
     props: (j) => { const h = j[HEAD], w = j[HIPS][1] + 0.05, g = { color: 0xf0b838, rough: 0.55, metal: 0.15 }, out: Prop[] = [], F = [0xff5a1c, 0xff8a24, 0xffc23e];
       [[0.075, 0.2, 0.055], [0.02, 0.27, 0.062], [-0.045, 0.24, 0.058], [-0.095, 0.17, 0.05]].forEach(([z, l, r], i) => { out.push({ geo: lick(r, l, -0.35), color: F[i % 2], bone: HEAD, at: [0, h[1] + 0.21 - Math.abs(z) * 0.5, z], turn: [-0.25 - i * 0.28, 0, 0], size: [0.72, 1, 1], glow: 0.4, rough: 0.9 }); });
       out.push({ geo: lathe([[0.2, -0.064], [0.226, -0.05], [0.222, -0.02], [0.232, 0.0], [0.224, 0.026], [0.226, 0.05], [0.2, 0.062]], 20), ...g, bone: HIPS, at: [0, w, 0.012], size: [1, 1, 0.84] }, { geo: tuft(0.05, 2), ...g, bone: HIPS, at: [0.15, w - 0.01, 0.155] },

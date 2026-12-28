@@ -425,10 +425,11 @@ def sexton():
     CO, CA, VERD, SOIL = "#5f6e80", "#434f5e", "#5fae93", "#6e5a3e"
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
     s = 1.72; hc = J[4] + V([0, 0.105, 0.03]) * 1.7
-    visage(c, hc, s, "#ccd3c2", 4, tris=770, drop=lambda q: q[:, 1] > .085, jaw=0.98, chin=-0.02, nose=1.5, hook=0.012, hollow=1.5, cheek=1.15, brow=1.25, mouth=(0.031, 0.0125, -0.071), teeth=7, slant=-0.006, neck=(J[3] + V([0, -0.02, 0.0]), 0.085), dark="#2b3a38", emis=0.14)
-    locks(c, hc, s, "#dfe2d0", 13, 0.5, r=0.0185, a0=0.3, a1=1.7, tip="#8f9a86", wave=.014)
-    for g in (1, -1): # drooping moustache
-        c.tube([hc + V([x * g, y, z]) * s for x, y, z in ((0.002, -0.042, 0.11), (0.022, -0.05, 0.106), (0.038, -0.078, 0.086), (0.041, -0.135, 0.078))], [(0.012, 0.008), (0.017, 0.01), (0.014, 0.009), (0.002, 0.002)], "#c9cdbb", 4, seg=6, kind="hair", crease=80)
+    visage(c, hc, s, "#ccd3c2", 4, tris=770, drop=lambda q: q[:, 1] > .085, jaw=1.05, chin=-0.02, nose=1.15, hook=0.0, hollow=1.3, cheek=1.15, brow=1.25, mouth=(0.031, 0.0125, -0.071), teeth=7, slant=-0.006, neck=(J[3] + V([0, -0.02, 0.0]), 0.085), dark="#2b3a38", emis=0.14)
+    locks(c, hc, s, "#dfe2d0", 21, 0.42, r=0.0125, a0=0.36, a1=1.64, tip="#8f9a86", wave=.018)
+    for g in (1, -1): # a gravedigger's side whiskers, thick from the ear to the jaw, and nothing on the lip
+        for i, (y, l) in enumerate(((.012, .075), (-.018, .085), (-.05, .08), (-.078, .062))):
+            c.tube([hc + V([x * g, yy, z]) * s for x, yy, z in ((.071 - .004 * i, y, .03 + .006 * i), (.088 - .006 * i, y - l * .35, .04 + .008 * i), (.086 - .01 * i, y - l * .75, .046 + .009 * i), (.07 - .01 * i, y - l * 1.15, .046 + .01 * i))], [(.014, .01), (.026, .016), (.02, .013), (.002, .002)], tone("#d3d6c4", .3, 40, i), 4, seg=5, kind="hair", crease=90)
 
     # hat: wide brim with a rolled edge, dented crown, ribbon, candles stuck on with wax
     t = hc + V([0, 0.075, -0.015]) * s
@@ -783,7 +784,7 @@ def lamplighter():
     CO, BRASS, OCH, SOOT, TEAL = "#a08a62", "#c79a45", "#cf8f2e", "#24211e", "#4f9496"
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
     s = 1.47; hc = J[4] + V([0, .105, .022]) * 1.45
-    P = visage(c, hc, s, "#c2c9b8", 4, tris=790, jaw=.82, chin=-.03, nose=2.3, hook=.006, hollow=1.6, cheek=1.15, brow=.9, mouth=(.036, .0105, -.076), teeth=9, tl=.95, lip=.9, lid=0, eyes=None, neck=(J[3] + V([0, -.03, 0]), .062), drop=lambda q: q[:, 1] > .082, emis=.09, dark="#33302a", tcol="#d8c98e",
+    P = visage(c, hc, s, "#c2c9b8", 4, tris=790, jaw=.94, chin=-.022, nose=1.2, hook=0, hollow=1.35, cheek=1.15, brow=.9, mouth=(.036, .0105, -.076), teeth=9, tl=.95, lip=.9, lid=0, eyes=None, neck=(J[3] + V([0, -.03, 0]), .062), drop=lambda q: q[:, 1] > .082, emis=.09, dark="#33302a", tcol="#d8c98e",
                paint=lambda q, k: mix_(k, SOOT, .55 * ss(.5, .75, vnoise(q, 30, 5)) * ss(.0, -.06, q[:, 1])))
     brass = steel(BRASS, "#4f6a58", .55, 12, 3, .6)
     # goggles: the one bright thing on it
@@ -796,7 +797,7 @@ def lamplighter():
         studs(c, [(e + L @ V([math.cos(a) * .032 * s, math.sin(a) * .032 * s, .021 * s]), L @ V([0, 0, 1])) for a in (.8, 2.4, 3.9, 5.5)], .006, "#6d5a3a", 4, 4)
         c.tube([P(g * .066, .01, .078), P(g * .088, .016, .035), P(g * .092, .02, -.03), P(g * .05, .024, -.1), P(0, .025, -.115)], [(.005 * s, .013 * s)] * 5, "#5a3a24", 4, seg=5, ref=(0, 1, 0), kind="leather", crease=60, cap=(False, False))
     c.tube([P(-.012, .013, .106), P(0, .017, .11), P(.012, .013, .106)], [.005 * s] * 3, brass, 4, seg=5, metal=.7, rough=.3, kind="metal")
-    locks(c, hc, s, "#4c4a40", 12, .3, r=.012, a0=.34, a1=1.66, wave=.016, tip="#23221e")
+    locks(c, hc, s, "#8b8875", 14, .15, r=.012, a0=.42, a1=1.58, wave=.012, tip="#5d5a4c", out=.03)
     # stovepipe hat, dented and scorched, matches in the band
     t = P(0, .068, -.012); silk = lambda v: mix_(hexc("#5a5348") * (.75 + .5 * vnoise(v * V([1, .3, 1]), 14, 1))[:, None], SOOT, .8 * ss(t[1] + .3, t[1] + .42, v[:, 1] + .08 * vnoise(v, 14, 3)))
     br = [(.135, .153, .004), (.2, .22, -.006), (.245, .268, .012), (.25, .273, .022), (.244, .266, .026), (.2, .22, .01), (.137, .155, .02)]
@@ -885,20 +886,20 @@ def marked():
     J = skel(2.2, sh=0.26, hip=0.13, leg=0.47, up=0.3, fo=0.31)
     J[8] = J[8] + V([-0.05, 0.02, 0]); J[9] = J[9] + V([-0.12, -0.06, 0]); J[10] = J[10] + V([-0.16, -0.18, 0.02])
     c = Char("marked", J)
-    SK, RAW, BONE, CHALK, PAPER = "#b39aa0", "#7a2e3a", "#e6dcbc", "#f4ecd6", "#ead9a8"
+    SK, RAW, BONE, CHALK, PAPER = "#b7c2be", "#8a3a48", "#e6dcbc", "#f4ecd6", "#ead9a8"
     hy, cy, ny = J[0][1], J[2][1], J[3][1]
 
     def flesh(red=0.0):
         def g(v):
             k = hexc(SK) * (.76 + .36 * vnoise(v, 6, 3))[:, None]
-            k = mix_(k, "#6f5a78", .55 * ss(.04, 0, np.abs(vnoise(v, 8, 9) - .5)))
-            inf = ss(.05, -.45, v[:, 0] + .25 * (vnoise(v, 5, 13) - .5)) * .75 + red
+            k = mix_(k, "#7f7f96", .5 * ss(.04, 0, np.abs(vnoise(v, 8, 9) - .5)))
+            inf = ss(-.08, -.5, v[:, 0] + .25 * (vnoise(v, 5, 13) - .5)) * .75 + red
             return mix_(k, RAW, inf * (.55 + .5 * vnoise(v, 11, 5)))
         return g
     s = 1.42; hc = J[4] + V([0, .105, .022]) * 1.4
-    P = visage(c, hc, s, "#bba6a8", 4, tris=1250, jaw=1.15, chin=-.016, nose=.75, hollow=1.5, cheek=1.35, brow=1.5, slant=-.012, mouth=(.036, .031, -.074), teeth=9, tl=1.35, lip=1.0, neck=(J[3] + V([0, -.04, 0]), .085), dark="#3a2630", vein="#6a4a68", emis=.05, er=.0135,
-               paint=lambda q, k: mix_(k, RAW, .5 * ss(.02, -.07, q[:, 0] + .05 * (vnoise(q, 30, 2) - .5))))
-    locks(c, hc, s, "#4a3c40", 11, .24, r=.012, a0=.4, a1=1.6, top=.055, wave=.02)
+    P = visage(c, hc, s, "#c3cdc8", 4, tris=1250, jaw=1.15, chin=-.016, nose=.75, hollow=1.5, cheek=1.35, brow=1.5, slant=-.012, mouth=(.036, .031, -.074), teeth=9, tl=1.35, lip=1.0, neck=(J[3] + V([0, -.04, 0]), .085), dark="#33363e", vein="#5b6a72", emis=.05, er=.0135,
+               paint=lambda q, k: mix_(k, RAW, .22 * ss(-.02, -.09, q[:, 0] + .05 * (vnoise(q, 30, 2) - .5))))
+    locks(c, hc, s, "#a9aa9c", 13, .11, r=.012, a0=.5, a1=1.5, top=.03, wave=.012, out=.025)
     # body: ribs, pecs, belly cords, swollen right shoulder
     f = U(ell([0, cy + .02, -.01], [.32, .27, .19]), ell([-.13, J[5][1] + .04, -.05], [.26, .17, .17]), cone([0, cy - .12, 0], [0, hy - .02, 0], .19, .18), ell(J[5] + V([.01, 0, 0]), .135), ell(J[8], [.21, .22, .21]), cone([.05, ny + .02, -.06], [.27, J[5][1] + .07, -.03], .09, .07), k=.055)
     f = U(f, ell([.135, cy + .1, .125], [.145, .095, .08], (0, 14, 8)), ell([-.14, cy + .11, .13], [.16, .11, .09], (0, -14, -8)), k=.022)

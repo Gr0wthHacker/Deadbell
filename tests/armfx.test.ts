@@ -7,8 +7,8 @@ import { WEAPON_IDS } from "../src/core/data";
 import { plain } from "../src/core/parts";
 import { NO_INPUT } from "../src/core/replay";
 import { Sim } from "../src/core/sim";
-import { CLIPS, OTHER } from "../src/render/anim";
-import { ArmFx, HOLD, PIECES, STROKE, STROKES, type Hands } from "../src/render/armfx";
+import { HOLDS } from "../src/render/holds";
+import { ArmFx, PIECES, STROKE, STROKES, type Hands } from "../src/render/armfx";
 import { parsePack } from "../src/render/pack";
 import { icon, iconNames } from "../src/ui/icons";
 import { hasPic } from "../src/ui/pics";
@@ -18,7 +18,7 @@ const ODD = WEAPON_IDS.slice(8);
 
 describe("the twelve odd guns, seen and held", () => {
   it("have a model, a picture and an icon each", () => { for (const w of WEAPON_IDS) { expect(kit.has(w), w).toBe(true); expect(hasPic(w), w).toBe(true); expect(existsSync(pub(`pic/${w}.webp`)), w).toBe(true); expect(iconNames(), w).toContain(w); } expect(new Set(WEAPON_IDS.map((w) => icon(w))).size).toBe(20); for (const p of [...PIECES, "x_ice"]) expect(kit.has(p), p).toBe(true); });
-  it("are held in a way the arms know", () => { for (const w of ODD) if (w !== "whip") expect(OTHER[HOLD[w]], w).toBeTruthy(); for (const c of Object.values(STROKE)) { expect(CLIPS[c]).toBeTruthy(); expect(STROKES[c]).toBeLessThanOrEqual(CLIPS[c].dur); } });
+  it("are held in a way the arms know", () => { for (const w of WEAPON_IDS) expect(HOLDS[w], w).toBeTruthy(); for (const c of Object.values(STROKE)) expect(STROKES[c]).toBeGreaterThan(0.2); });
   it("draw a whole fight without asking for more than their pools, and leave the simulation alone", () => {
     const no = () => {}, used = new Set<string>(), fx = new Proxy({ lit: { value: 1 } }, { get: (t, k) => (k === "lit" ? t.lit : no) });
     for (const w of ODD) {

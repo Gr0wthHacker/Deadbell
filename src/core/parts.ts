@@ -81,7 +81,7 @@ const TWICE: Partial<Record<WeaponId, number>> = { nailer: 1.03, crossbow: 0.95,
 export const HYBRIDS: Hybrid[] = [
   H("nailer", "sawcaster", "Saw Gun", "Spits small blades that bounce around the room", 1.31),
   H("nailer", "crossbow", "Stitcher", "Quiet nails that go through three", 0.99),
-  H("nailer", "repeater", "Riveter", "Nails that reach across the street", 1.29),
+  H("nailer", "repeater", "Riveter", "Nails that reach across the street", 1.26),
   H("nailer", "scattergun", "Porcupine", "A wall of nails, all at once", 1.28),
   H("nailer", "burner", "Hot Rivets", "Glowing nails that set coats alight", 1.36),
   H("nailer", "arcrod", "Live Wire", "Each nail trails a spark to the next one", 1.19),

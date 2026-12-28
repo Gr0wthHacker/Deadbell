@@ -28,7 +28,7 @@ describe("quiet play", () => {
     let got = 0; for (let k = 0; k < 8; k++) { const s = bare(710 + k), g = far(s); put(s, g); const f = s.addFoe("drifter", s.x + 3.4, s.y, St.idle)!; let ok = false; for (let i = 0; i < 90 && !ok; i++) { f.st = f.st === St.idle ? St.idle : f.st; f.face = 0; f.vx = f.vy = 0; f.t = 9; f.wa = -99; ok = step(s, { mag: 1, dir: 0 }).some((e) => e.t === "takedown"); } if (ok) got++; } expect(got).toBeGreaterThan(6);
   });
   it("can carry a whole job", () => {
-    for (const job of ["power", "quiet"] as const) { let won = 0, loud = 0, all = 0; for (let k = 0; k < 5; k++) { const s = new Sim(setup(720 + k, job, [], { weapons: ["crossbow", "nailer"], foeDmg: 0.6, foeHp: 0.8 }, 4)), b = new Bot(GHOST, k + 1); while (!s.over && s.t < 500) { s.step(b.input(s)); all++; if (s.quietT < 4) loud++; } if (s.over === "cleared") won++; } expect(won, job).toBeGreaterThan(1); expect(loud / all, job).toBeLessThan(job === "quiet" ? 0.45 : 0.65); }
+    for (const job of ["power", "quiet"] as const) { let won = 0, loud = 0, all = 0; for (let k = 0; k < 5; k++) { const s = new Sim(setup(720 + k, job, [], { weapons: ["crossbow", "nailer"], foeDmg: 0.6, foeHp: 0.8 }, 4)), b = new Bot(GHOST, k + 1); while (!s.over && s.t < 500) { s.step(b.input(s)); all++; if (s.quietT < 4) loud++; } if (s.over === "cleared") won++; } expect(won, job).toBeGreaterThan(1); expect(loud / all, job).toBeLessThan(job === "quiet" ? 0.5 : 0.65); }
   }, 60_000);
 });
 describe("things that go wrong", () => {

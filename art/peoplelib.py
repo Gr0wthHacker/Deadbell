@@ -492,9 +492,9 @@ class Char:
                 ao[i] = 1 - h / rays
             ao = ao_min + (1 - ao_min) * smooth_over(nf, nv, ao) ** 1.1
             em = p["m"][src][:, 2]
+            skin = np.abs(p["m"][src][:, 4] * 255 - KIND["skin"]) < 0.5; ao = np.where(skin, 1 - (1 - ao) * 0.62, ao)  # light gets into skin: no face goes black under a hood or a hat
             top = 0.84 + 0.2 * nn[:, 1]
             k = (ao * top) * (1 - em) + em
-            skin = np.abs(p["m"][src][:, 4] * 255 - KIND["skin"]) < 0.5
             dn = vnoise(nv, 7, 2) * 0.6 + np.where(skin, 0.5, vnoise(nv, 19, 5)) * 0.4  # fine mottling reads as blotches on a face
             low = ss(0.7, 0.0, nv[:, 1])
             dk = np.clip(dirt * np.where(skin, 0.55, 1) * (dn * 1.2 - 0.35) * (0.5 + 1.2 * low), 0, 0.8) * (1 - em)

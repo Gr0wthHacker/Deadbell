@@ -2,20 +2,17 @@
  *  Three pools of its own, one draw call each: lines (rope, wire, thread, water), sheets that lie on the ground (tar, wet, sweep, sound) and the ice round whoever is frozen. The rest are kit models drawn through View's own copies. */
 import * as THREE from "three";
 import type { Ev, Sim } from "../core/sim";
-import type { ClipName } from "./anim";
 import type { Fx, Glows } from "./fx";
 import type { Pack } from "./pack";
 
-/** how each gun is held, and the stroke it makes. A gun with a hold is carried that way all the time, not only while it aims */
-export const HOLD: Record<string, ClipName> = { tramdoor: "shield", icebox: "hip", treadle: "cradle", hose: "hip", gramophone: "cradle", kegler: "hip", tarpot: "hip", flock: "cradle", spiker: "hip", harpoon: "hip", wiregun: "aim" };
-export const STROKE: Record<string, ClipName> = { whip: "swing", tramdoor: "shove", treadle: "place" };
+/** a stroke the arms make with a gun, see holds.ts. swingb comes back the other way */
+export type Stroke = "swing" | "swingb" | "shove" | "place";
+export const STROKE: Record<string, Stroke> = { whip: "swing", tramdoor: "shove", treadle: "place" };
 /** seconds each stroke takes the arms for */
-export const STROKES: Partial<Record<ClipName, number>> = { swing: 0.36, swingb: 0.36, shove: 0.34, place: 0.45 };
+export const STROKES: Partial<Record<string, number>> = { swing: 0.36, swingb: 0.36, shove: 0.34, place: 0.45 };
 /** how big a gun is drawn where it lies in the street, and welded to the side of another */
 export const LYING: Record<string, number> = { tramdoor: 1.15, gramophone: 1.45, flock: 1.55, tarpot: 1.55, kegler: 1.6, hose: 1.5, spiker: 1.5, harpoon: 1.6, whip: 1.8 };
 export const WELDED: Record<string, number> = { tramdoor: 0.5, gramophone: 0.62, flock: 0.66, tarpot: 0.66, kegler: 0.62, hose: 0.62, harpoon: 0.66 };
-/** in the menus the big ones are held lower and to the side, so the face shows: across, up, ahead, size */
-export const REST: Record<string, [number, number, number, number]> = { tramdoor: [-0.36, -0.3, -0.05, 0.86], gramophone: [-0.14, -0.2, 0.04, 0.88], flock: [-0.05, -0.1, 0, 1] };
 /** loose pieces, built once while the loading words are up */
 export const PIECES = ["x_hilt", "x_link", "x_hook", "x_treadle", "x_tread_head", "x_tread_wheel", "x_tread_needle", "x_harpoon", "x_hosereel", "x_ball", "x_tar", "x_bird", "x_wing", "x_spike", "x_peg"];
 /** the ones that belong to a gun and wear its finish. true: small ones that come many at a time, painted but with no ornament on each */
@@ -105,7 +102,7 @@ export class ArmFx {
   private rope(k: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, col: number, o: { sag?: number; a?: number; amp?: number; since?: number; e?: number } = {}) { this.lines.put([ax, ay, az, w], [bx, by, bz, o.sag ?? 0], [...this.rgb(col), o.a ?? 1], [k, o.amp ?? 0, o.since ?? 0, o.e ?? 0]); }
   private sheet(k: number, x: number, z: number, r: number, col: number, a: number, t: number, way = 0, half = 0, y = 0.045) { this.sheets.put([x, y, z, r], [...this.rgb(col), a], [k, t, way, half]); }
   /** which way the arms go for the stroke just made */
-  stroke(e: Ev): ClipName | null { return e.t === "sweep" ? ((e.id ?? 1) > 0 ? "swingb" : "swing") : null; }
+  stroke(e: Ev): Stroke | null { return e.t === "sweep" ? ((e.id ?? 1) > 0 ? "swingb" : "swing") : null; }
 
   /** True when the event was one of these guns' own. */
   event(e: Ev, s: Sim, v: Hands): boolean {
@@ -149,11 +146,11 @@ export class ArmFx {
   }
 
   /** The gun as it is held right now. m: where the fist has it, with its size. Draws what belongs to the hand and the back; true when the plain model should not be drawn. */
-  held(s: Sim, v: Hands, m: THREE.Matrix4, id: string, x: number, z: number, turn: number, stroke: ClipName | "", age: number): boolean {
+  held(s: Sim, v: Hands, m: THREE.Matrix4, id: string, x: number, z: number, turn: number, stroke: string, age: number, tall = 1): boolean {
     const T = v.T, tip = (X: number, Y: number, Z: number) => this.nose.set(X, Y, Z).applyMatrix4(m); this.hasNose = true;
     if (id === "whip") { tip(0, 0, 0.2); if (this.lash && T - this.lash.t < 0.42 && (stroke === "swing" || stroke === "swingb")) { v.d("x_hilt").mat(m); return true; } return false; }
     if (id === "treadle" && stroke === "place" && age < 0.42) return true;
-    if (id === "hose") { tip(0, 0, 0.5); this.m.compose(this.p.set(x - Math.sin(turn) * 0.3 + Math.cos(turn) * 0.02, 1.16, z - Math.cos(turn) * 0.3 - Math.sin(turn) * 0.02), this.q.setFromEuler(this.e.set(-0.12, turn, 0, "YXZ")), this.s3.setScalar(1.02)); v.d("x_hosereel").mat(this.m); return false; }
+    if (id === "hose") { tip(0, 0, 0.5); this.m.compose(this.p.set(x - Math.sin(turn) * 0.3 + Math.cos(turn) * 0.02, 1.16 * tall, z - Math.cos(turn) * 0.3 - Math.sin(turn) * 0.02), this.q.setFromEuler(this.e.set(-0.12, turn, 0, "YXZ")), this.s3.setScalar(1.02)); v.d("x_hosereel").mat(this.m); return false; }
     if (id === "icebox") { tip(0, 0.03, 0.46); if (T - this.sprayed.icebox > 0.2 && v.on(7)) v.fx.p(this.nose.x, this.nose.y, this.nose.z, 0, -0.35, 0, 0, 0xe4f8ff, 0.4, 0.1, 0.4, 0.8, 0, 0.6); return false; }
     if (id === "gramophone") { tip(0.1, 0.24, 0.36); if (this.beats.length && T - this.beats[this.beats.length - 1].t < 0.3) v.G.add(this.nose.x, this.nose.y, this.nose.z, 0.5 + 0.5 * this.built, 0xff9ac0, 0.35 + 0.4 * this.built); return false; }
     if (id === "spiker") { tip(0, 0.03, 0.9); if (this.wound > 0.02) { const k = this.wound; v.G.add(this.nose.x, this.nose.y, this.nose.z, 0.3 + 0.55 * k, k >= 1 ? 0xffd890 : 0xff7a2a, (k >= 1 ? 0.85 + 0.15 * Math.sin(T * 30) : 0.7 * k) * (v.flash ? 1 : 0.6)); if (!v.low && k < 1 && v.many(1.1 * k)) { const a = Math.random() * TAU; v.fx.p(this.nose.x + Math.cos(a) * 0.6, this.nose.y + (Math.random() - 0.5) * 0.5, this.nose.z + Math.sin(a) * 0.6, -Math.cos(a) * 2.6, 0, -Math.sin(a) * 2.6, 0, 0xffb060, 0.9, 0.07, 0.02, 0.24, 1, 0.2); } } return false; }

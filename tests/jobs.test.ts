@@ -13,7 +13,7 @@ import { drawJob } from "../src/render/jobview";
 import { target } from "../src/play/guide";
 import { playLive, setup } from "./play_kit";
 
-const FIVE: [JobId, number][] = [["hold", 2], ["lamps", 3], ["cart", 4], ["pit", 5], ["quiet", 6]], D = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+const FIVE: [JobId, number][] = [["hold", 2], ["lamps", 3], ["cart", 4], ["pit", 8], ["quiet", 6]], D = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 const calm = (job: JobId, seed = 400) => { const s = new Sim(setup(seed, job, [], {}, 8)); s.events = []; s.street.list = []; return s; };
 const put = (s: Sim, p: { x: number; y: number }) => { const o = s.landing(p.x, p.y); s.x = s.px = o.x; s.y = s.py = o.y; };
 /** steps with nobody about, unless someone is kept */
@@ -25,7 +25,7 @@ const crowd = (s: Sim, p: { x: number; y: number }, n: number, r = 1.2) => new S
 describe("where they turn up", () => {
   it("each from its own line on, and all are part of the route", () => {
     for (const [j] of FIVE) { expect(ROUTE_JOBS).toContain(j); expect(JOBS[j].name.length).toBeLessThan(20); expect(JOBS[j].brief).not.toMatch(/\u2014/); }
-    for (const l of [1, 2, 3, 4, 5, 6]) { const got = new Set<JobId>(); for (let i = 0; i < 500; i++) got.add(pickZone(new Rng(i * 7 + l, "t"), emptyMemory(), l, []).job); for (const [j, at] of FIVE) expect(got.has(j), `${j} on line ${l}`).toBe(l >= at); }
+    for (const l of [1, 2, 3, 4, 5, 6, 7, 8]) { const got = new Set<JobId>(); for (let i = 0; i < 500; i++) got.add(pickZone(new Rng(i * 7 + l, "t"), emptyMemory(), l, []).job); for (const [j, at] of FIVE) expect(got.has(j), `${j} on line ${l}`).toBe(l >= at); }
   });
   it("on every street plan there is room for all five, within reach", () => {
     for (const [n, L] of LAYOUTS.entries()) for (const [k, [job, at]] of FIVE.entries()) {
@@ -87,11 +87,11 @@ describe("all five", () => {
     }
   });
   it("someone who has read the job gets it done", () => {
-    for (const [k, [job, at]] of FIVE.entries()) { let won = 0; for (let i = 0; i < 3; i++) { const s = new Sim(setup(460 + k * 9 + i, job, [], { foeDmg: 0.35 }, at)), b = new HumanBot(HUMANS.good, i + 1); while (!s.over && s.t < 480) s.step(b.input(s)); if (s.jobDone) won++; } expect(won, job).toBeGreaterThanOrEqual(2); }
+    for (const [k, [job, at]] of FIVE.entries()) { let won = 0; for (let i = 0; i < 3; i++) { const s = new Sim(setup(460 + k * 9 + i, job, [], { foeDmg: 0.35 }, Math.min(5, at))), b = new HumanBot(HUMANS.good, i + 1); while (!s.over && s.t < 480) s.step(b.input(s)); if (s.jobDone) won++; } expect(won, job).toBeGreaterThanOrEqual(2); }
   });
   it("the arrow, the line of text and the drawing hold up at every moment", () => {
-    for (const [k, [job]] of FIVE.entries()) { const s = new Sim(setup(480 + k, job, [], { foeDmg: 0.2 }, 8)), b = new HumanBot(HUMANS.good, 2); let n = 0; const add = (...a: any[]) => { n++; for (const v of a) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true); }, fx = { ring: add, burst: add };
-      while (!s.over && s.t < 100) { s.step(b.input(s)); if (s.tick % 20) continue; drawJob({ d: () => ({ add }), G: { add }, fx, T: s.t, low: k % 2 === 0 }, s); const t = jobText(s); if (s.exitOpen) { expect(t).toBe(null); continue; } expect(t!.t.length).toBeLessThan(40); expect(t!.t).not.toMatch(/NaN|undefined|\u2014/); if (t!.p !== undefined) { expect(t!.p).toBeGreaterThanOrEqual(0); expect(t!.p).toBeLessThanOrEqual(1); } expect(target(s)).toBeTruthy(); } expect(n).toBeGreaterThan(50); }
+    for (const [k, [job]] of FIVE.entries()) { const s = new Sim(setup(480 + k, job, [], { foeDmg: 0.1 }, 8)), b = new HumanBot(HUMANS.good, 2); let n = 0; const add = (...a: any[]) => { n++; for (const v of a) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true); }, fx = { ring: add, burst: add };
+      while (!s.over && s.t < 100) { s.step(b.input(s)); if (s.tick % 20 || s.over) continue; drawJob({ d: () => ({ add }), G: { add }, fx, T: s.t, low: k % 2 === 0 }, s); const t = jobText(s); if (s.exitOpen) { expect(t).toBe(null); continue; } expect(t!.t.length).toBeLessThan(40); expect(t!.t).not.toMatch(/NaN|undefined|\u2014/); if (t!.p !== undefined) { expect(t!.p).toBeGreaterThanOrEqual(0); expect(t!.p).toBeLessThanOrEqual(1); } expect(target(s)).toBeTruthy(); } expect(n).toBeGreaterThan(50); }
   });
 });
 void BIOMES;

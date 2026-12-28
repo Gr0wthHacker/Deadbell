@@ -247,7 +247,7 @@ export class HumanBot {
     if (js) return { x: js.x, y: js.y, k: "j" + js.k + js.foe + Math.round(js.x / 3) + "," + Math.round(js.y / 3), stay: js.k === "marked" || js.k === "boss" ? reach : js.k === "nest" ? Math.min(6, reach) : js.k === "vault" && js.on ? 4 : js.k === "cell" ? 0.6 : 1.2 };
     if (s.job === "gather" || s.job === "endless") {
       let h: (typeof s.haz)[number] | null = null, hd = 1e9; for (const q of s.haz) if (q.k !== "wall" && q.k !== "hydrant" && ((q.k === "car" ? q.st < 3 : q.k === "cable" ? q.charge > 12 : !q.st)) && ok("h" + q.i)) { const v = d(q); if (v < hd) { hd = v; h = q; } }
-      if (h && (s.job === "gather" || s.t % 40 < 24)) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 8.5 : 7 };
+      if (h && (s.job === "gather" ? s.quietT < 25 : s.t % 40 < 24)) return { x: h.x, y: h.y, k: "h" + h.i, stay: h.k === "car" ? 8.5 : 7 }; // nobody comes to a quiet street: go and find them
     }
     if (cache) return { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 };
     const gs = s.zone.gathers, q = gs[Math.floor(s.t / 16) % Math.max(1, gs.length)] ?? e; return { x: q.x, y: q.y, k: "g" + q.x, stay: 2.5 };

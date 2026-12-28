@@ -534,29 +534,34 @@ class Face: pass
 
 
 def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.0, nlen=1.0, hump=0.0, lids=(0.0108, 0.0074), tilt=0.0, eye=0.0215, iris="#6b4a26", lips="#9c4a40", full=1.0,
-         mw=0.0275, smile=0.0, smirk=0.0, age=0.0, tired=0.0, hair=None, hairline=0.062, stubble=None, soot=0.0, gaze=(0, 0), brows=None, bshape=(0.0, 0.0, 0.0), bthick=1.0, blush=1.0, fine=0.61, bags=0.0, ears=True, lash="#1c120e", narrow=0.0, lift=1.0):
+         mw=0.0275, smile=0.0, smirk=0.0, age=0.0, tired=0.0, hair=None, hairline=0.062, stubble=None, soot=0.0, gaze=(0, 0), brows=None, bshape=(0.0, 0.0, 0.0), bthick=1.0, blush=1.0, fine=0.61, bags=0.0, ears=True, lash="#1c120e", narrow=0.0, lift=1.0,
+         proj=1.0, wing=1.0, tip=1.0, tipup=0.0, bridge=1.0, bend=0.0, square=0.0, drop=0.0, ew=1.0, uneven=0.0, sunk=1.0, freckles=0.0, scars=(), lashw=1.0):
     """A head laid out by hand: rings of points round the eyes and lips, a finer mesh at the nose, a coarser one behind.
-    Sits where head() puts it. Lengths are in head units (s = 1)."""
+    Sits where head() puts it. Lengths are in head units (s = 1).
+    The nose: proj how far it stands out, wing its width at the nostrils, tip, tipup, bridge and bend. The jaw: square puts corners on it, drop makes the chin longer. ew widens the eyes, uneven lifts one brow over the other."""
     c = ch.J[4] + V([0, 0.105 * s, 0.022 * s])
     F = Face(); F.c, F.s = c, s
     ab = lambda p: np.abs(p * V([1, 0, 0])) + p * V([0, 1, 1])
-    EX, EY, EZ = 0.0338 * (0.5 + 0.5 * w), 0.006, 0.0635; EA = 0.0192
+    EX, EY, EZ = 0.0338 * (0.5 + 0.5 * w), 0.006, 0.0635; EA = 0.0192 * ew
     e0 = V([EX, EY, EZ])
     ny = -0.027 - 0.006 * (nlen - 1) * 4
     body = U(ell((0, 0.03, -0.012), (0.083 * w, 0.092, 0.098)), ell((0, -0.03, 0.02), (0.063 * w, 0.078, 0.066)), k=0.05)
-    body = U(body, cone((0.050 * jaw, -0.055, 0.004), (0.014 * chin, -0.098, 0.06), 0.021, 0.017), k=0.03)
-    body = U(body, ell((0, -0.1, 0.066), (0.019 * chin, 0.0155, 0.0155)), k=0.02)
+    body = U(body, cone((0.050 * jaw, -0.055, 0.004), (0.014 * chin, -0.098 - drop, 0.06), 0.021, 0.017), k=0.03)
+    if square: body = U(body, ell((0.0535 * jaw, -0.064 - drop * 0.5, 0.012), V([0.016, 0.019, 0.022]) * (0.7 + 0.45 * square)), k=0.022)
+    body = U(body, ell((0, -0.1 - drop, 0.066), (0.019 * chin, 0.0155, 0.0155)), k=0.02)
     body = U(body, ell((0.044 * w, -0.021, 0.054), V([0.022, 0.018, 0.019]) * cheek, (0, 30, 0)), k=0.03)
     body = U(body, cone((0.013, 0.031, 0.0835), (0.054 * w, 0.033, 0.063), 0.0105 * brow, 0.010), k=0.02)
-    body = U(body, ell((0, -0.063, 0.0655), (0.031, 0.026, 0.024)), k=0.026)
+    body = U(body, ell((0, -0.063, 0.0645), (0.029, 0.025, 0.0225)), k=0.026)
     body = sub(body, ell((0.036, 0.004, 0.1), (0.0245, 0.0155, 0.0205), (0, 14, 0)), k=0.02)
-    body = sub(body, ell((0.056 * w, -0.066, 0.078), (0.02, 0.028, 0.017 + 0.005 * narrow)), k=0.034)
-    body = U(body, cone((0, 0.028, 0.0865), (0, ny + 0.006, 0.1055 + 0.003 * nose), 0.0068 * nose, 0.0095 * nose), k=0.012)
-    if hump: body = U(body, ell((0, 0.004, 0.0985), (0.007, 0.012, 0.006 + 0.004 * hump)), k=0.01)
-    body = U(body, ell((0, ny, 0.1085 + 0.003 * nose), V([0.0125, 0.0108, 0.0115]) * nose), k=0.009)
-    body = U(body, ell((0.0128 * nose, ny - 0.0035, 0.0985), V([0.0078, 0.0076, 0.0112]) * nose), k=0.006)
+    body = sub(body, ell((0.056 * w, -0.066, 0.078), V([0.02, 0.028, 0.017 + 0.005 * narrow]) * (0.55 + 0.45 * sunk)), k=0.034)
+    body = U(body, cone((0.0022 * bridge, 0.026, 0.0835), (0.003 * bridge, ny + 0.007, 0.0985 + 0.0045 * proj), 0.0068 * nose * bridge, 0.0082 * nose), k=0.012)
+    if hump: body = U(body, ell((0, 0.004, 0.0945 + 0.002 * proj), (0.0072 * bridge, 0.013, 0.006 + 0.004 * hump)), k=0.01)
+    body = U(body, ell((0, ny + tipup, 0.1010 + 0.0050 * proj), V([0.0112, 0.0092, 0.0095]) * nose * tip), k=0.008)
+    body = U(body, ell((0.0122 * nose * wing, ny - 0.003 + tipup * 0.4, 0.0945 + 0.002 * proj), V([0.0076 * (0.6 + 0.4 * wing), 0.0074, 0.0108]) * nose), k=0.0055)
     body = U(body, ell(e0, eye * 1.085), k=0.007)
-    f = lambda p: body(ab(p))
+    def f(p):
+        if bend: p = p + V([1.0, 0, 0]) * (bend * gauss(p[:, 1], ny + 0.012, 0.018) * ss(0.075, 0.095, p[:, 2]))[:, None]
+        return body(ab(p))
     org = V([0, -0.012, 0.0])
     ct, st = math.cos(tilt), math.sin(tilt)
     my = -0.0625
@@ -592,13 +597,13 @@ def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.
         d -= 0.0012 * gauss(x, 0, 0.0028) * gauss(y, my + 0.017, 0.007) * fr                   # philtrum
         d -= 0.0010 * gauss(np.abs(x), mw * 1.12, 0.0055) * gauss(yy, 0.0005 + 0.004 * smile, 0.005) * fr   # corners
         t = np.clip((-0.026 - y) / 0.04, 0, 1); lx = 0.021 + 0.019 * t ** 0.8                  # cheek fold
-        d -= (0.0008 + 0.0021 * age + 0.001 * max(smile, 0)) * gauss(np.abs(x), lx, 0.0035) * ss(-0.024, -0.034, y) * ss(-0.074, -0.06, y) * fr
+        d -= (0.0004 + 0.0021 * age + 0.0008 * max(smile, 0)) * gauss(np.abs(x), lx, 0.0035) * ss(-0.024, -0.034, y) * ss(-0.074, -0.06, y) * fr
         if age:
             for k in (0.052, 0.062, 0.071): d -= 0.0012 * age * gauss(y + 0.05 * np.abs(x) ** 1.5, k, 0.0026) * ss(0.05, 0.03, np.abs(x)) * fr
             for k in (-0.4, 0.0, 0.4): d -= 0.0014 * age * gauss(b - k * (a - 0.02), 0.0, 0.0017) * ss(0.022, 0.026, a) * ss(0.044, 0.034, a) * fr
             d -= 0.0014 * age * gauss(np.abs(x), 0.0055, 0.0018) * gauss(y, 0.034, 0.008) * fr
-        d -= 0.0052 * gauss(np.abs(x), 0.0088 * nose, 0.0034 * nose) * gauss(y, ny - 0.0092, 0.0026) * ss(0.08, 0.09, z)      # nostrils
-        d -= 0.0011 * gauss(np.abs(x), 0.0225 * nose, 0.0026) * gauss(y, ny - 0.001, 0.008) * fr
+        d -= 0.0052 * gauss(np.abs(x), 0.0082 * nose * wing, 0.0034 * nose * wing) * gauss(y, ny - 0.0088 + tipup * 0.6, 0.0026) * ss(0.078, 0.088, z)      # nostrils
+        d -= 0.0011 * gauss(np.abs(x), 0.0212 * nose * wing, 0.0026) * gauss(y, ny - 0.001, 0.008) * fr
         return d
 
     # points: rings first, then fill
@@ -699,21 +704,23 @@ def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.
     # paint
     x, y, z = v.T; ax = np.abs(x); fr = ss(0.02, 0.045, z); sk = hexc(skin)
     col = np.tile(sk, (len(v), 1)) * (0.97 + 0.06 * vnoise(v, 30, 7))[:, None]
-    red = (0.12 * gauss(ax, 0.046, 0.02) * gauss(y, -0.022, 0.018) + 0.2 * gauss(ax, 0, 0.014) * gauss(y, ny, 0.013) + 0.08 * gauss(y, -0.1, 0.014) * gauss(ax, 0, 0.02)) * fr * blush
+    red = (0.12 * gauss(ax, 0.046, 0.02) * gauss(y, -0.022, 0.018) + 0.09 * gauss(ax, 0, 0.014) * gauss(y, ny, 0.013) + 0.06 * gauss(y, -0.1, 0.014) * gauss(ax, 0, 0.02)) * fr * blush
     col *= 1 - red[:, None] * V([0.1, 1, 0.95])
     g, b, a = lid_g(x, y)
-    so = (0.2 + 0.18 * tired) * gauss(g, 0.007, 0.008) * fr * np.where(b > 0, 1, 0.75 + tired)
+    so = (0.13 + 0.18 * tired) * gauss(g, 0.007, 0.008) * fr * np.where(b > 0, 1, 0.75 + tired)
     col *= 1 - so[:, None] * V([0.75, 1.0, 0.85])
     col *= (1 + 0.07 * gauss(ax, 0.044, 0.014) * gauss(y, -0.008, 0.01) + 0.08 * gauss(ax, 0, 0.006) * gauss(y, -0.004, 0.03) * fr + 0.05 * gauss(y, 0.05, 0.02) * gauss(ax, 0, 0.04))[:, None]
     ln = -relief(v); col *= np.clip(1 - 95 * np.clip(ln, 0, 0.004), 0.55, 1)[:, None]
-    col *= (1 - 0.12 * gauss(y, ny - 0.0125, 0.004) * gauss(ax, 0, 0.011) * fr)[:, None]
-    no = gauss(ax, 0.0088 * nose, 0.004 * nose) * gauss(y, ny - 0.0095, 0.0032) * ss(0.078, 0.09, z); col *= 1 - 0.75 * no[:, None]
+    col *= (1 - 0.05 * gauss(y, ny - 0.0125, 0.004) * gauss(ax, 0, 0.011) * fr)[:, None]
+    no = gauss(ax, 0.0082 * nose * wing, 0.004 * nose * wing) * gauss(y, ny - 0.0092 + tipup * 0.6, 0.0032) * ss(0.076, 0.088, z); col *= 1 - 0.6 * no[:, None]
     yy = y - mline(x); q = np.clip(1 - (x / mw) ** 2, 0, 1)
     up, lo = 0.0078 * full * q ** 0.75, 0.0112 * full * q ** 0.65
     lm = np.where(yy > 0, ss(1.25, 0.85, yy / np.maximum(up, 1e-4)), ss(1.2, 0.85, -yy / np.maximum(lo, 1e-4))) * (ax < mw) * fr * (q > 0.02)
     lc = hexc(lips) * np.where(yy > 0, 0.86, 1.08)[:, None] * (1 + 0.16 * gauss(yy, -0.0055 * full, 0.0022) * gauss(ax, 0.004, 0.009))[:, None]
     col = col * (1 - 0.88 * lm[:, None]) + lc * 0.88 * lm[:, None]
     ml = gauss(yy, 0, 0.0013) * ss(1.1, 0.96, ax / mw) * fr; col = col * (1 - 0.82 * ml[:, None]) + hexc("#2a100e") * 0.82 * ml[:, None]
+    if freckles:
+        t = freckles * ss(0.5, 0.72, vnoise(v, 150, 4)) * (gauss(ax, 0.034, 0.024) * gauss(y, -0.02, 0.014) + gauss(ax, 0, 0.012) * gauss(y, -0.012, 0.012)) * fr; col = col * (1 - 0.45 * t[:, None] * V([0.55, 0.9, 1.0]))
     if stubble:
         t = ss(-0.03, -0.05, y + 0.25 * np.maximum(0, ax - 0.03)) * ss(-0.03, 0.02, z) * (1 - lm) * 0.32; col = col * (1 - t[:, None]) + hexc(stubble) * t[:, None]
     if soot:
@@ -727,16 +734,16 @@ def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.
         col[b0:b0 + n_] = np.where(upl[:, None], hexc(lash), sk * V([0.72, 0.45, 0.42]))
         col[b0 + n_:b0 + 2 * n_] *= np.where(upl, 0.42, 0.8)[:, None]
     W = lambda p: c + np.asarray(p, float) * s
-    ch.add(W(v), tri, lambda _: col, "head", rough=lambda _: 0.62 - 0.22 * lm - 0.1 * gauss(ax, 0, 0.012) * fr, crease=180, kind="skin")
+    ch.add(W(v), tri, lambda _: col, "head", rough=lambda _: 0.62 - 0.1 * lm - 0.08 * gauss(ax, 0, 0.012) * fr, emis=0.055, crease=180, kind="skin")
     F.P = lambda x, y, z: W(V([x, y, z])); F.W = W
     F.at = lambda x, y, up=0.0: W(front([[x, y]])[0] + V([0, 0, up]))
     F.on = lambda dx, dy, dz, up=0.0: W((lambda d: trace(f, org[None], d[None])[0] + d * up)(V([dx, dy, dz], float) / np.linalg.norm([dx, dy, dz])))
     # eyes
     for sg in (1, -1):
-        R = [0.001, 0.215, 0.225, 0.44, 0.455, 0.52, 0.545, 1.3]; n = 11; S = hexc("#f1e9dc"); I = hexc(iris)
+        R = [0.001, 0.215, 0.225, 0.455, 0.47, 0.53, 0.56, 1.3]; n = 11; S = hexc("#f1e9dc"); I = hexc(iris)
         A = np.linspace(0, 2 * math.pi, n, endpoint=False); gx, gy = gaze; M = rotm(-gy * 57.3, gx * 57.3, 0)
         G = np.array([[M @ V([math.sin(r) * math.sin(q), math.sin(r) * math.cos(q), math.cos(r) + (0.035 if r < 0.5 else 0)]) * eye + e0 * V([sg, 1, 1]) for q in A] for r in R])
-        cc = np.array([[hexc("#0d0908") if r < 0.22 else (I * (0.72 if r < 0.3 else 1.18) * (1 - 0.42 * math.cos(q)) if r < 0.46 else I * 0.28 if r < 0.52 else S * (1 - 0.32 * max(0, math.cos(q)) - 0.1 * (r > 0.8))) for q in A] for r in R])
+        cc = np.array([[hexc("#0d0908") if r < 0.22 else (I * (0.72 if r < 0.3 else 1.18) * (1 - 0.42 * math.cos(q)) if r < 0.471 else I * 0.28 if r < 0.531 else S * (1 - 0.32 * max(0, math.cos(q)) - 0.1 * (r > 0.8))) for q in A] for r in R])
         sheet(ch, W(G.reshape(-1, 3)).reshape(G.shape), np.clip(cc, 0, 1), "head", closed=True, wear=0, ref=W(e0 * V([sg, 1, 1])), rough=0.12, crease=180)
         for (ox, oy, r) in ((-0.25, 0.17, 0.1),):
             d = V([ox + gx * 0.6, oy + gy * 0.6, 0]); d[2] = math.sqrt(1 - d[0] ** 2 - d[1] ** 2); p = W(e0 * V([sg, 1, 1]) + d * eye * 1.045)
@@ -746,22 +753,24 @@ def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.
             ch.add(vv, ff, "#fffaf0" if r > 0.08 else "#c9c4bb", "head", rough=0.2, emis=0.9 if r > 0.08 else 0.35, crease=180)
         # upper lashes: a thin dark line with a wing at the outer corner
         t = np.linspace(0.12, math.pi - 0.25, 9); xy = lidxy(t, 0.0006) * V([sg, 1.0]); p = front(xy) + V([0, 0, 0.0003]); p[0] += V([sg * 0.0022, 0.001, -0.0012])
-        pipe(ch, W(p), [0.0005 * s] + [0.0013 * s] * 5 + [0.0006 * s], lash, "head", seg=3, n=9, kind="hair", rough=0.6)
+        pipe(ch, W(p), [0.0005 * s] + [0.0015 * s * lashw] * 5 + [0.0007 * s * lashw], lash, "head", seg=3, n=9, kind="hair", rough=0.6)
     if brows:
         ib, mb, ob = bshape
         for sg in (1, -1):
-            K = [(0.011, 0.0265 + ib), (0.024, 0.0325 + mb), (0.040, 0.0345 + mb * 0.8 + ob * 0.3), (0.0555, 0.0275 + ob)]
+            up_ = uneven * (1 if sg > 0 else -0.35); K = [(0.011, 0.0265 + ib + up_ * 0.3), (0.024, 0.0325 + mb + up_), (0.040, 0.0345 + mb * 0.8 + ob * 0.3 + up_), (0.0555, 0.0275 + ob + up_ * 0.6)]
             B_ = curve([[sg * a_, b_] for a_, b_ in K], 13)
             for i in range(3):
                 a0, a1 = B_[max(0, i * 4 - (i > 0))], B_[min(12, i * 4 + 6)]; off = V([0, -0.0014 + 0.0016 * (i % 2)]); md = (a0 + a1) / 2 + V([0, 0.0010])
                 q = front([a0 + off, md + off * 0.4, a1 + V([0, 0.0006])]) + V([0, 0, 0.0007]); th = bthick * (1.0 - 0.18 * i)
                 lock(ch, W(q), 0.0044 * s * th, 0.0026 * s, brows, "head", n=4, seg=4, k=0.9 + 0.12 * (i % 2), tip=0.1, root=0.55)
+    for q in scars:     # a pale line where a cut has healed: points on the face, right side negative
+        p = front(curve(q, 6)) + V([0, 0, 0.0002]); pipe(ch, W(p), [0.0004 * s, 0.0014 * s, 0.0016 * s, 0.0012 * s, 0.0004 * s], np.clip(sk * V([1.12, 1.0, 0.98]) * lift + 0.05, 0, 1), "head", seg=3, n=6, kind="skin", rough=0.5, caps=(False, False))
     if ears:
         for sg in (1, -1):
             o = V([sg * 0.0815 * w, -0.004, -0.008]); R_ = (0, sg * 24, sg * -6)
             er = U(ell(o, (0.0082, 0.0245, 0.0165), R_), cone(o + V([sg * 0.005, 0.018, 0.006]), o + V([sg * 0.012, 0.02, -0.008]), 0.0042, 0.005), cone(o + V([sg * 0.012, 0.02, -0.008]), o + V([sg * 0.013, -0.004, -0.015]), 0.005, 0.0045), cone(o + V([sg * 0.013, -0.004, -0.015]), o + V([sg * 0.004, -0.024, 0.002]), 0.0045, 0.006), k=0.005)
             er = sub(er, ell(o + V([sg * 0.0125, 0.002, 0.0]), (0.0052, 0.0125, 0.007), R_), k=0.004)
-            vv, q = nets(er, 0.0034); vv, t = reduce_mesh(vv, q, 146, 2); hol = np.exp(-(((vv - o - V([sg * 0.006, 0.0, 0.0])) / V([0.005, 0.014, 0.008])) ** 2).sum(1))
+            vv, q = nets(er, 0.0034); vv, t = reduce_mesh(vv, q, 108, 2); hol = np.exp(-(((vv - o - V([sg * 0.006, 0.0, 0.0])) / V([0.005, 0.014, 0.008])) ** 2).sum(1))
             cc = sk * (1 - 0.45 * hol)[:, None] * V([1.02, 0.9, 0.88]); ch.add(W(vv), t, lambda _: cc, "head", rough=0.6, crease=120, kind="skin")
     # neck
     a, bb = W(V([0, -0.055, -0.006])), ch.J[3] + V([0, -0.045, -0.004])
@@ -783,47 +792,62 @@ def lock(ch, pts, w, th, col, bind="head", n=6, seg=4, out=None, tip=0.12, root=
 
 
 # ------------------------------------------------------------------ hands
-def hands(ch, side, col, s=1.0, curl=0.55, glove=True, cuff=None, trim=None, seam=None, spread=1.0):
-    """palm, thumb and four bent fingers. Holds a grip in the same place as hand()"""
-    o = 7 if side > 0 else 10
+GRIP_AT = (0.062, 0.006)     # the middle of a grip in hands(), before the palm is set: along the hand from the wrist, and out of the palm. Times the hand's size
+GRIP_DEEP = 0.028     # m from the line of the forearm to the middle of what any hand holds. DEEP in src/render/holds.ts is the same number
+
+
+def hands(ch, side, col, s=1.0, glove=True, trim=None, hold=None, nails=None):
+    """a hand closed round a grip 3 to 4 cm thick that runs across the palm at GRIP_AT, from the little finger up past the thumb. hold: 1 shut, 0 slack. Returns P(along, toward the thumb, out of the palm)"""
+    o = 7 if side > 0 else 10; hold = (1.0 if side < 0 else 0.72) if hold is None else hold
     w, e = ch.J[o], ch.J[o - 1]
     d = (w - e) / np.linalg.norm(w - e)
     f = V([0, 0, 1.0]) - d * d[2]; f /= np.linalg.norm(f)
     inn = np.cross(d, f)
     if inn[0] * side > 0: inn = -inn
-    P = lambda a, b, c_: w + (d * a + f * b + inn * c_) * s
+    sh = GRIP_DEEP / s - GRIP_AT[1]; P = lambda a, b, c_: w + (d * a + f * b + inn * (c_ + sh * ss(-0.005, 0.042, a))) * s     # big hands and small ones hold a thing in the same place
     base = hexc(col); kind = "leather" if glove else "skin"
-    dark = base * V([0.7, 0.66, 0.64])
+    dark = base * V([0.7, 0.66, 0.64]); M = np.stack([d, f, inn], 1)
 
     def paint(v):
-        q = (v - w) @ np.stack([d, f, inn], 1) / s
+        q = (v - w) @ M / s; q[:, 2] -= sh * ss(-0.005, 0.042, q[:, 0])
         c = base * (0.95 + 0.1 * vnoise(v, 40, 3))[:, None]
-        kn = gauss(q[:, 0], 0.08, 0.009) * ss(0.004, -0.008, q[:, 2]); c = c * (1 + 0.16 * kn)[:, None]
-        return c * (1 - 0.22 * ss(0.0, 0.022, q[:, 2]))[:, None]
-    # palm: rings from the wrist to the knuckles
-    rows = [(-0.02, 0.0, 0.0285, 0.025), (0.022, 0.001, 0.036, 0.021), (0.045, 0.001, 0.0425, 0.0195), (0.066, 0.0, 0.043, 0.0175), (0.08, -0.001, 0.040, 0.0135), (0.087, -0.001, 0.034, 0.007)]
+        kn = gauss(q[:, 0], 0.082, 0.009) * ss(-0.016, -0.028, q[:, 2]); c = c * (1 + 0.2 * kn)[:, None]
+        web = ss(0.066, 0.08, q[:, 0]) * ss(-0.02, -0.03, q[:, 2]) * (0.5 - 0.5 * np.cos((q[:, 1] - 0.0002) / 0.0208 * 2 * math.pi)); c = c * (1 - 0.2 * web)[:, None]      # between the knuckles
+        return c * (1 - 0.2 * np.exp(-(np.hypot(q[:, 0] - GRIP_AT[0], q[:, 2] - GRIP_AT[1]) / 0.022) ** 2))[:, None] * (1.0 if glove else V([1.05, 0.98, 0.95]))
+    # palm: rings from the wrist to the knuckles, leaning back so that the grip has room. along, out of the palm, half width, half thickness
+    rows = [(-0.02, 0.0, 0.0275, 0.0245), (0.014, -0.004, 0.034, 0.021), (0.038, -0.0135, 0.0425, 0.017), (0.062, -0.0225, 0.0445, 0.0145), (0.080, -0.0235, 0.0425, 0.0135), (0.092, -0.0175, 0.036, 0.008)]
     T = np.linspace(0, 2 * math.pi, 10, endpoint=False); G = []
-    for a, b, rb, rc in rows:
-        sg = np.sign(np.cos(T)) * np.abs(np.cos(T)) ** 0.8; k = 0.0035 * ss(0.05, 0.08, V([a]))[0] * np.cos((sg * rb) / 0.021 * 2 * math.pi + 3.1) * (np.sin(T) < 0)
-        G.append([P(a, b + q * rb, 0.003 + (rc + kk) * r_) for q, r_, kk in zip(sg, np.sin(T), k)])
+    for a, c0, rb, rc in rows:
+        sg = np.sign(np.cos(T)) * np.abs(np.cos(T)) ** 0.8; k = 0.0035 * (a > 0.05) * np.cos((sg * rb) / 0.021 * 2 * math.pi + 3.1) * (np.sin(T) < 0)
+        G.append([P(a + (0.004 * (1 - q * q) - 0.006 * max(0, -q)) * (a > 0.05), q * rb, c0 + (rc + kk) * r_) for q, r_, kk in zip(sg, np.sin(T), k)])
     sheet(ch, G, paint, o, closed=True, caps=(True, True), ref=None, wear=0.6, kind=kind, rough=0.72, crease=80); ch.parts[-1]["keep"] = True
-    # fingers
+    big_ = 0.03 * max(0, 1 - 1.12 / s)      # a big hand closes further round the same grip
+    # fingers: closed and slack, and between them by hold
+    SHUT = V([(0.070, -0.0215), (0.0920, -0.0150), (0.0960, 0.0055), (0.0815, 0.0225), (0.0560, 0.0255)]); OPEN = V([(0.070, -0.0215), (0.0985, -0.0165), (0.1130, 0.0005), (0.1130, 0.0215), (0.0985, 0.0335)])
     for i in range(4):
-        b = (0.0315 - i * 0.0208); L = (0.94, 1.05, 1.0, 0.8)[i]; cu = curl + 0.1 * i; r = (0.0112, 0.0116, 0.011, 0.0098)[i]
-        p = V([0.064 - abs(i - 1.2) * 0.003, b, 0.003]); a = 0.12 + 0.25 * cu; pts = [p]
-        for ln, st_ in ((0.046, 0.8 * cu), (0.024, 0.85 * cu), (0.02, 0.3)):
-            p = p + V([math.cos(a) * ln * L, (b * 0.1 * spread) * ln * 10 * 0.12, math.sin(a) * ln * L]); pts.append(p); a += st_
-        q = [pts[0], pts[0] * 0.15 + pts[1] * 0.85, pts[1] * 0.75 + pts[2] * 0.25, pts[2] * 0.8 + pts[3] * 0.2, pts[3]]
-        rr = [r * 0.72, r * 1.06, r * 1.06, r * 0.98, r * 0.48]
-        def fc(v, r=r, q=q): 
-            j = np.exp(-(np.linalg.norm(v - P(*q[2]), axis=1) / (0.007 * s)) ** 2) + np.exp(-(np.linalg.norm(v - P(*q[3]), axis=1) / (0.006 * s)) ** 2)
-            return paint(v) * (1 - 0.12 * np.exp(-(np.linalg.norm(v - P(*q[0]), axis=1) / (0.014 * s)) ** 2) + 0.08 * j)[:, None]
-        pipe(ch, [P(*x) for x in q], [x * s for x in rr], fc, o, seg=5, ref=tuple(f), caps=(False, True), kind=kind, rough=0.72, crease=80)
-    th = [V([0.014, 0.02, 0.008]), V([0.034, 0.041, 0.014]), V([0.055, 0.054, 0.022]), V([0.072, 0.056, 0.031]), V([0.088, 0.052, 0.038])]
-    pipe(ch, [P(*x) for x in th], [0.0165 * s, 0.0165 * s, 0.0128 * s, 0.0125 * s, 0.0058 * s], paint, o, seg=6, ref=tuple(inn), caps=(False, True), kind=kind, rough=0.72, crease=80)
+        b = 0.0322 - i * 0.0214; L = (0.95, 1.05, 1.0, 0.86)[i]; h_ = float(np.clip(hold - 0.16 * (i == 0) + 0.06 * (i - 1.5) * (hold < 1), 0, 1)); r = (0.0113, 0.0118, 0.0112, 0.0099)[i]
+        K = SHUT * h_ + OPEN * (1 - h_); K[2:, 1] -= big_; K = K[0] + (K - K[0]) * V([L, 0.5 + 0.5 * L]); bb = b * V([1, 1.03, 1.02, 0.97, 0.93]) + 0.0008 * (i - 1.5)
+        q = [V([a, y, c_]) for (a, c_), y in zip(K, bb)]; q[0][0] -= abs(i - 1.2) * 0.003; q.insert(3, q[2] * 0.5 + q[3] * 0.5 + V([0.0022, 0, 0.0018]))
+        rr = [r * 0.75, r * 1.12, r * 1.08, r * 0.97, r * 1.02, r * 0.55]; Q = [P(*x) for x in q]
+
+        def fc(v, Q=Q):
+            j = lambda n, wd: np.exp(-(np.linalg.norm(v - Q[n], axis=1) / (wd * s)) ** 2)
+            c = paint(v) * (1 - 0.2 * j(0, 0.013) + 0.12 * j(2, 0.0125) + 0.08 * j(4, 0.011) - 0.1 * j(3, 0.008))[:, None]
+            if nails: t = j(5, 0.0085)[:, None] * 0.6; c = c * (1 - t) + hexc(nails) * t
+            return c
+        pipe(ch, Q, [x * s for x in rr], fc, o, seg=5, ref=tuple(f), caps=(False, True), kind=kind, rough=0.68, crease=85)
+    a0 = [V([0.004, 0.017, -0.004]), V([0.026, 0.035, 0.004]), V([0.047, 0.051, 0.013]), V([0.069, 0.0535, 0.0265]), V([0.089, 0.0450, 0.0345])]; a1 = [a0[0], a0[1], V([0.049, 0.054, 0.010]), V([0.073, 0.059, 0.019]), V([0.095, 0.055, 0.027])]
+    Q = [P(*(a * hold + b * (1 - hold) - V([0, 0, big_ * (i > 1)]))) for i, (a, b) in enumerate(zip(a0, a1))]
+
+    def tc(v):
+        c = paint(v); j = np.exp(-(np.linalg.norm(v - Q[3], axis=1) / (0.012 * s)) ** 2); c = c * (1 + 0.1 * j)[:, None]
+        if nails: t = np.exp(-(np.linalg.norm(v - Q[4], axis=1) / (0.0085 * s)) ** 2)[:, None] * 0.6; c = c * (1 - t) + hexc(nails) * t
+        return c
+    pipe(ch, Q, [0.0165 * s, 0.0180 * s, 0.0138 * s, 0.0132 * s, 0.0068 * s], tc, o, seg=6, ref=tuple(inn), caps=(False, True), kind=kind, rough=0.68, crease=85)
     if glove:
         t = hexc(trim) if trim else dark
-        pipe(ch, [P(-0.03, 0, 0.002), P(-0.018, 0, 0.0025), P(-0.004, 0, 0.003)], [(0.03 * s, 0.032 * s), (0.0355 * s, 0.0375 * s), (0.029 * s, 0.031 * s)], lambda v: np.tile(t, (len(v), 1)), o, seg=9, ref=tuple(f), caps=(False, False), kind="leather", crease=50)
+        pipe(ch, [P(-0.03, 0, 0.002), P(-0.018, 0, 0.0015), P(-0.002, 0, -0.001)], [(0.03 * s, 0.032 * s), (0.0355 * s, 0.0375 * s), (0.029 * s, 0.0325 * s)], lambda v: np.tile(t, (len(v), 1)), o, seg=9, ref=tuple(f), caps=(False, False), kind="leather", crease=50)
+    return P
 
 
 # ------------------------------------------------------------------ clothes

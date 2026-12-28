@@ -21,7 +21,7 @@ export interface LateState {
   lines: Throw[]; hooked: number; hookT: number; cut: number; /** when the next line may be thrown */ next: number; had: boolean;
   /** how clever a crowd is here: 0 on the first lines, 1 from about line 20 */ wit: number;
   /** seconds on one spot, and seconds within one block or so */ camp: { x: number; y: number; t: number }; loop: { x: number; y: number; t: number };
-  /** the way round to the player's other side, and whether it is worth taking */ side: Uint16Array; skip: Uint8Array; round: boolean; share: number; siegeAt: number; farAt: number; /** how often they have come for someone who stays */ calls: number; /** they gather out of sight and then come at once: how many wait, since when, and until when they run */ wait: number; since: number; rushTo: number; /** hunters in arm's reach of a fight, and when there last were enough of them */ close: number; closeAt: number; /** when a hunting party may next set out, and the dead counted then */ partyAt: number; fell: number; hunted: number;
+  /** the way round to the player's other side, and whether it is worth taking */ side: Uint16Array; skip: Uint8Array; round: boolean; share: number; siegeAt: number; farAt: number; /** how often they have come for someone who stays */ calls: number; /** they gather out of sight and then come at once: how many wait, since when, and until when they run */ wait: number; since: number; rushTo: number; /** hunters in arm's reach of a fight, and when there last were enough of them */ close: number; closeAt: number; /** when a hunting party may next set out, and the dead counted then */ partyAt: number; /** when the heavy ones may next come for someone who is winning */ heavyAt: number; fell: number; hunted: number; /** how loudly the street is being won, 0 to 1: unhurt, and putting them down fast. pace: put down a minute, of late */ bold: number; pace: number; sum: number;
   n: Partial<Record<FoeId, number>>; lights: Light[]; leaders: { id: number; d: number }[];
 }
 /** numbers of the eight */
@@ -32,8 +32,12 @@ export const L8 = {
   span: 3.4, lie: 1.7, up: 1.3, moths: 36, half: 0.36, dark: 1.6, shy: 0.55, snuff: 1.1,
   camp: 4.6, campFor: 12, loopR: 14, loopFor: 24,
 } as const;
-/** no more of these at once: past it, someone plain comes instead */
-export const MOST: Partial<Record<FoeId, number>> = { wether: 2, tether: 4, kettle: 6, stilt: 7, moth: L8.moths, snuffer: 5, waxer: 26, halves: 24 };
+/** no more of these at once: past it, someone plain comes instead. More than six who spit is rain, and nobody steps out of rain */
+export const MOST: Partial<Record<FoeId, number>> = { wether: 2, tether: 4, kettle: 6, stilt: 7, moth: L8.moths, snuffer: 5, waxer: 26, halves: 24, gob: 6 };
+/** kills a minute from which the street takes notice, and where it has seen enough */
+export const BOLD = { from: 60, full: 240, mid: 0.36 } as const;
+/** More come for someone who is winning loudly, fewer for someone who is hurt or hard pressed: 1 in the middle of it. How much more is up to the line, see climb.ts */
+export const answer = (s: Sim, k = 1): number => Math.max(0.35, 1 + s.cl.nerve * k * (s.late.bold - BOLD.mid));
 /** half of a Halves */
 const HALF: Foe = { ...FOES.halves, r: 0.32, dmg: 7, speed: 4.3, wind: 0.36, reach: 0.9, xp: 3, score: 8, cost: 1.4, heavy: 0.7 };
 const near2 = (a: number, b: number, r: number) => a * a + b * b < r * r;
@@ -41,7 +45,7 @@ const near2 = (a: number, b: number, r: number) => a * a + b * b < r * r;
 const lot = (id: number) => ((Math.imul(id, 2654435761) >>> 8) & 0xffff) / 65536;
 
 export function newLate(s: Sim): LateState {
-  const line = s.cfg.spec.line; return { lines: [], hooked: 0, hookT: 0, cut: 0, next: 0, had: false, wit: s.cfg.spec.play ? 0 : clamp((line - 3) / 17, 0, 1), camp: { x: s.x, y: s.y, t: 0 }, loop: { x: s.x, y: s.y, t: 0 }, side: new Uint16Array(s.w * s.h), skip: new Uint8Array(s.w * s.h), round: false, share: 0, siegeAt: 0, farAt: 0, calls: 0, wait: 0, since: 0, rushTo: 0, close: 0, closeAt: 0, partyAt: 24, fell: 0, hunted: 0, n: {}, lights: [], leaders: [] };
+  const line = s.cfg.spec.line; return { lines: [], hooked: 0, hookT: 0, cut: 0, next: 0, had: false, wit: s.cfg.spec.play ? 0 : clamp((line - 3) / 17, 0, 1), camp: { x: s.x, y: s.y, t: 0 }, loop: { x: s.x, y: s.y, t: 0 }, side: new Uint16Array(s.w * s.h), skip: new Uint8Array(s.w * s.h), round: false, share: 0, siegeAt: 0, farAt: 0, calls: 0, wait: 0, since: 0, rushTo: 0, close: 0, closeAt: 0, partyAt: 24, heavyAt: 30, fell: 0, hunted: 0, bold: BOLD.mid, pace: 0, sum: 0, n: {}, lights: [], leaders: [] };
 }
 /** how many come when this one is picked: a cloud of moths, one of most, none when there are enough */
 export function comes(s: Sim, k: FoeId): number { const most = MOST[k]; if (!most) return 1; const n = s.late.n[k] ?? 0, want = k === "moth" ? 6 : 1; if (n + want > most) return 0; s.late.n[k] = n + want; return want; }
@@ -56,7 +60,7 @@ export function stepLate(s: Sim) {
 /** who is here, who leads whom, and what shines */
 function scan(s: Sim) {
   const L = s.late, n: LateState["n"] = {}; let hunted = 0, wether = false, close = 0;
-  for (const f of s.foes) { if (f.dead) continue; if (f.led && (f.ledT -= 0.2) <= 0) f.led = false; if (f.st === St.hunt || f.st === St.wind) { hunted++; if (near2(f.x - s.x, f.y - s.y, 8.5)) close++; } if (!f.late) continue; n[f.k] = (n[f.k] ?? 0) + 1; if (f.k === "wether") wether = true; }
+  for (const f of s.foes) { if (f.dead) continue; if (f.led && (f.ledT -= 0.2) <= 0) f.led = false; if (f.st === St.hunt || f.st === St.wind) { hunted++; if (near2(f.x - s.x, f.y - s.y, 8.5)) close++; } if (!f.late && f.k !== "gob") continue; n[f.k] = (n[f.k] ?? 0) + 1; if (f.k === "wether") wether = true; }
   L.n = n; L.close = close; if (close > 3) L.closeAt = s.t; L.hunted = hunted; L.leaders.length = 0;
   if (wether) for (const w of s.foes) if (w.k === "wether" && !w.dead && w.st !== St.sleep && w.st !== St.idle && w.stun <= 0) {
     let q = 0; s.near(w.x, w.y, L8.led, (f) => { if (f === w || f.d.boss || f.k === "nest" || f.k === "marked" || f.k === "wether" || f.st === St.sleep) return; q++; if (!f.led && s.due("led", 0.5)) s.emit({ t: "led", x: f.x, y: f.y, id: f.id }); f.led = true; f.ledT = 0.9; f.ledBy = w.id; if (f.st === St.idle && w.st === St.hunt) { f.st = St.hunt; f.lost = 0; } }); w.act = q; L.leaders.push({ id: w.id, d: Math.sqrt((w.x - s.x) ** 2 + (w.y - s.y) ** 2) });
@@ -213,10 +217,13 @@ function crowds(s: Sim) {
   o.x += (s.x - o.x) * DT * 0.085; o.y += (s.y - o.y) * DT * 0.085; // the middle of where you have been: round a block it settles inside
   if (near2(o.x - s.x, o.y - s.y, L8.loopR)) o.t += DT; else if (o.t > 0) { o.t -= DT * 3; if (o.t <= 0) { o.t = 0; L.calls = 0; } }
   if (s.tick % 20 === 3) roundabout(s); if (s.tick % 10 === 6) muster(s);
+  if (s.tick % 10 === 0) { L.pace += ((s.kills - L.sum) * 180 - L.pace) / 60; L.sum = s.kills; L.bold = s.job === "boss" ? BOLD.mid : clamp((s.hp / s.maxHp - 0.65) / 0.3, 0, 1) * (0.35 + 0.65 * clamp((L.pace - BOLD.from) / (BOLD.full - BOLD.from), 0, 1)); }
   if (line < 4 || s.tick % 10 || s.tramAt > 0 || s.over || s.job === "boss" || s.job === "endless" || s.carry) return;
   const busy = s.jb.hold || s.jb.cart || s.jb.pit || s.sites.some((q) => q.k === "vault" && q.on === 1 && !q.done) ? 2.5 : 1, late = o.t > L8.loopFor * busy && line >= 5, held = c.t > L8.campFor * busy;
   // whoever puts them down fast, and loudly, is worth a detour: a party of those standing about sets out, gathers, and comes
-  if (line >= 5 && s.t > L.partyAt) { const n = s.kills - L.fell; L.fell = s.kills; L.partyAt = s.t + 4; if (n >= 1 && L.hunted < 6 && s.quietT < 5 && s.horde.st !== 1 && s.horde.st !== 3 && s.hp > s.maxHp * 0.35) { L.partyAt = s.t + (15 - 5 * L.wit) * busy; call(s, 12 + 18 * L.wit, false); } }
+  if (line >= 5 && s.t > L.partyAt) { const n = s.kills - L.fell; L.fell = s.kills; L.partyAt = s.t + 4; if (n >= 1 && L.hunted < 6 && s.quietT < 5 && s.horde.st !== 1 && s.horde.st !== 3 && s.hp > s.maxHp * 0.35) { L.partyAt = s.t + ((15 - 5 * L.wit) * busy) / answer(s, 0.6); call(s, (12 + 18 * L.wit) * answer(s), false); } }
+  // someone unhurt who puts them down by the dozen gets the ones that take some thought: two who spit, and one who will not be pushed
+  if (line >= 5 && s.t > L.heavyAt && L.bold > 0.55 && s.cl.nerve > 0 && s.foes.length < 170 && s.horde.st !== 1) { L.heavyAt = s.t + (busy > 1 ? 32 : 20) - 4 * L.wit; const e = far(s, s.mag === 2); if (e) { const ks: FoeId[] = ["slab", "gob", "listener"]; if (line >= 11) ks.push("kettle"); if (line >= 13) ks.push("stilt"); if (line >= 9) ks.push("tether"); for (const k of ["gob", "gob", s.rng.pick(ks), s.rng.pick(ks), ...(line >= 9 ? [s.rng.pick(ks)] : [])] as FoeId[]) { const f = comes(s, k) ? s.addFoe(k, e.x + s.rng.range(-1, 1), e.y + s.rng.range(-1, 1), St.hunt) : null; if (f) { s.settle(f, e.x, e.y); f.brisk = 8; } } s.emit({ t: "twosides", x: e.x, y: e.y }); } }
   if (!late && !held) return; const more = 1 + 0.4 * Math.min(8, L.calls);
   if (s.t > L.farAt) { L.farAt = s.t + (17 - 6 * L.wit) * busy; L.calls++; call(s, (7 + 8 * L.wit) * more * s.cl.crowd); }
   if (s.t > L.siegeAt && s.foes.length < 200 && ((held && L.hunted > 2 && shut(s)) || L.calls > 2)) { const e = far(s, s.mag === 2); if (e) { L.siegeAt = s.t + ((18 - 6 * L.wit) * busy) / Math.min(2, more); const ks: FoeId[] = ["slab", "slab", "gob"]; if (line >= 11) ks.push("kettle", "kettle"); if (line >= 13) ks.push("stilt"); const k = s.rng.pick(ks), n = k === "gob" ? 2 : 1; for (let i = 0; i < n; i++) { const f = s.addFoe(k, e.x + i * 0.6, e.y, St.hunt); if (!f) break; s.settle(f, e.x, e.y); f.brisk = 9; if (!i) s.emit({ t: "siege", x: f.x, y: f.y, k, id: f.id }); } } }

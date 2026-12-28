@@ -51,7 +51,7 @@ describe("in the street", () => {
   it("knows what each one covers", () => { const s = stage(), h = { ...s.haz[0], x: 10, y: 10, r: 0, cells: [1, 2, 3] }; expect(area(h, "drum", 1.25).r).toBeCloseTo(6.5); const f = area(h, "fall", 1); expect([f.r, f.x, f.l]).toEqual([0, 11.8, 1.8]); });
   it("sets off exactly the one that was asked for, and the record replays the same", () => {
     const run = (tape?: string) => {
-      const s = new Sim(setup(10, "power", [], {}, 3)), rec = new Recorder(), feed = tape ? readInputs(tape) : null, blown: number[] = []; const p = new Picker(); let wait = 0;
+      const s = new Sim(setup(13, "power", [], {}, 3)), rec = new Recorder(), feed = tape ? readInputs(tape) : null, blown: number[] = []; const p = new Picker(); let wait = 0;
       for (let t = 0; t < 1500 && !s.over; t++) {
         let i = { ...NO_INPUT }; if (feed) { const v = feed.next(); if (v.done) break; i = v.value; } else if (s.draft) i.pick = 1; else {
           i = { ...NO_INPUT, dir: (t >> 6) * 13 & 63, mag: 2 }; const l = spots(s), c = p.run(l, s.hint, l.length > 1 ? { k: "one", i: l[l.length - 1].i } : null, 1 / 30); if (c && !wait) { i.pick = 7; i.aim = c.i + 2; wait = 60; } else if (wait) wait--; }

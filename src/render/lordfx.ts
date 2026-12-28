@@ -69,8 +69,8 @@ interface Tones { tone(o: { f0: number; f1?: number; dur: number; vol: number; t
 export function lordSound(a: Tones, set: string) {
   const rise = (f: number[], type: OscillatorType, vol = 0.12) => f.forEach((v, i) => a.tone({ f0: v, dur: 0.9 - i * 0.1, vol, type, delay: i * 0.13, attack: 0.03 })); switch (set) {
     case "ember": a.gust({ f0: 160, f1: 1500, dur: 1.0, vol: 0.4, attack: 0.5 }); a.tone({ f0: 55, f1: 82, dur: 1.3, vol: 0.4, attack: 0.3 }); a.gust({ f0: 3200, f1: 400, dur: 0.5, vol: 0.35, delay: 0.85 }); rise([147, 220], "sawtooth", 0.05); break;
-    case "tide": a.gust({ f0: 300, f1: 900, dur: 1.2, vol: 0.32, attack: 0.6 }); a.gust({ f0: 1400, f1: 260, dur: 0.8, vol: 0.3, delay: 0.7 }); rise([196, 247, 330, 392], "sine", 0.13); break;
-    case "thorn": for (let i = 0; i < 6; i++) a.gust({ f0: 2600 - i * 260, f1: 700, dur: 0.07, vol: 0.22, delay: i * 0.12 }); a.tone({ f0: 98, f1: 131, dur: 1.2, vol: 0.3, attack: 0.3 }); rise([262, 311, 392], "triangle", 0.1); break;
+    case "tide": a.gust({ f0: 300, f1: 900, dur: 1.2, vol: 0.32, attack: 0.6 }); a.gust({ f0: 1400, f1: 260, dur: 0.8, vol: 0.3, delay: 0.7 }); rise([196, 233, 330, 392], "sine", 0.13); break;
+    case "thorn": for (let i = 0; i < 6; i++) a.gust({ f0: 2600 - i * 260, f1: 700, dur: 0.07, vol: 0.22, delay: i * 0.12 }); a.tone({ f0: 98, f1: 131, dur: 1.2, vol: 0.3, attack: 0.3 }); rise([262, 294, 392], "triangle", 0.1); break;
     case "storm": a.gust({ f0: 5200, f1: 900, dur: 0.16, vol: 0.5, delay: 0.82 }); a.tone({ f0: 90, f1: 30, dur: 1.0, vol: 0.6, delay: 0.84 }); a.gust({ f0: 420, f1: 120, dur: 1.3, vol: 0.4, delay: 0.88 }); rise([220, 233], "sawtooth", 0.04); break;
     case "dawn": rise([262, 330, 392, 523, 659], "triangle", 0.12); a.tone({ f0: 131, dur: 1.6, vol: 0.22, attack: 0.2 }); break;
     case "hollow": a.gust({ f0: 520, f1: 760, dur: 1.5, vol: 0.26, attack: 0.8 }); a.tone({ f0: 208, f1: 196, dur: 1.6, vol: 0.14, attack: 0.5 }); a.tone({ f0: 311, f1: 294, dur: 1.6, vol: 0.1, attack: 0.6, delay: 0.1 }); a.tone({ f0: 1245, dur: 1.2, vol: 0.05, delay: 0.85 }); break; }

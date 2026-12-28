@@ -144,8 +144,8 @@ def pallor(skin, seed=0, spot="#6d6a86", amt=0.3, vein=0.22):
     return g
 
 
-def face(c, skin, s=1.18, gape=0.6, jaw=1.0, w=1.0, sad=0.0, nose=1.0, eyes=GLOW, tris=900, lo=150, off=(0, 0, 0), rot=(0, 0, 0), nk=1.0, teeth=(6, 5), seed=0, stubble=None, beard=None, scalp=None, spot="#6d6a86", ears=1.0, extra=None, cut=None, gaunt=1.0, amt=0.3, eye=1.0):
-    """A dead face: sunk eyes with a glow far in, hollow cheeks, a jaw that hangs open. Returns head space: P(x, y, z) and its center."""
+def face(c, skin, s=1.18, gape=0.6, jaw=1.0, w=1.0, sad=0.0, nose=1.0, eyes=GLOW, tris=900, lo=150, off=(0, 0, 0), rot=(0, 0, 0), nk=1.0, teeth=(6, 5), seed=0, stubble=None, beard=None, scalp=None, spot="#6d6a86", ears=1.0, extra=None, cut=None, gaunt=1.0, amt=0.3, eye=1.0, pale=0.07):
+    """A dead face: sunk eyes with a glow far in, hollow cheeks, a jaw that hangs open. pale: how much light the skin gives back in the dark, so that the dead read as pallid and never as dark skinned. Returns head space: P(x, y, z) and its center."""
     h = c.J[4] + V([0, 0.105 * s, 0.022 * s]) + V(off, float); R = rotm(*rot)
     P = lambda x, y, z: h + R @ (V([x, y, z]) * s)
     o = 0.045 * gape; k = jaw
@@ -195,7 +195,7 @@ def face(c, skin, s=1.18, gape=0.6, jaw=1.0, w=1.0, sad=0.0, nose=1.0, eyes=GLOW
             cc = cc * (1 - t[:, None]) + hexc(scalp[0]) * 0.8 * t[:, None]
         return cc
     den = lambda v: (lambda q: ss(0.0, 0.05, q[:, 2]) * ss(0.075, 0.045, q[:, 1]) * ss(-0.17, -0.14, q[:, 1]))(((v - h) @ R) / s)
-    c.sculpt(put(f, h, s, rot), tris, col, lambda v: neckhead(c, v, h, s, h[1] - (0.12 + o) * s), vox=0.0068 * s, dense=den, sym=not any(rot) and not cut, rough=0.55, kind="skin", lo=lo); c.parts[-1]["keep"] = True
+    c.sculpt(put(f, h, s, rot), tris, col, lambda v: neckhead(c, v, h, s, h[1] - (0.12 + o) * s), vox=0.0068 * s, dense=den, sym=not any(rot) and not cut, rough=0.55, kind="skin", lo=lo, emis=pale); c.parts[-1]["keep"] = True
     if gape > 0:  # the back of the mouth, facing out so that no edge light lifts it
         b = [P(0.0262 * k * math.sin(a), -0.071 - o * 0.52 + (0.0095 + o * 0.58) * math.cos(a), 0.066 - 0.012 * abs(math.sin(a))) for a in np.linspace(0, 6.283, 9)[:-1]]
         c.add(b + [P(0, -0.071 - o * 0.52, 0.06)], [(8, (i + 1) % 8, i) for i in range(8)], "#1d0c10", 4, lo=8, wash=0, rough=0.9)
@@ -229,7 +229,7 @@ def paw(c, side, skin, s=1.12, tris=156, lo=34, curl=0.5, claw=0.4, seed=0, nail
     if inn[0] * side > 0: inn = -inn
     P = lambda a, b, h: w + (d * a + f * b + inn * h) * s
     M = np.stack([inn, d, f], 1)
-    pz = cone(P(0.0, 0, 0), P(0.02, 0, 0), 0.024 * s, 0.026 * s); pm = U(cone(P(0.028, 0.017, 0), P(0.072, 0.024, 0.0), 0.02 * s, 0.0165 * s), cone(P(0.028, -0.012, 0), P(0.066, -0.026, 0.0), 0.02 * s, 0.0155 * s), k=0.014 * s)
+    pz = cone(P(-0.012, 0, 0), P(0.02, 0, 0), 0.0225 * s, 0.026 * s); pm = U(cone(P(0.028, 0.017, 0), P(0.072, 0.024, 0.0), 0.02 * s, 0.0165 * s), cone(P(0.028, -0.012, 0), P(0.066, -0.026, 0.0), 0.02 * s, 0.0155 * s), cone(P(0.03, 0.003, 0), P(0.066, -0.001, 0), 0.0155 * s, 0.0135 * s), k=0.014 * s)
     parts = [pz, pm]; tips = []; g = 1.35 if glove else 1.0
     ln = 0.056 + 0.045 * claw
     for i in range(4):
@@ -257,7 +257,7 @@ def limb(c, side, skin, r=(0.046, 0.034, 0.04, 0.024), tris=150, lo=30, seed=0, 
     f = U(cone(a, e, r[0], r[1]), cone(e, e + F * 0.3, r[1], r[2]), cone(e + F * 0.3, w + F * 0.04, r[2], r[3]), ell(e + n * r[1] * 0.7, r[1] * 0.62), ell(w - F * 0.03 + out * r[3] * 0.6 + n * 0.006, r[3] * 0.62), k=0.016)
     b = pallor(skin, seed)
     bn = "armL" if side > 0 else "armR"; cc = lambda v: b(v) * (1 - 0.25 * bump(v, e + n * r[1], (0.03, 0.035, 0.03)))[:, None]
-    c.sculpt(f, tris, cc, bn, vox=0.0125, rough=0.6, kind="skin", lo=0)
+    c.sculpt(f, tris, cc, bn, vox=0.0125, rough=0.6, kind="skin", lo=0, wash=0.12)
     if lo: c.low.append(lambda q: q.tube([a, e, e + F * 0.32, w + F * 0.02], [r[0], r[1] * 1.1, r[2] * 1.05, r[3] * 1.1], cc, bn, seg=5, cap=(False, False), kind="skin", rough=0.6, crease=85, wash=0))
 
 
@@ -609,9 +609,9 @@ def drifter_b():
 @person
 def drifter_c():
     """The track layer: a big man with a gut, hard hat on its straps, safety vest torn half away"""
-    c = Dead("drifter_c", skel(1.76, sh=0.2)); J = c.J; SK = "#c9c6bd"
+    c = Dead("drifter_c", skel(1.76, sh=0.2)); J = c.J; SK = "#d3d6cf"
     hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
-    P, h = face(c, SK, 1.2, gape=0.55, jaw=1.22, w=1.06, sad=-0.5, nose=1.5, seed=3, spot="#7f6f7c", nk=1.12, tris=740, lo=110, gaunt=0.5, off=(0, 0, 0.012), amt=0.22, scalp=("#5b4a3b", -0.05, [((0, -0.03, 0.09), (0.12, 0.14, 0.085)), ((0, -0.09, 0.0), (0.12, 0.05, 0.09))]), beard="#77685a", extra=U(ell((0, -0.142, 0.076), (0.034, 0.028, 0.02)), cone((0, -0.15, 0.078), (0.012, -0.19, 0.08), 0.018, 0.005), cone((-0.022, -0.14, 0.07), (-0.03, -0.175, 0.07), 0.016, 0.004), mirror(cone((0.066, -0.05, 0.02), (0.05, -0.115, 0.045), 0.014, 0.02)), mirror(cone((0.008, -0.042, 0.1), (0.034, -0.062, 0.082), 0.008, 0.006)), k=0.014))
+    P, h = face(c, SK, 1.2, gape=0.55, jaw=1.22, w=1.06, sad=-0.5, nose=1.5, seed=3, spot="#8f8894", nk=1.12, tris=740, lo=110, gaunt=0.5, off=(0, 0, 0.012), amt=0.22, scalp=("#5b4a3b", -0.05, [((0, -0.03, 0.09), (0.12, 0.14, 0.085)), ((0, -0.09, 0.0), (0.12, 0.05, 0.09))]), beard="#a5a49b", extra=U(ell((0, -0.142, 0.076), (0.034, 0.028, 0.02)), cone((0, -0.15, 0.078), (0.012, -0.19, 0.08), 0.018, 0.005), cone((-0.022, -0.14, 0.07), (-0.03, -0.175, 0.07), 0.016, 0.004), mirror(cone((0.066, -0.05, 0.02), (0.05, -0.115, 0.045), 0.014, 0.02)), mirror(cone((0.008, -0.042, 0.1), (0.034, -0.062, 0.082), 0.008, 0.006)), k=0.014))
     # hard hat, brim, ridge, dent, loose strap
     M = (7, 0, -13); hc = lambda v: (lambda n: np.where((n > 0.7)[:, None], hexc("#7d6636"), hexc("#cf9f38") * (0.72 + 0.4 * vnoise(v, 9, 3))[:, None]))(vnoise(v, 22, 14))
     c.lathe([(0.168, -0.004), (0.17, 0.004), (0.142, 0.014), (0.137, 0.05), (0.118, 0.095), (0.074, 0.129), (0.001, 0.142)], hc, 4, P(-0.008, 0.045, 0.004), M, 16, rough=0.4, crease=42, lo=60)
@@ -784,9 +784,9 @@ def blister():
 @person
 def slab():
     """The barricade: a man who wore the street, open only at the back"""
-    c = Dead("slab", skel(2.0, sh=0.27, hip=0.15, up=0.27, fo=0.25, leg=0.47)); J = c.J; SK = "#b4c3c2"
+    c = Dead("slab", skel(2.0, sh=0.27, hip=0.15, up=0.27, fo=0.25, leg=0.47)); J = c.J; SK = "#c3d0ce"
     hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
-    P, h = face(c, SK, 1.2, gape=0.45, jaw=1.42, w=1.02, sad=-1.0, nose=1.3, seed=7, nk=1.45, gaunt=0.6, tris=720, lo=100, stubble="#4a4f50", ears=0.0)
+    P, h = face(c, SK, 1.2, gape=0.45, jaw=1.42, w=1.02, sad=-1.0, nose=1.3, seed=7, nk=1.45, gaunt=0.6, tris=720, lo=100, stubble="#7b8484", ears=0.0)
     scr = lambda v, a, b, n=0.7, sd=3: np.where((np.abs(vnoise(v * V([1, 0.35, 1]), 34, sd) - 0.5) < 0.03)[:, None], hexc("#b9c0c0"), np.where((vnoise(v, 13, sd + 5) > n)[:, None], hexc(b), hexc(a))) * (0.74 + 0.45 * vnoise(v, 8, sd))[:, None]
     # riot helmet, split visor
     c.lathe([(0.112, -0.075), (0.128, -0.07), (0.134, 0.0), (0.137, 0.045), (0.126, 0.095), (0.09, 0.14), (0.04, 0.162), (0.001, 0.165)], lambda v: scr(v, "#42525e", "#5f4a3a", 0.74), 4, P(0, 0.015, -0.014), (-6, 0, 0), 20, rough=0.4, metal=0.3, crease=60, kind="metal", lo=70); p = c.parts[-1]; m = p["v"][p["f"]].mean(1); q_ = (m - h) / 1.2; p["f"] = p["f"][~((q_[:, 2] > 0.02) & (q_[:, 1] < 0.045) & (np.abs(q_[:, 0]) < 0.13))]

@@ -13,7 +13,7 @@ const TAU = Math.PI * 2, clamp = (v: number, a = 0, b = 1) => (v < a ? a : v > b
 const SOOT = 0, LED = 1, LEADER = 2, AIM = 3, HEAT = 4;
 const CABLE = [0xf07a2a, 0x9a3c10], STEEL = 0xc8d2d6, RED = 0xff3a30, /** the pack's own color. Red on the floor means danger, and this is not that */ BRONZE = 0xffbe6e;
 /** height of a neck, for marks and the light in their eyes */
-export const LATE_HEAD: Record<string, number> = { waxer: 1.98, wether: 2.12, tether: 1.8, kettle: 1.7, stilt: 2.62, moth: 1.16, halves: 1.72, snuffer: 2.3 };
+export const LATE_HEAD: Record<string, number> = { waxer: 1.98, wether: 2.12, tether: 1.8, kettle: 1.7, stilt: 2.62, moth: 1.16, halves: 1.72, snuffer: 2.4 };
 /** how tall it stands just now */
 export const lateHead = (f: FoeE, h: number) => (f.half ? 1.42 : f.down > 0 && f.stun > 0 ? 0.5 : h);
 export const LATE_WEIGHT: Record<string, number> = { kettle: 0.55, wether: 0.7, stilt: 0.85, moth: 1.5, snuffer: 0.9 };

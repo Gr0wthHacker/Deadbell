@@ -1,0 +1,12 @@
+0.050 kettle
+0.050 moth
+0.050 halves
+0.050 snuffer
+0.050 tether
+0.050 waxer
+0.400 moth
+0.900 moth
+1.050 id_skitter
+1.300 kettle
+1.450 moth
+1.850 moth

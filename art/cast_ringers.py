@@ -9,7 +9,7 @@ def mara():
     c = Figure("mara", J)
     OC, TR = "#d8983a", "#6e3a20"; coat, trim = cloth_tone(OC, low=0.5), cloth_tone(TR, var=0.1)
     ny, sy, hy, cy = J[3][1], J[5][1], J[0][1], J[2][1]
-    f = face(c, "#b0744c", 1.2, iris="#7a5128", lips="#9c4a40", hair="#2a1911", brows="#21130d", w=0.95, jaw=0.84, chin=0.88, nose=0.84, smile=0.45, smirk=0.25, full=0.86, bshape=(-0.001, 0.001, 0.0005), lids=(0.0101, 0.0072), ears=False, fine=0.58, lift=1.08)
+    f = face(c, "#b78663", 1.2, iris="#7a5128", lips="#aa6c5a", hair="#2a1911", brows="#21130d", w=0.97, jaw=0.9, chin=0.95, nose=0.9, smile=0.35, smirk=0.35, full=1.02, bshape=(-0.001, 0.001, 0.0005), lids=(0.0116, 0.0078), ears=False, fine=0.555, lift=1.0, proj=0.75, wing=1.05, bridge=1.05, blush=0.9, ew=1.1, uneven=0.0022, square=0.35, sunk=0.2, eye=0.0226, mw=0.0258)
     h = f.c; hc = h + V([0, 0.09, -0.008]); tl = rotm(-3, 0, 0).T
     # a bob in two layers, tucked under the cap
     H = "#2a1911"; mid = h + V([0, -0.02, -0.02])
@@ -122,7 +122,7 @@ def wren():
     c = Figure("wren", J)
     RED, CREAM, k = "#b8432a", "#e6d6b0", 1.18; red, cream = cloth_tone(RED, var=0.09, f=7), cloth_tone(CREAM, low=0.55)
     ny, sy, hy, cy = J[3][1], J[5][1], J[0][1], J[2][1]
-    f = face(c, "#e0b08a", k, iris="#5f8a5a", lips="#a5564a", hair="#5a2d1a", brows="#4a2413", lids=(0.0078, 0.0056), tilt=0.13, smile=0.15, smirk=0.7, w=0.91, jaw=0.78, chin=0.76, narrow=0.5, nose=0.82, bshape=(-0.004, 0.001, 0.005), full=0.82, mw=0.0255, blush=1.1, gaze=(0.1, 0.0), ears=False, fine=0.7)
+    f = face(c, "#e8bf9f", k, iris="#5f8a5a", lips="#bb7a6a", hair="#5a2d1a", brows="#4a2413", lids=(0.0098, 0.0066), tilt=0.13, smile=0.1, smirk=0.8, w=0.91, jaw=0.76, chin=0.72, narrow=0.5, nose=0.8, bshape=(-0.004, 0.001, 0.005), full=0.95, mw=0.0236, blush=1.3, gaze=(0.1, 0.0), ears=False, fine=0.7, proj=0.95, wing=0.92, tip=0.9, tipup=0.002, ew=1.1, uneven=0.003, cheek=1.15, freckles=0.0, sunk=0.3, eye=0.0222)
     h = f.c; P = f.P
     # freckles over the nose
     for x, y in ((0.012, -0.012), (0.021, -0.017), (0.029, -0.012), (0.024, -0.024), (0.034, -0.021), (-0.013, -0.014), (-0.022, -0.012), (-0.03, -0.018), (-0.023, -0.024), (0.004, -0.008)):
@@ -215,7 +215,7 @@ def odell():
     c = Figure("odell", J)
     WINE, CREAM, k = "#8e3430", "#ecdfc0", 1.24; wine, cream = cloth_tone(WINE, low=0.55, var=0.05), cloth_tone(CREAM, low=0.0, var=0.04)
     ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#7d5238", k, iris="#5a3a1c", lips="#7a4038", hair="#b9b2a4", brows="#e2dccf", lids=(0.0094, 0.0058), tilt=-0.03, smile=1.0, age=1.0, w=1.04, jaw=1.1, chin=1.1, cheek=1.14, nose=1.14, bshape=(0.001, 0.006, -0.002), bthick=1.7, blush=1.3, fine=0.57, hairline=0.078, lift=1.14)
+    f = face(c, "#8b6450", k, iris="#5a3a1c", lips="#7c5645", hair="#b9b2a4", brows="#e2dccf", lids=(0.0094, 0.0058), tilt=-0.03, smile=0.7, age=1.0, w=1.04, jaw=1.1, chin=1.1, cheek=1.14, nose=1.05, bshape=(0.001, 0.006, -0.002), bthick=1.55, blush=0.7, fine=0.53, hairline=0.078, lift=1.02, proj=0.6, wing=1.32, bridge=1.3, tip=1.05, uneven=0.0025, square=0.8, brow=1.2, sunk=0.6)
     h = f.c; P = f.P; WH = "#cfc8ba"
     # hair round the back, short and combed
     mid = h + V([0, 0, -0.02])
@@ -294,7 +294,7 @@ def odell():
         q, N = cg(7, j0 + s * 2), V([s * 0.75, 0, 0.65]); button(c, q + N * 0.002, N, 0.0135, "torso_noarm")
         q, N = cg(8, j0 + s * 2), V([s * 0.85, 0, 0.5]); button(c, q + N * 0.002, N, 0.0135, "torso_noarm")
         # epaulettes with a fringe
-        a = J[5 if s > 0 else 8]; bd = (2, 5 if s > 0 else 8); o = a + V([s * 0.012, 0.073, 0]); M = rotm(0, 0, -s * 27)
+        a = J[5 if s > 0 else 8]; bd = lambda v, b=5 if s > 0 else 8: np.tile(np.eye(17)[2] * 0.55 + np.eye(17)[b] * 0.45, (len(v), 1)); o = a + V([s * 0.012, 0.085, 0]); M = rotm(0, 0, -s * 27)      # it tips half as far as the arm does
         TT = np.linspace(0, 2 * math.pi, 14, endpoint=False); pl = lambda f_, y: [o + M @ V([math.sin(q) * 0.073 * f_ + s * 0.008 - s * 0.03 * (1 if s * math.sin(q) < 0 else 0) * f_, y, math.cos(q) * 0.068 * f_ * (1 if s * math.sin(q) > 0 else 0.8)]) for q in TT]
         E = [pl(1.0, -0.012), pl(1.08, -0.004), pl(1.06, 0.006), pl(0.8, 0.018), pl(0.72, 0.017)]; cc = np.repeat(np.array([0.6, 0.95, 1.25, 1.1, 0.7])[:, None] * hexc("#d9a048"), 14, 0)
         sheet(c, E, np.clip(cc, 0, 1), bd, closed=True, caps=(False, True), ref=o - V([0, 0.05, 0]), wear=0, kind="metal", rough=0.35, metal=0.6, crease=50)
@@ -318,17 +318,17 @@ def ash():
     c = Figure("ash", J)
     COAT, APR, k = "#d9c9a4", "#7a4424", 1.18; coat, TR = cloth_tone(COAT, low=0.6, var=0.09), cloth_tone("#5a4634")
     ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#d29a72", k, iris="#5d86a4", lips="#a05548", hair="#8a3c1c", brows="#8a3c1c", lids=(0.0078, 0.0064), tilt=-0.03, smile=-0.7, smirk=0.1, tired=0.8, bags=0.8, w=0.99, jaw=1.04, chin=1.08, hump=0.8, brow=1.15, nose=0.98, bshape=(-0.0045, -0.002, -0.001), bthick=1.3, soot=1.0, stubble="#7a3a20", full=0.74, hairline=0.058, lift=1.04, fine=0.6)
+    f = face(c, "#d8ab8b", k, iris="#5d86a4", lips="#b98070", hair="#8a3c1c", brows="#8a3c1c", lids=(0.0088, 0.0066), tilt=-0.03, smile=-0.35, smirk=0.6, tired=0.45, bags=0.5, w=0.99, jaw=1.12, chin=1.2, hump=0.8, brow=1.15, nose=1.0, bshape=(-0.0045, -0.002, -0.001), bthick=1.3, soot=0.55, stubble="#7a3a20", full=0.56, hairline=0.058, lift=1.0, fine=0.55, proj=0.9, wing=1.12, bridge=1.25, bend=0.0045, square=1.0, uneven=0.0026, scars=(((0.03, -0.075), (0.034, -0.083), (0.033, -0.09)),), eye=0.0218, mw=0.029)
     h = f.c; P = f.P; HR = "#b04e20"; mid = h
     # a scar through the left brow
     a = [f.at(0.043, 0.0385, 0.0002), f.at(0.0465, 0.0305, 0.003), f.at(0.049, 0.024, 0.0002)]; pipe(c, a, [0.0008, 0.0018, 0.0006], "#e0a88c", "head", seg=3, n=3, caps=(False, False), kind="skin")
-    # hair swept up and back out of the bandana
+    # hair swept up, back and to his left out of the bandana, as if by a hot wind
     for row, (n, x0, z0, ln, wd) in enumerate(((5, 0.056, 0.074, 0.072, 0.0195), (5, 0.063, 0.04, 0.084, 0.0215), (5, 0.066, 0.0, 0.078, 0.022), (5, 0.06, -0.044, 0.07, 0.022))):
         for i in range(n):
             u = i / (n - 1) * 2 - 1; j = math.sin(i * 2.9 + row * 1.7); x = u * x0; y = 0.09 + 0.018 * (1 - u * u) - 0.02 * (row == 3) - 0.004 * (row == 0); z = z0 - 0.012 * u * u
             L = ln * (1 - 0.26 * u * u + 0.14 * j); p0 = V([x, y - 0.012, z])
-            pts = [p0, p0 + V([u * 0.014, L * 0.4, 0.016 - 0.012 * row]), p0 + V([u * 0.02 + 0.006 * j, L * 0.78, 0.002 - 0.02 * row]), p0 + V([u * 0.018 + 0.018 * j, L * 1.0, -0.03 - 0.024 * row])]
-            lock(c, [P(*q) for q in pts], wd * k * 0.92, 0.0095 * k, HR, "head", n=5, out=P(0, 0.06, -0.03 + 0.01 * row) if row else P(0, 0.09, -0.05), k=0.86 + 0.16 * ((i + row) % 3), tip=0.04, root=1.0)
+            L *= 1.12; pts = [p0, p0 + V([u * 0.012 + 0.004, L * 0.42, 0.02 - 0.01 * row]), p0 + V([u * 0.018 + 0.024, L * 0.8, 0.006 - 0.022 * row]), p0 + V([u * 0.018 + 0.056 + 0.014 * j, L * 0.93, -0.03 - 0.03 * row])]
+            lock(c, [P(*q) for q in pts], wd * k * 0.8, 0.0115 * k, HR, "head", n=5, out=P(0, 0.06, -0.03 + 0.01 * row) if row else P(0, 0.09, -0.05), k=0.86 + 0.18 * ((i + row) % 3), tip=0.02, root=1.0)
     # cropped sides
     for i in range(13):
         a = math.radians(74 + 17.7 * i); q = lambda y, r: P(math.sin(a) * 0.086 * r, y, math.cos(a) * 0.102 * r - 0.012); m = 1 - abs(i - 6) / 6; lock(c, [q(0.042, 0.98), q(0.008 - 0.02 * m, 1.05), q(-0.018 - 0.04 * m + 0.006 * (i % 2), 0.93 - 0.05 * m)], 0.02, 0.007, HR, "head", n=3, out=mid, k=0.74 + 0.12 * (i % 3), tip=0.2)
@@ -420,7 +420,7 @@ def survivor_a():
     c = Figure("survivor_a", J)
     Y, k = "#d9b23c", 1.16; coat = cloth_tone(Y, low=0.6)
     ny, sy, hy, cy = J[3][1], J[5][1], J[0][1], J[2][1]
-    f = face(c, "#c98f68", k, iris="#5a4a2c", lips="#a05a4a", hair="#3a2418", brows="#3a2418", w=0.99, jaw=0.96, nose=1.0, smile=0.5, full=0.85, bshape=(0.003, 0.003, -0.002), lids=(0.0112, 0.0074), fine=0.37, ears=False, hairline=0.05)
+    f = face(c, "#cc9a76", k, iris="#5a4a2c", lips="#a87060", hair="#3a2418", brows="#3a2418", w=0.99, jaw=0.96, nose=1.0, smile=0.5, full=0.85, bshape=(0.003, 0.003, -0.002), lids=(0.0112, 0.0074), fine=0.37, ears=False, hairline=0.05, sunk=0.4, proj=0.8, wing=1.08, eye=0.0222, lift=1.0, uneven=0.002)
     h = f.c; P = f.P
     # hair that shows under the cap
     for i in range(7):
@@ -442,7 +442,7 @@ def survivor_a():
     fold_collar(c, ((0.098, 0.0, 0), (0.104, 0.045, 0), (0.114, 0.044, 0.1), (0.14, 0.004, 0.8), (0.144, -0.008, 1)), cloth_tone("#b8922a"), gap=0.42, drop=0.03, n=11)
     for s in (1, -1):
         arms(c, s, (0.074, 0.064, 0.055), coat, seg=9, rows=9)
-        hands(c, s, "#c98f68", 1.08, glove=False)
+        hands(c, s, "#cc9a76", 1.08, glove=False, nails="#e0b09c")
         legs_(c, s, (0.09, 0.068, 0.056), cloth_tone("#4d5a6b"), seg=8, rows=7, to=0.56); boots(c, s, "#8c3b2a", 1.08, top=0.26, laces=None, cuff="#e0c88a")
         ribbon(c, [on_grid(G, T, None, s * 0.72, cy - 0.12, 0.004)[0], on_grid(G, T, None, s * 0.72, cy + 0.06, 0.005)[0], [s * 0.122, sy + 0.02, 0.116], [s * 0.126, sy + 0.068, 0.02], [s * 0.1, sy + 0.02, -0.115], [s * 0.09, cy, -0.14]], 0.02, 0.008, "#5a4a34", "torso_noarm", n=6, ref=[[0, 0, 1], [0, 0, 1], [0, 0.5, 1], [0, 1, 0], [0, 0.4, -1], [0, 0, -1]], kind="cloth")
     # pack with a bed roll
@@ -459,7 +459,7 @@ def survivor_b():
     c = Figure("survivor_b", J)
     k = 1.16; dress_ = cloth_tone("#93637a", low=0.4)
     ny, sy, hy, cy = J[3][1], J[5][1], J[0][1], J[2][1]
-    f = face(c, "#8d5f45", k, iris="#4a3220", lips="#84443c", hair="#a39c94", brows="#a39c94", w=0.98, jaw=0.94, chin=0.94, nose=1.0, age=1.0, smile=0.8, full=0.78, lids=(0.0094, 0.0062), tilt=-0.05, bshape=(0.002, 0.003, -0.003), fine=0.33, hairline=0.055, lift=1.08, ears=True)
+    f = face(c, "#986c52", k, iris="#4a3220", lips="#825645", hair="#a39c94", brows="#a39c94", w=0.98, jaw=0.94, chin=0.94, nose=1.0, age=1.0, smile=0.8, full=0.78, lids=(0.0094, 0.0062), tilt=-0.05, bshape=(0.002, 0.003, -0.003), fine=0.33, hairline=0.055, lift=1.0, ears=True, sunk=0.6, proj=0.65, wing=1.15, bridge=1.1, uneven=0.002)
     h = f.c; P = f.P; H = "#b5aea4"
     # hair drawn back from a middle part into a bun
     for s in (1, -1):
@@ -484,7 +484,7 @@ def survivor_b():
     for j in range(1, 17, 2): e = G[-1, j]; o = V([e[0], 0, e[2]]) * 0.04; pipe(c, [e, e + V([0, -0.04, 0]) + o * 0.3], [0.008, 0.005], "#e2d2a6" if j % 2 else "#d0bd8c", "torso", seg=3, kind="knit")
     q = V([0, ny - 0.075, 0.137]); c.lathe([(0.001, 0.012), (0.012, 0.01), (0.016, 0.005), (0.022, 0.0)], BRONZE, 2, q, (66, 0, 0), 9, rough=0.3, metal=0.75, kind="metal", crease=45)
     for s in (1, -1):
-        arms(c, s, (0.056, 0.055, 0.045), cloth_tone("#a8788e", low=0), seg=7, rows=7, drop=True); hands(c, s, "#8d5f45", 1.02, glove=False)
+        arms(c, s, (0.056, 0.055, 0.045), cloth_tone("#a8788e", low=0), seg=7, rows=7, drop=True); hands(c, s, "#986c52", 1.02, glove=False, nails="#c79a86")
         legs_(c, s, (0.08, 0.06, 0.05), cloth_tone("#4d4048"), seg=6, rows=4, to=0.75); boots(c, s, "#5e3a2a", 1.0, top=0.16, laces=None, cuff="#7a5038")
     o = V([-0.27, J[0][1] - 0.12, 0.05])   # knitting bag
     c.blob(disp(rbox(o, [0.07, 0.1, 0.045], 0.03), lambda p: 0.003 * np.sin(p[:, 1] * 90)), 60, tone("#9b6b3a"), 10, vox=0.015, kind="knit", crease=90)

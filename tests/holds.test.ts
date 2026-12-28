@@ -1,0 +1,66 @@
+import fs from "node:fs";
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { RINGER_IDS, WEAPON_IDS, WEAPONS, type WeaponId } from "../src/core/data";
+import { B } from "../src/core/contract";
+import { Sim } from "../src/core/sim";
+import { NO_INPUT } from "../src/core/replay";
+import { BEATS, beatsIn, rackAt } from "../src/play/beats";
+import { HOLDS, Rig, rigIn, type RigIn } from "../src/render/holds";
+import { Crowd } from "../src/render/crowd";
+import { setup } from "./play_kit";
+
+const json = JSON.parse(fs.readFileSync("public/assets/people.json", "utf8")), joints = (k: string) => json.meshes[k].joints as number[][];
+const go = (r: Rig, i: RigIn, secs: number, each?: (t: number) => void) => { for (let k = 0; k < secs * 60; k++) { i.dt = 1 / 60; i.t += i.dt; i.x += i.vx * i.dt; i.z += i.vz * i.dt; each?.(k / 60); r.step(i); } };
+const finite = (r: Rig) => r.rows.every(Number.isFinite) && r.gun.elements.every(Number.isFinite);
+
+describe("the table of beats", () => {
+  it("covers every weapon, in order, inside the reload and between two shots", () => {
+    for (const id of WEAPON_IDS) {
+      const q = BEATS[id]; expect(q.fire).toBe(0); expect(q.reload.length).toBeGreaterThan(1); let at = 0; for (const b of q.reload) { expect(b.at).toBeGreaterThan(at); expect(b.at).toBeLessThan(0.97); at = b.at; }
+      if (q.rack !== undefined) expect(q.rack).toBeLessThan((1 / WEAPONS[id].rate) * 0.7); expect(q.throw.let).toBeLessThan(0.12); expect(beatsIn(id, 0, 1).length).toBe(q.reload.length); expect(rackAt(id, WEAPONS[id].rate * 9)).toBe(-1);
+    }
+    expect(BEATS.whip.swing!.hit).toBeLessThan(0.15); expect(BEATS.tramdoor.swing!.hit).toBeLessThan(0.15);
+  });
+});
+
+describe("hands on the gun", () => {
+  it("all ten hold all twenty with the palms where they belong, standing, aiming, walking and running", () => {
+    let worst = 0, who = ""; const all: number[] = [];
+    for (const n of RINGER_IDS) for (const g of WEAPON_IDS) {
+      const r = new Rig(joints(n), n), i = rigIn(); i.gun = g; const see = (what: string) => { expect(finite(r), `${n} ${g} ${what}`).toBe(true); for (const m of [r.missL, r.missR]) if (m >= 0) { all.push(m); if (m > worst) { worst = m; who = `${n} ${g} ${what}`; } } };
+      go(r, i, 0.6); see("stands"); i.aiming = true; i.twist = 0.5; go(r, i, 0.6); see("aims"); i.twist = -1.1; go(r, i, 0.4); see("aims far round"); i.twist = 0; i.vz = 4.8; go(r, i, 0.9, () => see("runs and aims")); i.aiming = false; go(r, i, 0.6); go(r, i, 0.6, () => see("runs")); i.vz = 2.4; i.sneak = true; go(r, i, 0.6); go(r, i, 0.7, () => see("sneaks")); i.vz = 0; i.sneak = false; i.aiming = true; go(r, i, 0.5); for (let k = 0; k < 4; k++) { i.shots++; go(r, i, 0.3, () => see("fires")); }
+    }
+    all.sort((a, b) => a - b); console.log(`palm to grip over 20 x 10: worst ${(worst * 100).toFixed(2)} cm (${who}), 99 in 100 under ${(all[Math.floor(all.length * 0.99)] * 100).toFixed(2)} cm`); expect(worst).toBeLessThan(0.02);
+  });
+  it("reloads for every weapon keep the right hand on, and take the left one away and back", () => {
+    for (const g of WEAPON_IDS) for (const n of ["mara", "bram", "tilda"]) {
+      const r = new Rig(joints(n), n), i = rigIn(); i.gun = g; i.aiming = true; go(r, i, 0.6); const T = WEAPONS[g].reload; let brought = 0, k0 = i.t; i.aiming = false; go(r, i, T, () => { i.reload = Math.min(0.999, (i.t - k0) / T); if (r.holding) brought++; expect(finite(r)).toBe(true); expect(r.missR).toBeLessThan(0.02); }); if (HOLDS[g].item) expect(brought, g).toBeGreaterThan(3); i.reload = -1; i.aiming = true; go(r, i, 0.6); expect(Math.max(r.missL, r.missR), `${n} ${g} after`).toBeLessThan(0.02);
+    }
+  });
+});
+
+describe("feet on the ground", () => {
+  it("a foot that bears weight does not slide, whichever way they go", () => {
+    let worst = 0, high = 0; for (const n of RINGER_IDS) { if (n === "juno") continue; for (const [v, a, sneak] of [[4.8, 0, false], [4.8, 2.6, false], [4.8, 1.4, false], [2.4, 0, true], [2.4, -1.2, true], [6, 0, false]] as const) {
+      const J = joints(n), r = new Rig(J, n), i = rigIn(); i.gun = "repeater"; i.sneak = sneak; i.vx = Math.sin(a) * v; i.vz = Math.cos(a) * v; go(r, i, 0.8); const was = [NaN, NaN, NaN, NaN]; let down = [NaN, NaN, NaN, NaN];
+      go(r, i, 1.6, () => { for (let q = 0; q < 2; q++) { // the ball of the foot as it is really drawn
+        const b = q ? 16 : 13, d = r.rows, o = b * 12, j = J[b], x = j[0], y = 0, z = j[2] + j[1] * 1.25, X = i.x - i.vx / 60 + d[o] * x + d[o + 1] * y + d[o + 2] * z + d[o + 3], Y = d[o + 4] * x + d[o + 5] * y + d[o + 6] * z + d[o + 7], Z = i.z - i.vz / 60 + d[o + 8] * x + d[o + 9] * y + d[o + 10] * z + d[o + 11]; if (r.feet[q].down && r.feet[q].pitch >= -0.01) { if (Number.isNaN(down[q * 2])) { down[q * 2] = X; down[q * 2 + 1] = Z; } worst = Math.max(worst, Math.hypot(X - down[q * 2], Z - down[q * 2 + 1])); high = Math.max(high, Math.abs(Y)); } else down[q * 2] = NaN; void was; } });
+    } } console.log(`feet: worst slide while standing on it ${(worst * 100).toFixed(2)} cm, worst gap to the ground ${(high * 100).toFixed(2)} cm`); expect(worst).toBeLessThan(0.03); expect(high).toBeLessThan(0.03);
+  });
+  it("standing still after a run leaves the feet alone", () => { const r = new Rig(joints("mara"), "mara"), i = rigIn(); i.gun = "nailer"; i.vz = 4.8; go(r, i, 1); i.vz = 0; go(r, i, 1); const a = r.feet.map((f) => [f.x, f.z]); go(r, i, 2); r.feet.forEach((f, q) => { expect(Math.hypot(f.x - a[q][0], f.z - a[q][1])).toBeLessThan(0.005); expect(f.down).toBe(true); }); });
+});
+
+describe("the body never holds the shot up", () => {
+  it("fires in the same tick with and without a body to pose, and the gun jumps in that very frame", () => {
+    const run = (posed: boolean) => { const c = setup(5, "power", []); c.weapons = ["repeater"]; const s = new Sim(c), r = new Rig(joints("mara"), "mara"), i = rigIn(), at: number[] = []; i.gun = "repeater"; i.aiming = true; let n = 0, jump = 0, z = 0; for (let k = 0; k < 90; k++) { s.step({ ...NO_INPUT, b: k > 20 ? B.fire : 0, aim: 10, dist: 40 }); if (s.shotN !== n) { n = s.shotN; at.push(k); } if (posed) { i.dt = 1 / 30; i.t += i.dt; const fresh = i.shots !== s.shotN; i.shots = s.shotN; r.step(i); const Z = r.gun.elements[14]; if (fresh && at.length === 1) jump = z - Z; z = Z; } } return { at, hash: s.hash(), jump }; };
+    const a = run(false), b = run(true); expect(a.at.length).toBeGreaterThan(2); expect(a.at[0]).toBe(21); expect(b.at).toEqual(a.at); expect(b.hash).toBe(a.hash); expect(b.jump).toBeGreaterThan(0.01);
+  });
+});
+
+describe("cost", () => {
+  it("one posed body is quick and makes nothing new, and the clips fit the budget", () => {
+    const r = new Rig(joints("mara"), "mara"), i = rigIn(); i.gun = "repeater"; i.aiming = true; i.vz = 4.8; go(r, i, 20); const t = performance.now(); go(r, i, 60); const us = ((performance.now() - t) / 3600) * 1000;
+    const bin = fs.readFileSync("public/assets/people.bin"), t1 = performance.now(), c = new Crowd(new THREE.Group(), { json, bin: bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length) as ArrayBuffer }), ms = performance.now() - t1, im = c.baked.tex.image as { width: number; height: number }; console.log(`a posed body: ${us.toFixed(1)} us a frame; clips ${c.baked.frames} frames, ${((im.width * im.height * 8) / 1048576).toFixed(2)} MB, crowd made in ${ms.toFixed(0)} ms`); expect(us).toBeLessThan(400); expect(im.width * im.height * 8).toBeLessThan(5 * 1048576);
+  });
+});

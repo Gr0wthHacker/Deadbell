@@ -60,7 +60,7 @@ const half = (side: 1 | -1): Act => (p, c, u, hip, t) => {
   if (c === "windup" || c === "strike") { const i = B * 3, j = A * 3, a = FB * 3, b = FA * 3; p.r[j] = p.r[i]; p.r[j + 1] = -p.r[i + 1]; p.r[j + 2] = -p.r[i + 2]; p.r[b] = p.r[a]; leg(c === "windup" ? -0.45 * t.ease(u / 0.8) : -0.1, c === "windup" ? 0.8 * t.ease(u / 0.8) : 0.15, 0); if (c === "strike") p.a(SPINE, 0.22 * t.bump(u, 0, 0.35, 0.9)); }
   if (c === "stagger") { const k = 1 - t.ease(u); leg(-0.7 * k, 1.25 * k, -0.4 * k); p.a(HIPS, 0, 0, side * 0.55 * k); p.a(A, -0.8 * k, 0, side * 1.1 * k); } // torn free, half down, gets its foot under it
 };
-/** slides rather than walks, bent a little from under the hat. It lifts the brass over a light, and lowers it */
+/** slides rather than walks, the brass that hangs for a head nodding a little ahead of it. It lifts the big cone over a light, and lowers it */
 const snuffer: Act = (p, c, u, hip, t) => {
   const w = TAU * u; if (c === "walk") { p.a(ARML, sin(w) * 0.12, 0, 0.1); p.a(HANDL, sin(w * 2) * 0.3); p.a(ARMR, 0.1 + sin(w - 0.6) * 0.1); }
   if (c === "rush") { p.a(SPINE, 0.34); p.a(CHEST, 0.18); p.a(HEAD, -0.42); zero(p, ARML, ARMR); p.a(ARML, 0.75 + sin(w) * 0.1, 0, 0.34); p.a(ARMR, 0.85 - sin(w) * 0.1, 0, -0.3); }

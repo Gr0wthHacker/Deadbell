@@ -63,6 +63,11 @@ def copper(v, seed=0, a="#c06a34", patina=0.62):
     return c * (1 - t) + hexc("#6fa58c") * t
 
 
+def curve3(p, n):
+    from cast import curve
+    return curve(p, n)
+
+
 def held(c, side):
     """palm, the way the forearm points and the way the palm faces"""
     o = 7 if side > 0 else 10; w, e = c.J[o], c.J[o - 1]; d = (w - e) / np.linalg.norm(w - e); f = V([0, 0, 1.0]) - d * d[2]; f /= np.linalg.norm(f)
@@ -73,12 +78,8 @@ def held(c, side):
 @person
 def waxer():
     """The chandler: tallow poured over head and shoulders and left to set, ears sealed, stubs still burning"""
-    c = Dead("waxer", skel(1.72, sh=0.19)); J = c.J; SK = "#d8c9a4"; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
-    P, h = face(c, SK, 1.2, gape=0.9, jaw=0.95, w=1.0, sad=1.4, nose=0.8, eyes=None, seed=21, spot="#a4793f", nk=1.1, gaunt=0.9, tris=800, lo=110, ears=0.0)
-    # eyes that cannot shut: white all round
-    for g in (1, -1):
-        e = P(g * 0.034, 0.009, 0.077); c.sculpt(ell(e, 0.0275), 60, "#fff6da", 4, vox=0.011, emis=0.8, rough=0.2, kind="glass", lo=0, wash=0); c.sculpt(ell(e + V([g * 0.002, 0, 0.024]), (0.009, 0.0095, 0.006)), 22, "#1a0d08", 4, vox=0.005, lo=0, wash=0)
-        c.low.append(lambda q, e=e: q.tube([e - V([0, 0, 0.004]), e + V([0, 0, 0.025])], [0.031, 0.022], "#fff6da", 4, seg=5, cap=(False, True), emis=0.85, wash=0))
+    c = Dead("waxer", skel(1.72, sh=0.19)); J = c.J; SK = "#ecdfbd"; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
+    P, h = face(c, SK, 1.2, gape=0.6, jaw=0.98, w=1.0, sad=1.3, nose=1.0, eyes=FLAME, eye=1.15, seed=21, spot="#d3b06c", nk=1.1, gaunt=0.5, pale=0.2, tris=800, lo=110, ears=0.0)
     def wax(v, sd=0):
         t = vnoise(v * V([1, 0.35, 1]), 17, 3 + sd)[:, None]; b = ss(0.55, 0.0, v[:, 1])[:, None]
         return (hexc("#e8a41c") * (1 - t) + hexc("#ffe682") * t) * (0.9 + 0.2 * vnoise(v, 45, 2))[:, None] * (1 - 0.35 * b)
@@ -210,8 +211,8 @@ def tether():
 @person
 def kettle():
     """The stoker: riveted into the boiler it fed, a goose-neck spout where the mouth was. The seams, the grate and the copper take the tint of its heat"""
-    c = Dead("kettle", skel(1.62, sh=0.31, hip=0.13, leg=0.4, up=0.27, fo=0.25, ang=34, neck=0.05)); J = c.J; SK = "#c79c86"; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
-    P, h = face(c, SK, 1.12, gape=0, jaw=1.2, w=1.04, sad=-0.8, nose=1.2, seed=41, spot="#8a4a3c", nk=1.4, gaunt=0.2, tris=640, lo=90, off=(0, -0.055, 0.045), ears=1.1, eye=1.3)
+    c = Dead("kettle", skel(1.62, sh=0.31, hip=0.13, leg=0.4, up=0.27, fo=0.25, ang=34, neck=0.05)); J = c.J; SK = "#d9bba9"; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
+    P, h = face(c, SK, 1.12, gape=0, jaw=1.2, w=1.04, sad=-0.8, nose=1.2, seed=41, spot="#b07a68", pale=0.12, nk=1.4, gaunt=0.2, tris=640, lo=90, off=(0, -0.055, 0.045), ears=1.1, eye=1.3)
     cp = lambda v: copper(v, 2); dk = lambda v: copper(v, 6, "#8f4a26", 0.7); M = dict(rough=0.34, metal=0.35, kind="metal", tint=0.9)
     # the boiler
     by = hy - 0.02; prof = [(0.17, 0.0), (0.27, 0.03), (0.335, 0.1), (0.368, 0.22), (0.375, 0.36), (0.362, 0.5), (0.322, 0.6), (0.25, 0.675), (0.17, 0.705)]
@@ -452,38 +453,50 @@ def half_b():
 
 @person
 def snuffer():
-    """A shape of soot in a tall hat, a brass snuffer for a hand. Light goes into it and does not come out"""
-    c = Dead("snuffer", skel(2.06, sh=0.175, leg=0.52, up=0.32, fo=0.32, neck=0.11)); J = c.J; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
-    def soot(v, k=1.0):
-        a = hexc("#16151b") * (0.7 + 0.7 * vnoise(v, 13, 3))[:, None]; t = (ss(0.6, 0.85, vnoise(v, 21, 8)) * 0.5 * k)[:, None]; return a * (1 - t) + hexc("#5a5a68") * t
-    P, h = face(c, "#2a2930", 1.18, gape=0, jaw=0.8, w=0.86, sad=1.2, nose=1.7, eyes=None, seed=71, spot="#101014", nk=0.75, gaunt=1.6, tris=640, lo=90, ears=0)
-    for g in (1, -1):
-        e = P(g * 0.031, 0.008, 0.082); c.sculpt(ell(e, (0.0215, 0.0175, 0.012)), 40, "#e8f6ff", 4, vox=0.008, emis=1.0, kind="glass", rough=0.2, lo=0, wash=0); c.low.append(lambda q, e=e: q.tube([e - V([0, 0, 0.005]), e + V([0, 0, 0.018])], [(0.031, 0.026), (0.022, 0.018)], "#e8f6ff", 4, seg=5, cap=(False, True), emis=1.0, wash=0))
-    # the hat: tall, a little crushed, its band the gray of cold ash
-    M = (-5, 0, 7); hat = lambda v: np.where((np.abs((v - P(0, 0.07, -0.01)) @ rotm(*M)[:, 1] - 0.05) < 0.026)[:, None], hexc("#8c94a2") * (0.75 + 0.4 * vnoise(v, 30, 2))[:, None], soot(v))
-    pr = [(0.19, 0.008), (0.196, 0.016), (0.19, 0.022), (0.118, 0.018), (0.112, 0.03), (0.108, 0.14), (0.112, 0.25), (0.128, 0.36), (0.125, 0.372), (0.001, 0.362)]
-    c.lathe(pr, hat, 4, P(0, 0.07, -0.01), M, 20, rough=0.6, crease=50, kind="plain", lo=0, wash=0.2); c.parts[-1]["keep"] = True; c.lathe([(0.19, 0.008), (0.11, 0.0), (0.001, 0.0)], "#08080a", 4, P(0, 0.07, -0.01), M, 12, lo=0, wash=0); c.parts[-1]["f"] = c.parts[-1]["f"][:, ::-1] if c.parts[-1]["v"][c.parts[-1]["f"][0]].mean(0)[1] > 9 else c.parts[-1]["f"]
-    c.low.append(lambda q: q.lathe([(0.2, 0.012), (0.115, 0.025), (0.112, 0.2), (0.13, 0.365), (0.001, 0.36)], hat, 4, P(0, 0.07, -0.01), M, 9, crease=50, wash=0)); c.low.append(lambda q: q.lathe([(0.12, 0.03), (0.118, 0.085)], "#8c94a2", 4, P(0, 0.07, -0.01), M, 9, wash=0))
-    # a frock coat that gives out below the knee into smoke
-    garment(c, [(ny + 0.02, 0.068, 0.062), (sy + 0.05, 0.12, 0.08), (sy + 0.006, 0.174, 0.1), (sy - 0.09, 0.172, 0.118), (cy - 0.03, 0.156, 0.112), (hy + 0.12, 0.13, 0.1), (hy + 0.02, 0.15, 0.124), (hy - 0.16, 0.2, 0.17), (hy - 0.42, 0.25, 0.215), (hy - 0.68, 0.28, 0.245), (0.2, 0.27, 0.235), (0.05, 0.21, 0.18)], lambda v: soot(v) * (1 - ss(0.5, 0.1, v[:, 1]))[:, None] + hexc("#34343e") * (0.6 + 0.6 * vnoise(v, 16, 2))[:, None] * ss(0.5, 0.1, v[:, 1])[:, None], "skirt0.75", 30, 20, folds(6, 0.022, hy + 0.05, 0.5, 0.003, 2), rag=0.42, ragn=3.5, kind="plain", rough=0.95, lo=230, seed=8, top=True); B0 = settle(c, len(c.parts) - 1, 900)
-    for i in range(9): a = i / 9 * 6.283 + 0.2; r = 0.255; p = V([math.sin(a) * r, 0.55 - 0.05 * (i % 3), math.cos(a) * r * 0.88]); rip(c, p, 0.4 + 0.08 * (i % 2), 0.045, "#26262e" if i % 2 else "#3a3a46", (0, 11 if a < 3.14 else 14), (math.sin(a), 0, math.cos(a)), tint=0, kind="plain", lo=8 if i % 2 else 0, sway=0.09)
-    # wide lapels and a high collar, ash along the edges, one row of dull buttons
-    for g in (1, -1): c.tube([V([g * 0.064, ny + 0.02, -0.045]), V([g * 0.086, ny + 0.075, 0.0]), V([g * 0.07, ny + 0.05, 0.07]), V([g * 0.075, sy - 0.03, 0.115]), V([g * 0.03, cy - 0.02, 0.13])], [(0.006, 0.03), (0.007, 0.045), (0.006, 0.036), (0.005, 0.034), (0.003, 0.006)], "#4a4a58", (2, 3), seg=4, ref=(0, 1, 0), kind="plain", lo=12, wash=0)
-    studs(c, B0, 0.02, [cy - 0.04 - 0.07 * i for i in range(4)], 0.011, "#8c94a2")
-    for s in (1, -1): c.sculpt(ell(J[5 if s > 0 else 8] + V([s * 0.012, 0.018, 0]), (0.078, 0.06, 0.074)), 90, lambda v: soot(v, 1.6), 5 if s > 0 else 8, vox=0.02, kind="plain", lo=18)
-    arm(c, 1, (0.062, 0.05, 0.05), soot, 0.86, lo=34, tint=0, kind="plain", seed=3, flare=1.35, rag=0.05); arm(c, -1, (0.062, 0.05, 0.05), soot, 0.92, lo=34, tint=0, kind="plain", seed=6, flare=1.3); paw(c, 1, "#33323a", 1.5, tris=280, claw=1.6, curl=0.55, seed=71, nails="#0c0c10", spread=1.1, lo=34)
-    # the snuffer: rod, elbow, cone
-    q, d, f, o = held(c, -1); w = J[10]; br = lambda v: hexc("#e0a63e") * (0.66 + 0.5 * vnoise(v, 20, 4))[:, None]; m = q + d * 0.27
-    c.tube([w - d * 0.05, w + d * 0.02, q + d * 0.02, q + d * 0.16, m, m + f * 0.05 + d * 0.02], [0.034, 0.03, 0.02, 0.0165, 0.0165, 0.02], br, o, seg=7, metal=0.45, rough=0.3, kind="metal", lo=0, wash=0); c.low.append(lambda q_: q_.tube([w, m], [0.03, 0.024], br, o, seg=4, metal=0.3, rough=0.35, wash=0))
-    ax = d * 0.35 + f * 0.94; ax /= np.linalg.norm(ax); x_ = np.cross(ax, V([1, 0, 0])); x_ /= np.linalg.norm(x_); y_ = np.cross(ax, x_); pr = [(0.012, 0.0), (0.03, 0.02), (0.075, 0.14), (0.125, 0.27), (0.137, 0.28), (0.13, 0.285), (0.115, 0.265), (0.02, 0.05)]; base = m + f * 0.02
-    def horn(q_, seg, prof, lo=None, **kw):
-        T = np.linspace(0, 6.2832, seg, endpoint=False); vs = np.concatenate([base + ax * y + (np.sin(T) * r)[:, None] * x_ + (np.cos(T) * r)[:, None] * y_ for r, y in prof]); F = [t for i in range(len(prof) - 1) for j in range(seg) for t in ((i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg), (i * seg + j, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j))]
+    """A lamplighter's dust sheet with nobody in it: a brass snuffer hangs where a head would be, on a bent stem, and each arm ends in another. No face at all"""
+    c = Dead("snuffer", skel(2.06, sh=0.15, leg=0.52, up=0.32, fo=0.32, neck=0.11)); J = c.J; hy, cy, sy, ny = J[0][1], J[2][1], J[5][1], J[3][1]
+    def canvas(v, k=1.0):      # ash gray cloth, brown where it was folded, smoked black from the hem up
+        a = hexc("#b0aca2") * (0.84 + 0.3 * vnoise(v, 9, 3))[:, None]; t = (ss(0.52, 0.8, vnoise(v * V([1, 0.45, 1]), 8, 8)) * 0.45 * k)[:, None]; a = a * (1 - t) + hexc("#7d6d58") * t
+        s_ = (ss(0.78, 0.08, v[:, 1] + 0.42 * (vnoise(v * V([1, 0.4, 1]), 9, 5) - 0.5)) * 0.88)[:, None]; a = a * (1 - s_) + hexc("#33302d") * s_
+        r = (np.exp(-((v[:, 1] - ny - 0.02) / 0.09) ** 2) * 0.6)[:, None]; return a * (1 - r) + hexc("#4a443d") * r
+    brass = lambda v: hexc("#dba23e") * (0.68 + 0.46 * vnoise(v, 20, 4))[:, None] * (1 - 0.35 * ss(0.58, 0.8, vnoise(v, 9, 7)))[:, None] * V([1, 1, 1.05])
+    # the sheet: narrow at the top, tied in at the waist and hips with cord, gone to rags and smoke below
+    garment(c, [(ny + 0.045, 0.05, 0.048), (ny + 0.01, 0.078, 0.068), (sy + 0.035, 0.12, 0.086), (sy - 0.01, 0.158, 0.1), (sy - 0.12, 0.158, 0.112), (cy - 0.04, 0.14, 0.108), (hy + 0.13, 0.112, 0.092), (hy + 0.02, 0.138, 0.116), (hy - 0.16, 0.176, 0.152), (hy - 0.42, 0.212, 0.19), (hy - 0.68, 0.24, 0.215), (0.2, 0.236, 0.21), (0.05, 0.19, 0.17)], canvas, "skirt0.75", 30, 20, folds(7, 0.026, ny - 0.02, 0.5, 0.005, 2), rag=0.45, ragn=3.5, kind="cloth", rough=0.95, lo=250, seed=8, top=True); B0 = settle(c, len(c.parts) - 1, 1050)
+    for i in range(9): a = i / 9 * 6.283 + 0.2; r = 0.215; p = V([math.sin(a) * r, 0.56 - 0.05 * (i % 3), math.cos(a) * r * 0.88]); rip(c, p, 0.42 + 0.08 * (i % 2), 0.042, "#4b4742" if i % 2 else "#2c2a28", (0, 11 if a < 3.14 else 14), (math.sin(a), 0, math.cos(a)), tint=0, kind="cloth", lo=8 if i % 2 else 0, sway=0.09)
+    girdle(c, B0, hy + 0.125, -180, 180, 0.011, "#5d4a33", 18, dy=lambda t: 0.012 * math.sin(t * 2)); girdle(c, B0, hy + 0.09, -180, 180, 0.011, "#6b563c", 18)
+    for x, l in ((0.02, 0.3), (0.05, 0.22)): c.tube([V([x, hy + 0.11, 0.105]), V([x + 0.02, hy + 0.11 - l * 0.5, 0.145]), V([x + 0.012, hy + 0.11 - l, 0.175])], [0.007, 0.008, 0.013], "#6b563c", (0, 11), seg=4, wash=0, lo=0)
+    # two patches sewn on, one scorched
+    for x, y, w, col in ((-0.07, cy + 0.03, 0.036, "#7b7468"), (0.075, hy - 0.2, 0.045, "#5b5148")): q = onto(c, B0, x, y, 0.006); c.box(q, [w * 1.8, w * 2.1, 0.008], col, "torso", (0, math.degrees(math.atan2(x, 0.11)) * 0.8, 6), 0.003, kind="cloth", lo=0)
+    # the brass collar, the stem that bends over, and the cone that hangs from it with its mouth to the ground
+    c.lathe([(0.06, -0.012), (0.074, 0.0), (0.074, 0.022), (0.056, 0.034), (0.03, 0.04)], brass, 3, [0, ny + 0.035, 0], seg=14, metal=0.45, rough=0.3, kind="metal", wash=0, lo=0)
+    S = curve3([[0, ny + 0.05, 0], [0, ny + 0.19, -0.05], [0, ny + 0.36, -0.055], [0, ny + 0.475, 0.02], [0, ny + 0.47, 0.115], [0, ny + 0.405, 0.165]], 11); bind = lambda v: (lambda t: np.stack([t if i == 3 else 1 - t if i == 4 else 0 * t for i in range(17)], 1))(ss(ny + 0.2, ny + 0.06, v[:, 1]))
+    c.tube(S, [0.03, 0.024, 0.0205, 0.0195, 0.0195, 0.0195, 0.0195, 0.0195, 0.02, 0.022, 0.026], brass, bind, seg=8, metal=0.45, rough=0.3, kind="metal", lo=0, wash=0); c.low.append(lambda q_: q_.tube([S[0], S[3], S[6], S[8], S[10]], [0.032, 0.026, 0.026, 0.026, 0.03], brass, bind, seg=4, metal=0.35, rough=0.35, kind="metal", wash=0))
+    for i in (3, 8): c.sculpt(ell(S[i], 0.031), 44, brass, 4, vox=0.011, metal=0.45, rough=0.3, kind="metal", lo=0, wash=0)
+
+    def horn(q_, base, ax, o, k, seg, prof, lo=None, **kw):
+        """an open cone from base along ax, black inside"""
+        ax = ax / np.linalg.norm(ax); x_ = np.cross(ax, V([1, 0, 0.001])); x_ /= np.linalg.norm(x_); y_ = np.cross(ax, x_); n = len(prof); T = np.linspace(0, 6.2832, seg, endpoint=False)
+        vs = np.concatenate([base + ax * y * k + (np.sin(T) * r * k)[:, None] * x_ + (np.cos(T) * r * k)[:, None] * y_ for r, y in prof]); F = [t for i in range(n - 1) for j in range(seg) for t in ((i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg), (i * seg + j, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j))]
         a, b, e = vs[F[seg * 2][0]], vs[F[seg * 2][1]], vs[F[seg * 2][2]]; c0 = base + ax * ((a + b + e) / 3 - base).dot(ax)
         if np.cross(b - a, e - a) @ ((a + b + e) / 3 - c0) < 0: F = [t[::-1] for t in F]
-        inner = lambda v: br(v) * np.where(np.arange(len(v)) >= 6 * seg, 0.12, np.where((np.arange(len(v)) >= 3 * seg) & (np.arange(len(v)) < 6 * seg), 1.25, 1))[:, None] if len(prof) == 8 else br(v) * np.where(np.arange(len(v)) >= 3 * seg, 0.12, 1)[:, None]
-        q_.add(vs, F, inner, o, metal=0.4, rough=0.28, kind="metal", crease=50, wash=0, **({"lo": 0} if lo is None else {}), **kw)
-    horn(c, 16, pr, emis=0.06); c.parts[-1]["keep"] = True; c.low.append(lambda q_: horn(q_, 8, [(0.02, 0.0), (0.075, 0.14), (0.14, 0.28), (0.03, 0.1)], 1, emis=0.1))
-    for s in (1, -1): trouser(c, s, (0.075, 0.056, 0.05), "#1c1c22", 0.9, seed=s, lo=16); shoe(c, s, "#1a191e", 1.08, tris=90, lo=14)
+        row = np.repeat(np.arange(n), seg); inn, rim = (n - 2, n - 4) if n > 5 else (n - 1, 99); glow = lambda v: np.where(row == n - 1, 0.5, 0.0) + kw.get("shine", 0) * (row < inn)
+        col = lambda v: np.where((row == n - 1)[:, None], hexc("#c4521a"), brass(v) * np.where(row >= inn, 0.12, np.where(row >= rim, 1.25, 1))[:, None])
+        q_.add(vs, F, col, o, metal=0.4, rough=0.28, kind="metal", crease=50, wash=0, emis=glow, **({"lo": 0} if lo is None else {}))
+        if lo is None: c.parts[-1]["keep"] = True
+    FULL = [(0.014, -0.012), (0.034, 0.012), (0.052, 0.06), (0.077, 0.14), (0.108, 0.215), (0.136, 0.262), (0.146, 0.27), (0.138, 0.277), (0.12, 0.255), (0.03, 0.09)]; LOW = [(0.02, -0.01), (0.075, 0.14), (0.148, 0.275), (0.03, 0.09)]
+    top, hang = S[10], V([0, -0.86, 0.5]); horn(c, top, hang, 4, 1.12, 18, FULL, shine=0.05); c.low.append(lambda q_: horn(q_, top, hang, 4, 1.15, 8, LOW, 1, shine=0.1))
+    # smoke: one thread that gets out past the rim and climbs
+    m0 = top + hang * 0.3 + V([0.1, 0, 0.06]); SM = [m0, m0 + V([0.035, 0.09, 0.03]), m0 + V([-0.005, 0.2, 0.02]), m0 + V([0.03, 0.32, -0.02]), m0 + V([-0.005, 0.44, -0.05]), m0 + V([0.02, 0.56, -0.09])]
+    c.tube(curve3(SM, 13), [0.003, 0.007, 0.0095, 0.011, 0.011, 0.0105, 0.01, 0.009, 0.0078, 0.0065, 0.005, 0.0035, 0.001], "#a7a9ab", 4, seg=5, rough=1.0, emis=0.12, wash=0, lo=0); c.parts[-1]["keep"] = True
+    # thin arms in the same cloth, bound at the wrist, a rod and a cone for each hand. The right one is the bigger: that is the one it lifts to a lamp
+    for s in (1, -1):
+        c.sculpt(ell(J[5 if s > 0 else 8] + V([-s * 0.018, 0.006, 0]), (0.07, 0.047, 0.062), (0, 0, -s * 32)), 80, canvas, 5 if s > 0 else 8, vox=0.018, kind="cloth", lo=16)
+        arm(c, s, (0.05, 0.038, 0.034), lambda v: canvas(v, 1.4), 0.9, lo=34, tint=0, kind="cloth", seed=3 + s, flare=1.15, rag=0.04)
+        q, d, f, o = held(c, s); w = J[o]; k = 1.0 if s < 0 else 0.74; m = q + d * (0.27 if s < 0 else 0.17)
+        for i in range(3): p = w - d * (0.075 - 0.022 * i); c.tube([p - d * 0.008, p, p + d * 0.008], [0.036, 0.041, 0.036], "#5d4a33", o - 1, seg=8, kind="cloth", wash=0, lo=0)
+        c.tube([w - d * 0.05, w + d * 0.02, q + d * 0.02, q + (m - q) * 0.6, m, m + f * 0.05 * k + d * 0.02], [0.03, 0.026, 0.018, 0.0155, 0.0155, 0.02], brass, o, seg=7, metal=0.45, rough=0.3, kind="metal", lo=0, wash=0); c.low.append(lambda q_, w=w, m=m, o=o: q_.tube([w, m], [0.028, 0.022], brass, o, seg=4, metal=0.3, rough=0.35, wash=0))
+        base, ax = m + f * 0.02, d * 0.35 + f * 0.94; horn(c, base, ax, o, 0.98 * k, 16, FULL, shine=0.05); c.low.append(lambda q_, base=base, ax=ax, o=o, k=k: horn(q_, base, ax, o, k, 8, LOW, 1, shine=0.1))
+        trouser(c, s, (0.062, 0.046, 0.042), "#3a3733", 0.92, seed=s, lo=16); shoe(c, s, "#2b2826", 1.05, tris=90, lo=14)
     return fit(c, 4980)
 
 

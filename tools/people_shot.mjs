@@ -1,6 +1,7 @@
 // Contact sheets of the cast, drawn by the game's own code.
 // Usage: xvfb-run -a -s "-ac -screen 0 1280x1024x24" node tools/people_shot.mjs OUT.png MODE [names|clips...]
 //   MODE close: big, front and back. row: side by side. game: camera height used in play. clip NAME clip...: frames through clips. crowd: a mixed crowd
+//   BIG=2 makes the cells of bust and hands larger. hands: the right hand on a bar (or CLIP=idle for those who hold nothing) where a grip goes, from outside and inside. bust: head only, filling the frame, front and three quarter, whatever the size of the body
 //   bench [150]: draw calls, triangles and milliseconds a frame for a crowd of that many, no picture. LOWQ=1 uses the material for slow phones, NEAR=8 the full models within 8 m
 //   STAGE=2 shows a late boss broken that far, FADE=0.8 the hush unseen
 //   PAD=1 puts the padded clothes on in close and face mode. TURN=0.6 turns the head in face mode, radians. NIGHT=1 lights the sheet like the darkest street. LO=1 forces the light meshes
@@ -22,6 +23,7 @@ const all = Object.keys(json.meshes).filter((k) => !k.endsWith("_lo"));
 
 // a stand-in rifle to check the grip
 const rifle = new THREE.Group(); { const m = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.5, metalness: 0.4 }); const a = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.5), m); a.position.z = 0.15; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 8), m); b.rotation.x = Math.PI / 2; b.position.set(0, 0.02, 0.55); rifle.add(a, b); rifle.traverse((o) => (o.castShadow = true)); rifle.matrixAutoUpdate = false; }
+if (mode === "hands") { rifle.clear(); const m = new THREE.MeshStandardMaterial({ color: 0x8f9aa0, roughness: 0.45, metalness: 0.5 }), w = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.19, 12), new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.6 })), b = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.3), m); w.position.set(0.028, -0.01, 0); b.position.set(0.028, 0.1, 0.07); rifle.add(w, b); }
 const PAD = { ...(process.env.PAD ? { pad: { coat: true, boots: true } } : {}), ...(process.env.STAGE ? { stage: +process.env.STAGE } : {}), ...(process.env.FADE ? { fade: +process.env.FADE } : {}) };
 const gun = (c, n, clip, t, tw) => { rifle.visible = clip === "aim"; if (rifle.visible) { c.handMatrix(n, clip, t, 10, rifle.matrix, tw); rifle.matrixWorldNeedsUpdate = true; } };
 let W = 1500, H = 1000;
@@ -34,6 +36,12 @@ if (mode === "close") {
 } else if (mode === "rest" || mode === "face") {
   const n = rest, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = cw; W = cw * cols; H = ch * rows;
   n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, +(process.env.TURN ?? 0.35), "idle", 0, PAD) }); });
+} else if (mode === "bust") {
+  const n = rest, cols = Math.min(6, n.length * 2), rows = Math.ceil((n.length * 2) / cols), cw = Math.round(260 * +(process.env.BIG ?? 1)), ch = Math.round(290 * +(process.env.BIG ?? 1)); W = cw * cols; H = ch * rows;
+  n.forEach((k, i) => { const m = json.meshes[k], nk = m.joints[3], hd = m.joints[4], y = hd[1] + (hd[1] - nk[1]) * 0.9, z = hd[2], d = Math.max(0.95, (hd[1] - nk[1]) * 9) * +(process.env.FAR ?? 1); [0.12, 0.75].forEach((t, j) => { const q = i * 2 + j; cells.push({ x: (q % cols) * cw, y: Math.floor(q / cols) * ch, w: cw, h: ch, cam: (asp) => { const c = new THREE.PerspectiveCamera(24, asp, 0.05, 100); c.position.set(0, y + d * 0.08, z + d); c.lookAt(0, y, z); return c; }, draw: (c) => c.add(k, 0, 0, 0, t, "idle", 0, PAD) }); }); });
+} else if (mode === "hands") {
+  const n = rest, cols = Math.min(6, n.length * 3), rows = Math.ceil((n.length * 3) / cols), cw = Math.round(260 * +(process.env.BIG ?? 1)), ch = cw; W = cw * cols; H = ch * rows;
+  n.forEach((k, i) => { [[-1, 0.35, 0.25], [0.6, 0.3, 0.9], [0.15, 0.95, 0.35]].forEach((v, j) => { const q = i * 3 + j; cells.push({ x: (q % cols) * cw, y: Math.floor(q / cols) * ch, w: cw, h: ch, cam: (asp) => { const h = new THREE.Vector3().setFromMatrixPosition(crowd.handMatrix(k, process.env.CLIP ?? "aim", 0.3, 10, new THREE.Matrix4(), 0)), c = new THREE.PerspectiveCamera(22, asp, 0.05, 100); c.position.copy(h).add(new THREE.Vector3(...v).normalize().multiplyScalar(0.85)); c.lookAt(h); return c; }, draw: (c) => { c.add(k, 0, 0, 0, 0, process.env.CLIP ?? "aim", 0.3); gun(c, k, process.env.CLIP ?? "aim", 0.3, 0); } }); }); });
 } else if (mode === "row") {
   const n = rest.length ? rest : ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass", "button"], w = 1.02; W = 1900; H = 500;
   cells.push({ x: 0, y: 0, w: W, h: H, cam: persp(16, 2.4, 1.08, 10.4), draw: (c) => n.forEach((k, i) => c.add(k, (i - (n.length - 1) / 2) * w * 0.95 * (k === "button" ? 0.96 : 1), 0, 0, 0.3, "idle", 0.4 + i * 0.5, PAD)) });

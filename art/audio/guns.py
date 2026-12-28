@@ -28,13 +28,13 @@ def guns():
     seed(121)
     # whip: air, a rattle of links that runs out along it, the crack at the far end
     for i in range(2):
-        s = .62; y = sweep(s, [(0, 420), (.13, 2900), (.3, 900), (s, 500)], [(0, 0), (.05, .5), (.13, 1), (.28, .15), (s, 0)], 1.8) * 1.6
+        s = .62; y = sweep(s, [(0, 420), (.08, 2900), (.24, 900), (s, 500)], [(0, 0), (.03, .5), (.08, 1), (.22, .15), (s, 0)], 1.8) * 1.6
         for k in range(15):
-            place(y, clank(.07, RNG.uniform(1700, 3300), .014, 4), .01 + k * .0125 + RNG.uniform(0, .006), .16 + .02 * k)
+            place(y, clank(.07, RNG.uniform(1700, 3300), .014, 4), .004 + k * .0068 + RNG.uniform(0, .005), .16 + .02 * k)
         crack = hp(noise(.05), 2400) * exp(.05, .006, .0002) * 5 + bp(noise(.05), 700, 2600) * exp(.05, .01) * 2.5
-        place(y, crack, .17, 1.25); place(y, clank(.22, 1240, .04, 5), .175, .4)
+        place(y, crack, .1, 1.25); place(y, clank(.22, 1240, .04, 5), .105, .4)  # where beats.ts has the hand end its swing
         for k in range(7):
-            place(y, clank(.06, RNG.uniform(1500, 2700), .012, 3), .26 + k * .034 + RNG.uniform(0, .01), .22 - .025 * k)
+            place(y, clank(.06, RNG.uniform(1500, 2700), .012, 3), .19 + k * .034 + RNG.uniform(0, .01), .22 - .025 * k)
         put(f"whip_{i+1}", room(y, .35, .2), -16)
     # tram door: a slab of wood and iron driven home, the pane jumps in its frame
     for i in range(2):
@@ -114,12 +114,12 @@ def guns():
 def loops():
     seed(131)
     # cold spray: a leaking valve with ice in it
-    L = 1.8; y = loop_noise(L, -.1, 1500, 9500) * (.75 + .25 * loop_lfo(L, (5, 9, 14))) + loop_noise(L, -.5, 260, 900) * .5
+    L = 1.8; y = loop_noise(L, .3, 4200, 11000) * (.6 + .4 * loop_lfo(L, (5, 9, 14))) * .8 + sum(sine(L, round(f * L) / L) * g for f, g in ((3120, .1), (4710, .06))) * loop_lfo(L, (4, 7, 11), .3, 1)
     for _ in range(34):
         f = RNG.uniform(3000, 8500); place(y, modes(.05, [(f, 1, .007), (f * 1.5, .6, .005)]), RNG.uniform(0, L), RNG.uniform(.1, .45), wrap=True)
     LOOPS["icespray"] = (y, -19)
     # the hose: a pump knocking behind a hard wide jet
-    L = 2.0; y = loop_noise(L, -.35, 240, 6500) * (.8 + .2 * loop_lfo(L, (7, 11, 17))) * 1.2 + loop_noise(L, -.2, 2500, 9000) * .5 * loop_lfo(L, (3, 5, 8), .5, 1)
+    L = 2.0; y = loop_noise(L, -.6, 220, 2600) * (.65 + .35 * np.abs(np.sin(np.pi * 6 * T(L) / L * 2))) * 1.6 + loop_noise(L, -.4, 1200, 4200) * .3 * loop_lfo(L, (3, 5, 8), .5, 1)
     for k in range(12):
         place(y, lp(noise(.12), 420) * exp(.12, .03) * 2 + sine(.12, 82) * exp(.12, .03) * .8, k * L / 12, .55, wrap=True)
     LOOPS["hosejet"] = (y, -17)

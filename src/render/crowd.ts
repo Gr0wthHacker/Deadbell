@@ -6,6 +6,7 @@ import { dressAs, wearKey, type Wear } from "./dress";
 import type { Pad } from "./padded";
 import { lordCloth, setOf, type LordSet } from "./lordmat";
 import { bake, BONES, CLIPS, frameAt, OTHER, PER_ROW, type Baked, type ClipName } from "./anim";
+import { Rig } from "./holds";
 
 export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer }
 export interface PeopleMesh { v: number; nv: number; i: number; ni: number; min: number[]; max: number[]; joints?: number[][]; h?: number; skin?: boolean }
@@ -35,6 +36,8 @@ export interface AddOpts {
   pad?: Pad;
   /** what someone who rides along does: survivor_a and survivor_b carry the things of that trade */
   trade?: string;
+  /** posed by rig() in this row, not by the clip */
+  posed?: number;
   /** how broken a late boss is, 0 on: parts of its mesh come off, or are swapped, by number (T and AT in art/cast_bosses2.py) */
   stage?: number;
   /** above 0 flattens and widens, below 0 stretches */
@@ -42,13 +45,15 @@ export interface AddOpts {
 }
 
 const VERT_PARS = /* glsl */ `
-uniform highp sampler2D uBones;
+uniform highp sampler2D uBones; uniform highp sampler2D uPosed;
 attribute vec4 aMat; attribute vec4 aJoint; attribute vec4 aWeight;
 attribute vec4 iPos; attribute vec4 iAnim; attribute vec4 iUpper; attribute vec4 iFx; attribute vec4 iTint;
 varying vec4 vSurf; varying vec3 vFx; varying vec3 vTintC; varying vec3 vRest;
 /** every one of the Hushed is a little taller, thinner or wider. iTint.w is its own number, 0 for everyone else */
 vec3 bBuild() { float s = iTint.w; if (s <= 0.0) return vec3(1.0); float w = 0.93 + 0.15 * fract(s * 7.31); return vec3(w, 0.96 + 0.085 * fract(s * 3.77), w); }
 void bRows(float fr, float b, out vec4 a, out vec4 c, out vec4 d) {
+  // below 0: someone who is posed anew every frame, not taken from a clip
+  if (fr < -0.5) { int u = int(b + 0.5) * 3, v = int(-fr - 0.5); a = texelFetch(uPosed, ivec2(u, v), 0); c = texelFetch(uPosed, ivec2(u + 1, v), 0); d = texelFetch(uPosed, ivec2(u + 2, v), 0); return; }
   int f = int(fr + 0.5); int y = f / ${PER_ROW}; int x = (f - y * ${PER_ROW}) * ${BONES * 3} + int(b + 0.5) * 3;
   a = texelFetch(uBones, ivec2(x, y), 0); c = texelFetch(uBones, ivec2(x + 1, y), 0); d = texelFetch(uBones, ivec2(x + 2, y), 0);
 }
@@ -247,9 +252,16 @@ export class Crowd {
     scene.add(this.group);
   }
 
+  /** bones of those who are posed every frame, one row each */
+  private posedData = new Float32Array(POSED * BONES * 12); private posed = Object.assign(new THREE.DataTexture(this.posedData, BONES * 3, POSED, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }); private rigs = new Map<string, Rig>(); private stirred = false;
+  /** The body of one Ringer in row 0 to 3, to be posed with step() and then drawn by add() with posed: row. Null for a mesh without bones */
+  rig(row: number, name: string): Rig | null { const k = row + name, hit = this.rigs.get(k); if (hit) return hit; const J = this.joints[name]; if (!J || row >= POSED) return null; const q = new Rig(J, name); this.rigs.set(k, q); return q; }
+  /** sends a posed body on its way: call after step(), before end() */
+  posing(row: number, q: Rig) { this.posedData.set(q.rows, row * BONES * 12); this.stirred = true; }
+
   private lordMat = new Map<string, THREE.Material[]>(); private opts: CrowdOptions = {};
   private materials(warm: boolean, opts: CrowdOptions, lord?: LordSet): THREE.Material[] {
-    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
+    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uPosed: { value: this.posed }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
     const low = !!opts.low, main: THREE.Material = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     main.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
@@ -321,7 +333,7 @@ export class Crowd {
     b.pos[k] = x; b.pos[k + 1] = y; b.pos[k + 2] = z; b.pos[k + 3] = yaw;
     b.anim[k] = frameAt(t[clip]!, own > 0 && t[clip]!.loop ? time * (0.92 + 0.16 * own) + own * 7 : time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
     b.upper[k + 1] = b.upper[k + 3] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = b.fx[k + 3] = 0; b.tint[k] = b.tint[k + 1] = b.tint[k + 2] = 1; b.tint[k + 3] = own;
-    if (!o) return;
+    if (!o) return; if (o.posed !== undefined) b.anim[k] = -1 - o.posed;
     if (o.clipB && o.blend) { b.anim[k + 1] = frameAt(t[o.clipB]!, o.timeB ?? 0); b.anim[k + 2] = o.blend; }
     if (o.scale) b.anim[k + 3] = o.scale;
     if (o.upper) { b.upper[k] = frameAt(t[o.upper]!, o.timeU ?? 0); b.upper[k + 1] = o.upperW ?? 1; b.upper[k + 2] = o.twist ?? 0; }
@@ -330,6 +342,7 @@ export class Crowd {
     if (o.hot !== undefined) { const h = o.hot; b.tint[k] = 0.6 + 0.5 * h + 1.9 * h * h; b.tint[k + 1] = 0.6 + 0.2 * h + 0.3 * h * h; b.tint[k + 2] = 0.6 - 0.25 * h - 0.2 * h * h; }
   }
   end() {
+    if (this.stirred) { this.posed.needsUpdate = true; this.stirred = false; }
     for (const b of this.order) {
       b.geo.instanceCount = b.n; b.mesh.visible = b.n > 0; if (!b.n) continue;
       for (const a of b.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, b.n * a.itemSize); a.needsUpdate = true; }
@@ -353,11 +366,11 @@ export class Crowd {
     const z = h.clone().sub(e).normalize(), y = new THREE.Vector3(0, 0, 1).addScaledVector(z, -z.z).normalize(), x = y.clone().cross(z);
     return (g[bone] = new THREE.Matrix4().makeBasis(x, y, z).setPosition(h.addScaledVector(z, 0.06)));
   }
-  dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } for (const L of this.lordMat.values()) for (const m of L) m.dispose(); this.baked.tex.dispose(); this.group.removeFromParent(); }
+  dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } for (const L of this.lordMat.values()) for (const m of L) m.dispose(); this.baked.tex.dispose(); this.posed.dispose(); this.group.removeFromParent(); }
 }
 /** a number above 0 and up to 1 that stays with one of the Hushed for as long as it is drawn */
 const seed = (o?: AddOpts) => { const n = o?.id ?? Math.round((o?.scale ?? 1) * 100), v = Math.sin(n * 12.9898) * 43758.5453; return 0.001 + 0.999 * (v - Math.floor(v)); };
-const TW = new THREE.Matrix4(), /** outfits kept at once by one crowd */ KEEP = 6;
+const /** rows for posed bodies */ POSED = 4, TW = new THREE.Matrix4(), /** outfits kept at once by one crowd */ KEEP = 6;
 
 function geometry(m: PeopleMesh, bin: ArrayBuffer): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry(), n = m.nv;

@@ -12,8 +12,6 @@ const HIPS = 0, SPINE = 1, CHEST = 2, NECK = 3, HEAD = 4, ARML = 5, FOREL = 6, H
 export type ClipName =
   | "idle" | "creep" | "run" | "dash" | "aim" | "throw" | "takedown" | "hurt" | "fall" | "fallf" | "walk" | "rush" | "windup" | "strike"
   | "crawl" | "scream" | "spit" | "sway" | "burn" | "stagger" | "charge" | "carry" | "work" | "sit"
-  // how the odd guns are held: at the hip, behind a shield, in the crook of the arm; and their own strokes
-  | "hip" | "shield" | "cradle" | "shove" | "swing" | "swingb" | "place"
   // the later ones: pulling a line in, near boiling, stepping over a wall, lowering the brass over a lamp
   | "haul" | "boil" | "over" | "snuff"
   // the late bosses, see bossanim.ts
@@ -28,17 +26,18 @@ export const CLIPS: Record<ClipName, ClipDef> = {
   scream: { dur: 1.4, fps: 24, loop: false }, spit: { dur: 0.8, fps: 24, loop: false }, sway: { dur: 2.4, fps: 15, loop: true },
   burn: { dur: 0.7, fps: 24, loop: true }, stagger: { dur: 0.7, fps: 24, loop: false }, charge: { dur: 0.5, fps: 30, loop: true },
   carry: { dur: 1.6, fps: 15, loop: true }, work: { dur: 1.0, fps: 24, loop: true }, sit: { dur: 3.0, fps: 12, loop: true },
-  hip: { dur: 1.6, fps: 10, loop: true }, shield: { dur: 1.6, fps: 10, loop: true }, cradle: { dur: 1.6, fps: 10, loop: true }, shove: { dur: 0.36, fps: 30, loop: false }, swing: { dur: 0.42, fps: 30, loop: false }, swingb: { dur: 0.42, fps: 30, loop: false }, place: { dur: 0.45, fps: 30, loop: false },
   haul: { dur: 0.9, fps: 24, loop: true }, boil: { dur: 0.4, fps: 30, loop: true }, over: { dur: 1.3, fps: 24, loop: true }, snuff: { dur: 1.1, fps: 20, loop: false },
   rise: { dur: 1.8, fps: 24, loop: false }, cast: { dur: 1.0, fps: 30, loop: false }, bow: { dur: 0.6, fps: 24, loop: false }, reel: { dur: 2.0, fps: 15, loop: true }, brk: { dur: 0.95, fps: 24, loop: false }, bfall: { dur: 2.4, fps: 24, loop: false },
 };
-const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit", "hip", "shield", "cradle", "shove", "swing", "swingb", "place"];
+const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit"];
+/** What the ten Ringers still need as clips: the one who is played is posed by holds.ts, the rest stand about, run along or sit by a fire */
+const PLAYED: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "fall", "sit"];
 const FOE: ClipName[] = ["idle", "walk", "rush", "windup", "strike", "hurt", "fall", "fallf", "sway", "burn", "stagger"];
 const ALIAS: Partial<Record<ClipName, ClipName[]>> = {
   creep: ["walk"], run: ["rush", "walk"], dash: ["rush"], aim: ["idle"], throw: ["strike"], takedown: ["strike"], carry: ["idle"], work: ["strike", "idle"],
   sit: ["idle"], walk: ["creep", "crawl"], rush: ["run", "crawl"], windup: ["throw"], strike: ["throw"], crawl: ["walk", "creep"], scream: ["windup", "hurt"], spit: ["windup", "hurt"],
   sway: ["idle"], burn: ["stagger"], charge: ["rush", "run"], fallf: ["fall"], stagger: ["hurt"],
-  hip: ["aim"], shield: ["aim"], cradle: ["aim"], shove: ["strike"], swing: ["strike"], swingb: ["strike"], place: ["strike"], haul: ["strike"], boil: ["stagger"], over: ["walk"], snuff: ["windup"],
+  haul: ["strike"], boil: ["stagger"], over: ["walk"], snuff: ["windup"],
   rise: ["scream", "windup"], cast: ["scream", "windup"], bow: ["windup"], reel: ["stagger", "sway"], brk: ["stagger", "hurt"], bfall: ["fall"],
 };
 
@@ -148,7 +147,7 @@ export function legs(p: Pose, u: number, amp: number, knee: number, crouch: numb
 }
 const jit = (u: number, n: number) => sin(TAU * u * n) * 0.6 + sin(TAU * u * (n * 2 + 1) + 1.7) * 0.4;
 
-function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
+export function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
   const w = TAU * u, hv = s.heavy;
   const human = s.kind === "human";
   switch (c) {
@@ -212,31 +211,6 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
       } else {
         p.a(CHEST, -0.12 + b); p.a(ARML, -0.75 + b, -0.35, -0.2); p.a(ARMR, -0.75 + b, 0.35, 0.2); p.a(FOREL, -0.95, -0.35); p.a(FORER, -0.95, 0.35); p.a(HEAD, -0.05);
       }
-      break;
-    }
-    case "hip": case "shield": case "cradle": case "shove": {
-      const b = sin(w) * 0.012, go = c === "shove" ? key(u, [[0, -0.5], [0.3, 1], [0.55, 0.9], [1, 0]]) : 0;
-      stance(p, { ...s, armF: [0, 0], armOut: 0, elbow: [0, 0] });
-      if (c === "hip") { // leans back against the weight, elbow behind, both hands low
-        p.a(SPINE, -0.02, -0.12); p.a(CHEST, 0.04 + b, -0.34); p.a(NECK, 0.02, 0.24); p.a(HEAD, 0.02, 0.22, -0.04); p.a(ARMR, 0.22 + b, 0.1, -0.02); p.a(FORER, -1.28, 0.36); p.a(ARML, -0.7, -0.4, -0.2); p.a(FOREL, -0.8, -0.4);
-      } else if (c === "cradle") { p.a(SPINE, -0.05, -0.04); p.a(CHEST, -0.03 + b, -0.1); p.a(NECK, 0.05, 0.06); p.a(HEAD, 0.05, 0.1, -0.09); p.a(ARMR, -0.28 + b, 0.2, 0.04); p.a(FORER, -1.3, 0.5); p.a(ARML, -0.5, -0.4, -0.2); p.a(FOREL, -1.1, -0.5); }
-      else { // braced behind it, chin tucked, and thrown forward from the back foot
-        p.a(SPINE, 0.12 + go * 0.16, -0.05); p.a(CHEST, 0.12 + b + go * 0.14, -0.12 - go * 0.1); p.a(NECK, -0.08); p.a(HEAD, -0.12 - go * 0.14, 0.12); p.a(ARMR, -0.72 - go * 0.62, 0.3, 0.14); p.a(FORER, -1.12 + go * 0.86, 0.34); p.a(ARML, -0.9 - go * 0.5, -0.4, -0.2); p.a(FOREL, -0.8 + go * 0.5, -0.4); p.oz = go * 0.12;
-      }
-      const k = c === "cradle" ? 0.5 : 1; p.a(HIPS, 0, -0.1 * k); p.a(THIGHL, -0.36 * k - go * 0.34, 0.2, 0.08); p.a(SHINL, 0.44 * k + go * 0.12); p.a(FOOTL, -0.08); p.a(THIGHR, 0.24 * k + go * 0.26, -0.3, -0.12); p.a(SHINR, 0.2 * k); p.a(FOOTR, -0.3 * k);
-      break;
-    }
-    // a wide flat stroke that starts behind the shoulder and carries the whole body round. swingb comes back the other way
-    case "swing": case "swingb": {
-      stance(p, s); const q = c === "swing" ? 1 : -1, t = key(u, [[0, -0.75], [0.12, -1], [0.55, 1], [0.75, 1.08], [1, 0.45]]) * q, f = bump(u, 0.1, 0.38, 0.9);
-      p.a(HIPS, 0, t * 0.32); p.a(SPINE, 0.14 * f, t * 0.36, -0.06 * t); p.a(CHEST, 0.12 * f, t * 0.5); p.a(NECK, 0, -t * 0.4); p.a(HEAD, -0.12 * f, -t * 0.5);
-      p.a(ARMR, -1.3 - 0.12 * f, t * 0.75 + 0.15, -0.1); p.a(FORER, -0.55 + 0.42 * f, t * 0.3); p.a(HANDR, 0, t * 0.5); p.a(ARML, -0.2 - 0.25 * t, 0, 0.5 + 0.2 * f); p.a(FOREL, -0.8);
-      p.a(THIGHL, -0.42 * f - 0.1, 0.2 - t * 0.3, 0.08); p.a(SHINL, 0.5 * f + 0.1); p.a(FOOTL, -0.08 * f); p.a(THIGHR, 0.34 * f, -0.26 - t * 0.3, -0.12); p.a(SHINR, 0.24 * f); p.a(FOOTR, -0.42 * f); p.oz = 0.08 * f;
-      break;
-    }
-    // sets something down in front and lets go
-    case "place": {
-      stance(p, s); const g = bump(u, 0, 0.42, 1); p.a(SPINE, 0.62 * g); p.a(CHEST, 0.4 * g); p.a(NECK, -0.2 * g); p.a(HEAD, -0.3 * g); p.a(ARML, -0.95 * g, 0.16 * g, 0.1); p.a(ARMR, -0.95 * g, -0.16 * g, -0.1); p.a(FOREL, -0.3 * g); p.a(FORER, -0.3 * g); p.a(THIGHL, -0.9 * g); p.a(THIGHR, -0.35 * g); p.a(SHINL, 1.15 * g); p.a(SHINR, 0.9 * g); p.a(FOOTL, -0.25 * g); p.a(FOOTR, -0.55 * g); p.oy = -0.2 * g * hip;
       break;
     }
     case "throw": {
@@ -417,8 +391,9 @@ function dog(p: Pose, c: ClipName, u: number) {
 }
 
 // ------------------------------------------------------------------ solve and bake
-const G = new Float64Array(BONES * 12);
-function solve(J: number[][], p: Pose, out: Float32Array, at: number, tree = PARENT) {
+/** where each bone ended up after the last solve: rows of turn and place */
+export const G = new Float64Array(BONES * 12);
+export function solve(J: number[][], p: Pose, out: Float32Array, at: number, tree = PARENT) {
   for (let b = 0; b < BONES; b++) {
     const x = p.r[b * 3], y = p.r[b * 3 + 1], z = p.r[b * 3 + 2];
     const cx = cos(x), sx = sin(x), cy = cos(y), sy = sin(y), cz = cos(z), sz = sin(z);
@@ -452,7 +427,7 @@ function solve(J: number[][], p: Pose, out: Float32Array, at: number, tree = PAR
 }
 
 /** clips where at least one foot is on the ground, with how high the body leaves it mid-stride */
-const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, hip: 0, shield: 0, cradle: 0, shove: 0, swing: 0, swingb: 0, place: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0, haul: 0, boil: 0.02, over: 0, snuff: 0, rise: 0, cast: 0, bow: 0, reel: 0, brk: 0 };
+const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0, haul: 0, boil: 0.02, over: 0, snuff: 0, rise: 0, cast: 0, bow: 0, reel: 0, brk: 0 };
 /** moves the whole body so its lowest foot rests on the ground */
 function plant(J: number[][], d: Float32Array, at: number, dog: boolean, air: number) {
   let low = 9;
@@ -490,7 +465,7 @@ function support(J: number[][], d: Float32Array, at: number, to3: [number, numbe
 }
 
 /** where the left palm goes for each hold, from the right one: across, up, ahead */
-export const OTHER: Partial<Record<ClipName, [number, number, number]>> = { aim: [0.015, -0.05, FOREGRIP], hip: [0.02, -0.04, 0.27], shield: [0.34, -0.03, 0.07], shove: [0.34, -0.03, 0.07], cradle: [0.27, -0.12, 0.14] };
+export const OTHER: Partial<Record<ClipName, [number, number, number]>> = { aim: [0.015, -0.05, FOREGRIP] };
 export interface Track { start: number; n: number; fps: number; dur: number; loop: boolean }
 export interface Baked {
   tex: THREE.DataTexture; data: Float32Array; perRow: number; frames: number;
@@ -501,7 +476,7 @@ export const PER_ROW = 20;
 
 export function clipsFor(name: string): ClipName[] {
   const s = STYLES[name] ?? FALLBACK;
-  if (s.kind === "human") return HUMAN; if (s.play) return s.extra ? [...BA.BOSS_CLIPS, ...s.extra] : BA.BOSS_CLIPS;
+  if (s.kind === "human") return name.startsWith("survivor") ? HUMAN : PLAYED; if (s.play) return s.extra ? [...BA.BOSS_CLIPS, ...s.extra] : BA.BOSS_CLIPS;
   if (s.kind === "moth") return ["idle", "walk", "rush", "windup", "strike", "hurt", "fall"];
   if (s.kind === "dog") return ["idle", "creep", "run", "sit", "hurt", "fall", ...(s.extra ?? [])];
   const base = s.kind === "crawl" ? FOE.filter((c) => c !== "walk") : FOE;
