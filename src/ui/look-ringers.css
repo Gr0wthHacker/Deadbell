@@ -22,3 +22,4 @@
 .ride-home .space:has(.swapper) { display: flex; align-items: flex-end; justify-content: center; min-height: 58px; } .scr.see > .space > .swapper { pointer-events: auto; }
 .scr .swapper.athome { width: auto; min-height: 46px; margin: 0 0 8px; padding: 0 16px; border-radius: 24px; gap: 8px; font: 700 calc(20px * min(var(--t), 1.15))/1 var(--cond); }
 @media (min-aspect-ratio: 1/1) and (min-width: 600px) { .scr.ride-route .swapper { width: auto; max-width: 420px; margin-left: auto; margin-right: auto; } }
+.scr .swapper.athome { white-space: nowrap; } .scr .main .swpow { display: block; width: 100%; font: 600 calc(16px * min(var(--t), 1.15))/1.1 var(--cond); } .scr .rfoot .main:has(.swpow) { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
