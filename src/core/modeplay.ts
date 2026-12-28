@@ -60,7 +60,7 @@ function lose(s: Sim, t: string) { say(s, t, "", "boss"); s.over = "down"; s.emi
 function junk(s: Sim, p: PlayState, j: NonNullable<PlayState["junk"]>) {
   j.left -= DT;
   // a gun put down on this street falls to pieces, so nobody fills one by swapping it back and forth
-  for (const e of s.ev) if (e.t === "took") { const i = s.picks.findIndex((q) => q.k === "gun" && q.t < 0.05); if (i >= 0) s.picks.splice(i, 1); }
+  for (const e of s.ev) if (e.t === "took") { const i = s.picks.findIndex((q) => q.id === e.id); if (i >= 0) s.picks.splice(i, 1); }
   s.kit.builds.forEach((b, i) => {
     const g = s.guns[i], k = sig(b); let f = j.fuel.get(b); if (!g) return;
     if (!f || f.sig !== k) j.fuel.set(b, (f = { left: g.mag * FUEL, sig: k })); else if (j.hands[i] === b) f.left = Math.min(f.left, s.ammo[i]);

@@ -342,7 +342,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "9";
+export const GAME_VERSION = "10";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }

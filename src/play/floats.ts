@@ -21,9 +21,10 @@ export class Floats {
   private quit(k: string) { for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i].k === k) this.list.splice(i, 1)[0].e.remove(); }
   private text(f: F) { const t = f.txt(f.n); if (f.b.textContent !== t) f.b.textContent = t; f.len = t.length; if (f.k === "kills") { f.size = Math.round(Math.min(56, (22 + Math.sqrt(f.n) * 6) * this.scale)); f.b.style.fontSize = `${f.size}px`; } }
   private sim: Sim | null = null; private tags = new Map<number, { e: HTMLElement; tr: string }>();
-  /** a name over each of two things on offer, so the choice can be read before a step is taken */
+  /** a name over each of two things on offer, so the choice can be read before a step is taken, and over junk there is no room for */
   private offers(view: View) {
-    const s = this.sim; if (!s) return; const live = new Set<number>();
+    const s = this.sim; if (!s) return; const live = new Set<number>(), laid: { x: number; y: number }[] = [], put = (id: number, x: number, y: number, z: number, make: () => HTMLElement) => { live.add(id); let t = this.tags.get(id); if (!t) { t = { e: make(), tr: "" }; this.tags.set(id, t); this.el.append(t.e); } const p = view.project(x, y, z); if (z === 1.1) { p.y -= 6; for (let n = 0; n < 6; n++) { const hit = laid.find((q) => Math.abs(q.x - p.x) < 110 && Math.abs(q.y - p.y) < 25); if (!hit) break; p.y = hit.y - 26; } laid.push({ x: p.x, y: p.y }); } const tr = `translate(${p.x.toFixed(0)}px,${p.y.toFixed(0)}px) translate(-50%,-100%)`; if (tr !== t.tr) { t.tr = tr; t.e.style.transform = tr; } };
+    if (!s.over) for (const q of s.picks) { if (q.two) { const o = s.picks.find((p) => p.two === q.two && p.id > q.id); if (o && ((q.x + o.x) / 2 - s.x) ** 2 + ((q.y + o.y) / 2 - s.y) ** 2 < 49) put(-q.two, (q.x + o.x) / 2, (q.y + o.y) / 2, 0.2, () => h("div.offer.one", null, "Take one")); } else if (q.k === "part" && !q.left && s.stuffed && (q.x - s.x) ** 2 + (q.y - s.y) ** 2 < 9) { if (!laid.length) put(-1, q.x, q.y, 0.2, () => h("div.offer.one", null, "Bag is full")); put(q.id, q.x, q.y, 1.1, () => h("div.offer", { style: `border-bottom:3px solid ${TIER[PARTS[q.part!].tier].color}` }, PARTS[q.part!].name)); } }
     for (const q of s.picks) if (q.two && !s.over && (q.x - s.x) ** 2 + (q.y - s.y) ** 2 < 49) {
       live.add(q.id); let t = this.tags.get(q.id); if (!t) { const p = q.part ? PARTS[q.part] : null, g = q.gun ? short(q.gun) : ""; t = { e: h("div.offer", p ? { style: `border-bottom:3px solid ${TIER[p.tier].color}` } : { style: "border-bottom:3px solid #ffb43a" }, p?.name ?? g, h("small", null, p ? `${TIER[p.tier].name} junk` : "Gun")), tr: "" }; this.tags.set(q.id, t); this.el.append(t.e); }
       const p = view.project(q.x, q.y, 1.3), tr = `translate(${p.x.toFixed(0)}px,${p.y.toFixed(0)}px) translate(-50%,-100%)`; if (tr !== t.tr) { t.tr = tr; t.e.style.transform = tr; }
@@ -54,7 +55,7 @@ export class Floats {
     for (let rank = 0; rank < 10; rank++) for (const f of this.list) {
       if (f.rank !== rank || f.n < f.min) continue; const loot = f.pic > 0, a = now - f.last, p = view.project(f.x, f.y, f.h), pop = this.still ? 1 : 1 + 0.45 * Math.exp(-a * 13), up = this.still ? 0 : (now - f.at) * (f.k === "kills" ? 10 : 26); f.px = p.x + (loot ? 34 : 0);
       const y0 = p.y - up, w = f.len * f.size * 0.25 + f.pic / 2 + 3; let y = y0; for (let t = 0; t < 5; t++) { let hit = false; for (const q of laid) if (Math.abs(q.px - f.px) < w + q.len * q.size * 0.25 + q.pic / 2 + 3 && Math.abs(q.py - y) < (q.size + f.size) / 2) { y = q.py - (q.size + f.size) / 2 - 1; hit = true; } if (!hit) break; }
-      const want = y0 - y; f.off = f.off < 0 || this.still ? want : f.off + (want - f.off) * Math.min(1, dt * 16); const far = want > 74, o = far ? "0" : Math.min(1, (f.life - a) * 4).toFixed(1); if (!far) { f.py = y; laid.push(f); }
+      const want = y0 - y; f.off = f.off < 0 || this.still ? want : f.off + (want - f.off) * Math.min(1, dt * 16); const far = want > (f.rank === 5 ? 170 : 74), o = far ? "0" : Math.min(1, (f.life - a) * 4).toFixed(1); if (!far) { f.py = y; laid.push(f); }
       const tr = `translate(${f.px.toFixed(1)}px,${(y0 - f.off).toFixed(1)}px) scale(${pop.toFixed(2)})`; if (tr !== f.tr && !far) { f.tr = tr; f.e.style.transform = tr; } if (o !== f.o) { f.o = o; f.e.style.opacity = o; }
     }
   }

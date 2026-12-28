@@ -10,17 +10,17 @@ import { against, badge, meters, SHAPE, short } from "./rating";
 
 /** a new card, or one that just changed its place, takes no press for this long: nobody has read it yet */
 const READ = 0.35, CALM = 1.6;
-export interface FloorDo { /** hand: 1 or 2, the hand it goes in. 0 with a hand free */ swap(hand: number): void; bag(): void; first?(): void }
+export interface FloorDo { /** hand: 1 or 2, the hand it goes in. 0 with a hand free */ swap(hand: number): void; bag(): void; /** the next one of a pile */ next?(): void; first?(): void }
 export class FloorGun {
   el: HTMLElement; private pic = h("span.fp"); private name = h("b"); private mark = h("span.fv"); private why = h("span.fgl"); private good = h("span.fgg"); private bars = h("div.fgs"); private acts: HTMLElement; private slots: HTMLElement[]; private slotn = [h("span"), h("span")]; private slotrow: HTMLElement;
-  swapb: HTMLElement; /** the strip lies over the Set off button */ tight = false; /** nobody near: the whole card, low down */ calm = true; private bagb: HTMLElement; private bagt = h("span", null, "Bag it"); private swapt = h("span", null, "Swap"); private swaps = h("small");
+  swapb: HTMLElement; /** the strip lies over the Set off button */ tight = false; /** nobody near: the whole card, low down */ calm = true; private bagb: HTMLElement; private nextb: HTMLElement; private nextn = h("small.fnx"); private bagt = h("span", null, "Bag it"); private swapt = h("span", null, "Swap"); private swaps = h("small");
   private key = ""; private held = 0; private left = 0; private since = 0; private quiet = CALM; private pos = ""; private dock = ""; private gun = -1; private hand = 0; private mine = false; private two = false;
   constructor(private act: FloorDo, private o: { left: boolean; buttons: number } = { left: false, buttons: 1 }) {
     const btn = (cls: string, key: string, pad: string, ...t: HTMLElement[]) => h(`button.fb.${cls}`, null, h("kbd", null, key), h("kbd.pb", null, pad), h("span.ft2", null, t));
-    this.swapb = btn("main", "F", "Up", this.swapt, this.swaps); this.bagb = btn("second", "B", "Left", this.bagt);
+    this.swapb = btn("main", "F", "Up", this.swapt, this.swaps); this.bagb = btn("second", "B", "Left", this.bagt); this.nextb = btn("nextg", "N", "", h("span", null, "Next"), this.nextn); this.nextb.setAttribute("aria-label", "Show the next gun here"); this.nextb.hidden = true;
     this.slots = [0, 1].map((i) => h("button.fsl", { "aria-pressed": "false" }, h("i.fdot", { "aria-hidden": "true" }), h("kbd", null, String(i + 1)), this.slotn[i])); this.slotrow = h("div.fslots", { role: "group", "aria-label": "Which gun it replaces" }, h("em", null, "In place of", h("kbd.pb", null, "Right")), this.slots);
-    this.el = h("div.floorgun", { role: "group", "aria-label": "Gun on the ground" }, h("div.ft", null, this.pic, h("div.fn", null, h("div.fnn", null, this.name, this.mark), this.why, this.good)), this.bars, (this.acts = h("div.fa", null, this.slotrow, h("div.fbs", null, this.swapb, this.bagb))));
-    this.press(this.swapb, () => this.swap()); this.press(this.bagb, () => this.bag()); this.slots.forEach((e, i) => this.press(e, () => this.choose(i), true));
+    this.el = h("div.floorgun", { role: "group", "aria-label": "Gun on the ground" }, h("div.ft", null, this.pic, h("div.fn", null, h("div.fnn", null, this.name, this.mark), this.why, this.good)), this.bars, (this.acts = h("div.fa", null, this.slotrow, h("div.fbs", null, this.swapb, this.bagb))), this.nextb);
+    this.press(this.swapb, () => this.swap()); this.press(this.bagb, () => this.bag()); this.press(this.nextb, () => this.next(), true); this.slots.forEach((e, i) => this.press(e, () => this.choose(i), true));
   }
   /** Works on letting go, and only if the finger came down on a card that had been read and did not slide: a thumb on its way to walk or shoot does nothing here */
   private press(el: HTMLElement, f: () => void, soon = false) {
@@ -33,6 +33,7 @@ export class FloorGun {
   get target() { return this.hand; }
   swap() { if (this.ready) this.act.swap(this.two ? this.hand + 1 : 0); }
   bag() { if (this.ready && this.two) this.act.bag(); }
+  next() { if (this.key && !this.nextb.hidden) this.act.next?.(); }
   /** the other hand, or this one */
   choose(i = this.hand ^ 1) { if (!this.two || !this.key) return; this.hand = i; this.mine = true; }
   frame(s: Sim, view: View, dt: number, hide: boolean, pads: boolean, touch = false) {
@@ -46,7 +47,7 @@ export class FloorGun {
     this.pic.replaceChildren(gunArt(g, calm ? 46 : 34)); this.name.textContent = calm ? f.name : short(g); this.mark.replaceChildren(badge(v, "Free hand")); this.why.textContent = v ? v.why : "Nothing has to go"; this.good.textContent = `${goodFor(f)}${extra.length ? `. ${extra.slice(0, 3).join(", ")}` : ""}`;
     this.el.dataset.v = v ? SHAPE[v.word][1] : "eq"; this.bars.replaceChildren(...meters(g, old, 4)); this.slotrow.hidden = !this.two; this.slots.forEach((e, i) => { const b = all[i], sel = i === this.hand; e.classList.toggle("on", sel); e.setAttribute("aria-pressed", String(sel)); if (b) { this.slotn[i].textContent = short(b); e.setAttribute("aria-label", `Replace your ${gunOf(b).name}`); } });
     this.swapt.textContent = this.two ? "Swap" : "Take it"; this.swaps.textContent = this.two ? on2 : ""; this.bagb.hidden = !this.two; this.bagt.textContent = full ? "Make room" : "Bag it"; const good = !v || v.word === "Better"; this.swapb.classList.toggle("fg-gold", good); this.bagb.classList.toggle("fg-gold", false);
-    this.swapb.setAttribute("aria-label", this.two ? `Swap your ${on2} for the ${f.name}. ${v!.word}. ${v!.why}` : `Take the ${f.name}`); this.bagb.setAttribute("aria-label", full ? "Your bag is full. Open it to make room" : `Put the ${f.name} in your bag`); this.name.dataset.more = more > 0 ? `+${more}` : ""; this.place(s, view, touch);
+    this.swapb.setAttribute("aria-label", this.two ? `Swap your ${on2} for the ${f.name}. ${v!.word}. ${v!.why}` : `Take the ${f.name}`); this.bagb.setAttribute("aria-label", full ? "Your bag is full. Open it to make room" : `Put the ${f.name} in your bag`); this.nextb.hidden = more < 1; this.nextn.textContent = `${more} more`; this.place(s, view, touch);
   }
   private place(s: Sim, view: View, touch: boolean) {
     if (touch) return;

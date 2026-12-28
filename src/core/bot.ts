@@ -232,7 +232,7 @@ export class HumanBot {
     if (s.tramAt >= 0) return { ...e, k: "exit", stay: s.tramAt - s.t < 5 ? 1.2 : 2.6 };
     const later = laterGoal(s, hunted); if (later && (later.busy || s.t > 170)) return later;
     // scrap on the ground is hard to walk past
-    if (hunted < 5) { let p: { x: number; y: number; id: number } | null = null, pd = (3 + 5 * greed) ** 2; for (const q of s.picks) { if ((q.k === "gun" && s.kit.guns.length > 1) || (q.two && q.k === "part" && s.kit.parts.length > 5)) continue; const v = d(q); if (v < pd && v > 1 && ok("p" + q.id)) { pd = v; p = q; } } if (p) return { x: p.x, y: p.y, k: "p" + p.id, stay: 0.4 }; }
+    if (hunted < 5) { let p: { x: number; y: number; id: number } | null = null, pd = (3 + 5 * greed) ** 2; for (const q of s.picks) { if ((q.k === "gun" && s.kit.guns.length > 1) || (q.k === "part" && (s.stuffed || (q.two && s.kit.parts.length > 5)))) continue; const v = d(q); if (v < pd && v > 1 && ok("p" + q.id)) { pd = v; p = q; } } if (p) return { x: p.x, y: p.y, k: "p" + p.id, stay: 0.4 }; }
     if (s.exitOpen) return cache && cd < 90 * greed ? { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 } : { ...e, k: "exit", stay: 1.2 };
     if (cache && cd < 40 + 420 * greed) return { x: cache.x, y: cache.y, k: "c" + cache.x, stay: 0.4 };
     let side: { x: number; y: number } | null = null, sd = 520 * greed; for (const q of s.sites) if (q.side && !q.done && ok("s" + q.x)) { const v = d(q); if (v < sd) { sd = v; side = q; } }

@@ -28,7 +28,7 @@ export class Controls {
   mouse: { dx: number; dy: number; used: boolean } = { dx: 0, dy: 0, used: false };
   /** the same place on the street itself, for throws and for things to set off. A shot goes to chest height, and from up here that is another spot */
   ground: { dx: number; dy: number } | null = null;
-  pick = 0; /** asked for: 1 the big move, 2 the bench, 3 the gun on the ground, 4 the same for the bag, 5 the bag itself */ call: 0 | 1 | 2 | 3 | 4 | 5 = 0; /** the hand a gun on the ground goes in: 0 the one in use, 1 or 2 */ hand = 0; /** a key or button for the card of a gun on the ground, which knows whether it has been read */ onFloor: ((k: "swap" | "bag" | "other" | "one" | "two") => void) | null = null; /** an order to the open bench or table */ order: { pick: number; aim: number; dist: number } | null = null; quit = false; lefty = false;
+  pick = 0; /** asked for: 1 the big move, 2 the bench, 3 the gun on the ground, 4 the same for the bag, 5 the bag itself */ call: 0 | 1 | 2 | 3 | 4 | 5 = 0; /** the hand a gun on the ground goes in: 0 the one in use, 1 or 2. 3 only shows the next one */ hand = 0; /** a key or button for the card of a gun on the ground, which knows whether it has been read */ onFloor: ((k: "swap" | "bag" | "other" | "one" | "two" | "next") => void) | null = null; /** an order to the open bench or table */ order: { pick: number; aim: number; dist: number } | null = null; quit = false; lefty = false;
   /** one-thumb play: a tap on the button side throws, a quick swipe dashes */
   thumb = false;
   /** the thing that goes off next, as last shown to the player */
@@ -149,7 +149,7 @@ export class Controls {
     if (k === "Escape" || k === "KeyP") this.onPause?.();
     this.pickKey(k);
     if (!this.enabled) return; if (/^(Key[WASD]|Arrow)/.test(k)) this.device(false);
-    if (k === "Space") this.tap(B.dash); if (k === "KeyE") this.ready("bell", "keys", k); if (k === "KeyF") this.floor("swap"); if (k === "KeyB") this.floor("bag"); if (k === "KeyI") this.call = 5; if (k === "Digit1") this.onFloor?.("one"); if (k === "Digit2") this.onFloor?.("two"); if (k === "KeyQ") this.ready("gadget", "keys", k);
+    if (k === "Space") this.tap(B.dash); if (k === "KeyE") this.ready("bell", "keys", k); if (k === "KeyF") this.floor("swap"); if (k === "KeyB") this.floor("bag"); if (k === "KeyI") this.call = 5; if (k === "Digit1") this.onFloor?.("one"); if (k === "Digit2") this.onFloor?.("two"); if (k === "KeyN") this.onFloor?.("next"); if (k === "KeyQ") this.ready("gadget", "keys", k);
     if (k === "KeyX") this.tap(B.swap); if (k === "KeyG") this.setOff(this.chosen); if (k === "Tab") { this.tabbed = true; this.onNext?.(); } if (k === "KeyC") this.setAuto(!this.auto); if (k === "KeyR") this.reload(); if (k === "KeyV") this.call = 1; if (k === "KeyT") this.call = 2; if (k === "KeyH") this.onHelp?.(); if (k === "Enter") this.late = 8;
   }
   private pickKey(k: string) { const n = "Digit1 Digit2 Digit3 KeyR Digit0 Digit4 KeyT KeyI".split(" ").indexOf(k); if (n >= 0) this.onKeyPick?.(n + 1); }
