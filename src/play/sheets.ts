@@ -5,7 +5,8 @@ import { BIOMES, FOES, JOBS, RULES } from "../core/data";
 import { FAMILIES, FIND_BY_ID, familyCount, type Family } from "../core/finds";
 import type { Settings } from "../core/meta";
 import { MODES } from "../core/modes";
-import { nameOf, unsaved } from "../core/parts";
+import { gunArt } from "./bench";
+import { nameOf, unsaved, type Build } from "../core/parts";
 import type { Sim } from "../core/sim";
 import { planOf } from "../ui/screens/dom";
 import { h, ic, n } from "../ui/screens/dom";
@@ -14,15 +15,15 @@ import { gems, numbers } from "./draft";
 
 const fams = Object.keys(FAMILIES) as Family[];
 /** What ending the ride in the middle of a stop costs: found or welded since the last finished stop. Nothing on equal-kit boards, where nothing comes home. */
-export function atRisk(s: Sim): { guns: string[]; junk: number; people: number } {
-  if (!s.cfg.keeps) return { guns: [], junk: 0, people: 0 }; const u = unsaved(s.kit, s.cfg.kit); return { guns: u.guns.map(nameOf), junk: u.parts.length, people: s.allies.filter((a) => a.k.startsWith("survivor") && a.found && !a.mate && !a.dead).length };
+export function atRisk(s: Sim): { guns: Build[]; junk: number; people: number } {
+  if (!s.cfg.keeps) return { guns: [], junk: 0, people: 0 }; const u = unsaved(s.kit, s.cfg.kit); return { guns: u.guns, junk: u.parts.length, people: s.allies.filter((a) => a.k.startsWith("survivor") && a.found && !a.mate && !a.dead).length };
 }
 /** asked before the ride ends early: what would be lost by name, and what is kept */
 function leaveSheet(s: Sim, d: PauseDeps, back: () => void): HTMLElement {
   const r = atRisk(s), some = r.guns.length + r.junk + r.people > 0, li = (pic: string, glyph: string, t: string, sub = "") => h("li", null, thing(pic, 34, glyph), h("span", null, h("b", null, t), sub ? h("small", null, sub) : null));
   return h("div.sheet.psheet.leaving", { role: "alertdialog", "aria-label": "End the ride?" }, h("h1", null, "End the ride?"),
     h("p.lead", null, `${d.ranked ? "The try is used, and points so far still count." : some ? "" : "This stop counts as lost."}${some ? `${d.ranked ? " " : ""}You would leave this behind:` : ""}`),
-    some ? h("ul.losing", null, r.guns.slice(0, 5).map((g) => li("nailer", "nailer", g)), r.guns.length > 5 ? li("chest", "chest", `${r.guns.length - 5} more guns`) : null, r.junk ? li("scrap", "scrap", `${r.junk} ${r.junk === 1 ? "piece" : "pieces"} of junk`) : null, r.people ? li("job_escort", "person", `${r.people} ${r.people === 1 ? "person" : "people"} you found`, "They only come home on the tram") : null) : null,
+    some ? h("ul.losing", null, r.guns.slice(0, 5).map((g) => h("li", null, gunArt(g, 38), h("b", null, nameOf(g)))), r.guns.length > 5 ? li("chest", "chest", `${r.guns.length - 5} more guns`) : null, r.junk ? li("scrap", "scrap", `${r.junk} ${r.junk === 1 ? "piece" : "pieces"} of junk`) : null, r.people ? li("job_escort", "person", `${r.people} ${r.people === 1 ? "person" : "people"} you found`, "They only come home on the tram") : null) : null,
     s.cfg.keeps ? h("p.keeps", null, ic("check", 20), h("span", null, "You keep your experience, most of the scrap, and everything from finished stops.")) : null,
     h("button.main", { onclick: back }, "Keep riding"), h("button.side.danger", { onclick: d.leave }, "End the ride"));
 }
