@@ -157,7 +157,7 @@ function open(s: Sim, x: number, y: number): [number, number] { const cx = Math.
 // ------------------------------------------------------------------ stand-ins for real people
 /** How a person plays. Every number is a human limit, not a cheat: they see one phone screen, late, and not all of it. */
 export interface HumanStyle {
-  name: "novice" | "average" | "good";
+  name: "novice" | "average" | "good" | "ace";
   /** seconds between something happening and acting on it */
   react: [number, number];
   /** ticks between changes of course */
@@ -185,6 +185,8 @@ export const HUMANS: Record<HumanStyle["name"], HumanStyle> = {
   novice: { name: "novice", react: [0.32, 0.42], think: [9, 14], miss: 0.3, wobble: 0.42, look: 0.45, dodge: 0.3, late: 0.45, badBell: 0.4, bellAt: 8, tools: 0.25, greed: 0.75, care: 0.5, lost: 0.4 },
   average: { name: "average", react: [0.27, 0.35], think: [6, 10], miss: 0.16, wobble: 0.24, look: 0.7, dodge: 0.55, late: 0.3, badBell: 0.22, bellAt: 6, tools: 0.55, greed: 0.6, care: 0.7, lost: 0.35 },
   good: { name: "good", react: [0.2, 0.26], think: [4, 7], miss: 0.05, wobble: 0.08, look: 1, dodge: 0.95, late: 0.08, badBell: 0.05, bellAt: 5, tools: 0.95, greed: 0.6, care: 0.8, lost: 0.15 },
+  /** someone who has finished a dozen lines in an evening and knows every trick */
+  ace: { name: "ace", react: [0.17, 0.22], think: [3, 5], miss: 0.02, wobble: 0.05, look: 1, dodge: 1, late: 0.04, badBell: 0.02, bellAt: 4, tools: 1, greed: 0.65, care: 0.85, lost: 0.05 },
 };
 /** can a body walk straight there? */
 function roomy(s: Sim, x: number, y: number): boolean { const dx = x - s.x, dy = y - s.y, L = Math.sqrt(dx * dx + dy * dy) || 1, nx = (-dy / L) * 0.3, ny = (dx / L) * 0.3; for (let t = 0.4; t < L; t += 0.4) { const X = s.x + (dx / L) * t, Y = s.y + (dy / L) * t; if (s.sol(Math.floor(X + nx), Math.floor(Y + ny)) || s.sol(Math.floor(X - nx), Math.floor(Y - ny))) return false; } return true; }

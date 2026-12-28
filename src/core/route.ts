@@ -1,4 +1,5 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
+import { climb } from "./climb";
 import { copyKit, gunOf, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
 import { verdict } from "./compare";
 import { newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
@@ -223,7 +224,7 @@ export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
   run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); if (r.mateDown) run.mateDown = true; run.bell = r.bell; run.gadget = r.gadget;
   if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
   run.stop++; if (run.kit) run.safe = copyKit(run.kit);
-  run.hp = Math.min(1, r.hp + run.heal * run.stats.heal);
+  run.hp = Math.min(1, r.hp + run.heal * run.stats.heal * (run.equal ? 1 : climb(run.level).mend));
   if (run.stop >= run.stops) { run.over = "cleared"; return; }
   run.offers = makeOffers(run);
 }

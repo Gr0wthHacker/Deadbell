@@ -32,7 +32,7 @@ describe("a record plays back to exactly what happened", () => {
   it("every job, played to its end", async () => {
     let drafts = 0, cleared = 0; const over = new Set<string>();
     for (const [k, job] of ALL_JOBS.entries()) {
-      await breathe(); const cfg = setup(360 + k, job, k % 2 ? [RULE_IDS[k % RULE_IDS.length]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : {}, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
+      await breathe(); const cfg = setup(360 + k, job, k % 2 ? [RULE_IDS[k % RULE_IDS.length]] : [], job === "endless" ? { hp: 0.5, foeDmg: 1.6 } : { foeHp: 0.6, foeDmg: 0.6 }, 4), live = playLive(cfg, k, job === "endless" ? 45 : 110);
       expect(replayRun({ configs: [cfg], inputs: [live.inputs] })[0], job).toEqual(live.result);
       drafts += live.drafts; over.add(live.over); if (live.result.cleared) cleared++;
       expect(live.inputs.length).toBeLessThan(200_000); // what the server accepts

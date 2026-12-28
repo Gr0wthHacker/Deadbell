@@ -1,3 +1,4 @@
+import { isWall } from "../../core/climb";
 import { BIOMES, FOE_LINE, FOES, GADGET_IDS, GADGETS, JOBS, JOIN, MIXES, RINGERS, RINGER_IDS, RULES, type FoeId, type RingerId, type RuleId } from "../../core/data";
 import type { Prize } from "../../core/events";
 import { TITLES, titleOf } from "../../core/events";
@@ -211,7 +212,7 @@ export function mountLines(root: HTMLElement, app: App): void {
     if (p.k === "line") {
       const l = p.l, need = recommendedPower(l), isOpen = l <= s.lineOpen, best = s.linesDone[l], m = matchup(pw, need), of = l === s.lineOpen ? startRun(s, { mode: "line", level: l, hall: app.hall, now: app.now() }).offers[0] : null;
       if (!isOpen) return card(plate("job_boss", 60, 0, "lock"), `Line ${l}`, `Closed. Finish line ${l - 1} first`, [h("div", { class: "newhere" }, brings(l).map((b) => chip(b[0], b[2], 34))), pull(pw, need)], null, () => {});
-      return card(of ? h("div.photo", null, art(`plan_${planOf(of.spec).id}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, best ? `Best ${n(best)} points` : of ? `First stop, ${planOf(of.spec).name}` : "Three stops and a boss",
+      return card(of ? h("div.photo", null, art(`plan_${planOf(of.spec).id}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, isWall(l) && !best ? "A hard one. Most people need a few tries" : best ? `Best ${n(best)} points` : of ? `First stop, ${planOf(of.spec).name}` : "Three stops and a boss",
         [pull(pw, need), h("div.pays", null, chip("chest", `4 ${TIERS[tierOfLine(l)].name} gear`), chip("core", "Boss core"))], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word);
     }
     if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "data-hint": `rule:${r}`, "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, art(`rule_${r}`, 40, RULE_IC[r]), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word, "board:deep"); }
