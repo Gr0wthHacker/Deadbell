@@ -64,6 +64,12 @@ export const newKit = (weapons: readonly WeaponId[]): Kit => ({ builds: weapons.
 export const copyKit = (k: Kit): Kit => ({ builds: k.builds.map(copyBuild), bell: k.bell, gadget: k.gadget, parts: [...k.parts], guns: k.guns.map(copyBuild), ...(k.sack ? { sack: { parts: [...k.sack.parts], guns: k.sack.guns.map(copyBuild) } } : {}) });
 export const copyBuild = (b: Build): Build => ({ a: b.a, b: b.b, parts: [...b.parts], ...(b.slots ? { slots: b.slots } : {}), ...(b.own !== undefined ? { own: b.own } : {}), ...(b.ate ? { ate: b.ate } : {}) });
 /** the same gun, whoever it belongs to */
+/** What is in the bag now and was not there when the last stop was finished: a fall or an early end leaves it behind. saved: the kit as it stood then */
+export function unsaved(now: Kit, saved: Kit | null | undefined): { guns: Build[]; parts: PartId[] } {
+  const guns = (k: Kit) => [...k.builds, ...k.guns, ...(k.sack?.guns ?? [])], parts = (k: Kit) => [...k.parts, ...(k.sack?.parts ?? [])], old = saved ? guns(saved) : [], ps = saved ? parts(saved) : [];
+  const out: Build[] = []; for (const b of guns(now)) { const i = old.findIndex((q) => q.own === b.own && sameGun(q, b)); if (i >= 0) old.splice(i, 1); else if (!(b.own === 0 && !b.b && !b.parts.length)) out.push(b); }
+  return { guns: out, parts: parts(now).filter((p) => { const i = ps.indexOf(p); if (i < 0) return true; ps.splice(i, 1); return false; }) };
+}
 export const sameGun = (a: Build, b: Build): boolean => a.a === b.a && a.b === b.b && a.parts.join() === b.parts.join();
 
 /** Two guns in one, by the pair. body: whose shape and trigger it keeps. */

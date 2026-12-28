@@ -1,5 +1,5 @@
 /** The bag: every gun and piece of junk you carry, and the guns at your feet. The street stands still while it is open. Tap one to see it, tap a second gun to hold the two side by side. */
-import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunOf, isGun, isPart, JUNK_SCRAP, PARTS, TIER, type Build } from "../core/parts";
+import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunOf, isGun, isPart, JUNK_SCRAP, PARTS, TIER, unsaved, type Build } from "../core/parts";
 import { goodFor, powers, weakest } from "../core/compare";
 import type { Sim } from "../core/sim";
 import { h, ic } from "../ui/screens/dom";
@@ -31,7 +31,9 @@ export class Bag {
     if (!art) return h("div.bgt.empty", { class: cls }, h("span", null, name)); const on = i === this.sel, ref = i === this.base && !on && !!this.gun(this.sel);
     return h("button.bgt", { class: `${cls}${on ? " on" : ""}${ref ? " ref" : ""}`, "aria-pressed": String(on), "aria-label": `${name}${tag ? `, ${tag.toLowerCase()}` : ""}${say ? `, ${say.toLowerCase()}` : ""}`, onclick: () => this.tap(i) }, tag ? h("mark", null, tag) : null, more, h("span.ba", null, art), h("b", null, name));
   }
-  private gunTile(i: number, empty: string, tag = "") { const b = this.gun(i); return b ? this.tile(i, gunOf(b).name, gunArt(b, 44), "gun", tag, places(b), placesSay(b)) : this.tile(i, empty, null, "gun"); }
+  private gunTile(i: number, empty: string, tag = "") { const b = this.gun(i); return b ? this.tile(i, gunOf(b).name, gunArt(b, 44), `gun${this.risky(b) ? " risky" : ""}`, tag || (this.risky(b) ? "Not saved" : ""), places(b), `${placesSay(b)}${this.risky(b) ? ". Not saved until this stop is finished" : ""}`) : this.tile(i, empty, null, "gun"); }
+  /** found or welded since the last finished stop: a fall or an early end would cost it */
+  private risky(b: Build) { return this.s.kit.builds.concat(this.s.kit.guns).includes(b) && !!this.s.cfg.keeps && unsaved(this.s.kit, this.s.cfg.kit).guns.includes(b); }
   private draw() {
     const s = this.s, k = s.kit, g = s.ground(), sec = (cls: string, t: string, n: string, ...kids: (Node | null)[]) => h("div.bgsec", { class: cls }, h("h3", null, t, n ? h("small", null, n) : null), h("div.bgrow", null, kids)); this.purse.replaceChildren(thing("scrap", 20, "scrap"), h("b", null, String(s.scrap)));
     this.grid.replaceChildren(...[

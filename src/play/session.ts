@@ -13,7 +13,7 @@ import type { GameAudio } from "../audio/audio";
 import { h, ic } from "../ui/screens/dom";
 import { Controls } from "./input";
 import { Hud } from "./hud";
-import { pauseSheet, resultSheet, why } from "./sheets";
+import { atRisk, pauseSheet, resultSheet, why } from "./sheets";
 import { Sounds } from "./sound";
 import type { Choice } from "./marks";
 import { area, Picker, spots, type Spot } from "./targets";
@@ -46,9 +46,11 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     // a new buzz ends the one before it, so a small one never cuts a big one short
     let buzzT = 0, thud = 0; const buzz = (ms: number | number[]) => { const l = typeof ms === "number" ? ms : ms.reduce((a, b) => a + b, 0), t = performance.now(); if (!set.vibrate || l < buzzT - t) return; buzzT = t + l; try { navigator.vibrate?.(ms); } catch { /* not allowed here */ } };
     const ret = new Reticle(root), shut = () => { if (paused || !(sim.bench || sim.bag || sim.deal)) return false; ctl.order = { pick: 5, aim: 0, dist: 0 }; ctl.call = 0; return true; };
-    const stopAll = () => { ended = true; ret.dispose(); cancelAnimationFrame(raf); snd.end(); ctl.dispose(); hud.dispose(); document.removeEventListener("visibilitychange", vis); window.removeEventListener("resize", size); root.removeEventListener("pointermove", moved); root.removeEventListener("pointerdown", moved); root.removeEventListener("pointerup", second); root.removeEventListener("click", echo, true); view.r.domElement.removeEventListener("webglcontextlost", gone); view.r.domElement.removeEventListener("webglcontextrestored", back); };
+    const stopAll = () => { ended = true; ret.dispose(); cancelAnimationFrame(raf); snd.end(); ctl.dispose(); hud.dispose(); document.removeEventListener("visibilitychange", vis); window.removeEventListener("beforeunload", shutting); window.removeEventListener("resize", size); root.removeEventListener("pointermove", moved); root.removeEventListener("pointerdown", moved); root.removeEventListener("pointerup", second); root.removeEventListener("click", echo, true); view.r.domElement.removeEventListener("webglcontextlost", gone); view.r.domElement.removeEventListener("webglcontextrestored", back); };
     const finish = () => { if (ended || (showAt && performance.now() - showAt < 350)) return; stopAll(); done({ result: sim.result(), inputs: rec.text(), left: sim.over === "left" }); };
     const close = () => { if (lost) return; sheet?.remove(); sheet = null; paused = false; ctl.enabled = true; last = performance.now(); thaw = THAW; audio.resume(); };
+    // the browser asks once more before the page closes on something that is not saved yet
+    const shutting = (e: BeforeUnloadEvent) => { if (ended || sim.over || d.watch) return; const r = atRisk(sim); if (r.guns.length + r.junk + r.people) { e.preventDefault(); e.returnValue = ""; } };
     const pause = () => {
       if (sim.over || ended || d.watch) return; if (paused) { close(); return; } paused = true; ctl.enabled = false; ctl.release(); snd.hush();
       sheet = pauseSheet(sim, { set, touch: ctl.touch, auto: ctl.auto, ranked: cfg.ranked, resume: close, leave: () => { close(); ctl.quit = true; }, bag: sim.held ? null : () => { close(); ctl.call = 5; }, volume: (k, v) => { set[k] = v; audio.volumes[k] = v; d.saveSettings(); }, setAuto: (on) => ctl.setAuto(on) }); root.append(sheet); (sheet.querySelector(".main") as HTMLElement)?.focus?.();
@@ -71,7 +73,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     };
     const vis = () => { if (document.hidden) { if (!paused && !sim.over) pause(); ctl.release(); audio.suspend(); } else if (!paused) audio.resume(); };
     // a click outside the game, or another window, on a computer. A phone only loses focus when it also hides the page
-    ctl.onBlur = () => { if (!ctl.touch && !paused && !sim.over && !d.auto) pause(); }; document.addEventListener("visibilitychange", vis);
+    ctl.onBlur = () => { if (!ctl.touch && !paused && !sim.over && !d.auto) pause(); }; document.addEventListener("visibilitychange", vis); window.addEventListener("beforeunload", shutting);
     const size = () => { view.resizeTo(); if (paused && !lost) view.again(); };
     // phones may take the graphics card away in the background. Stand still until it is back, then draw the zone again
     const gone = (e: Event) => { e.preventDefault(); lost = true; if (!paused) pause(); }, back = () => { lost = false; try { view.restored(sim); } catch (e) { stopAll(); broke(e); } }; view.r.domElement.addEventListener("webglcontextlost", gone); view.r.domElement.addEventListener("webglcontextrestored", back);

@@ -1,5 +1,5 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
-import { copyKit, gunOf, nameOf, newKit, plain, sameGun, type Build, type Kit, type PartId } from "./parts";
+import { copyKit, gunOf, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
 import { verdict } from "./compare";
 import { newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
@@ -27,7 +27,7 @@ export interface Run {
   stop: number; stops: number;
   ringer: RingerId; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
   /** carried between stops */
-  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along, and whether they were hurt on the way */ mate?: Mate; mateDown?: boolean;
+  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** what was carried when the last finished stop ended: this comes home whatever happens */ safe?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along, and whether they were hurt on the way */ mate?: Mate; mateDown?: boolean;
   equal: boolean; board: string | null; key: string;
   memory: DirectorMemory; offers: Offer[]; picked: number[];
   /** one entry per zone played: enough to replay the run */
@@ -209,7 +209,7 @@ export function configFor(run: Run, o: Offer): ZoneConfig {
   const k = run.stops > 1 ? STOP_K[Math.min(3, run.stop)] : 1;
   const flat = run.equal ? 1 + 0.12 * run.stop : 0; // equal-kit runs use fixed strength
   return {
-    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.mate && !run.mateDown && !run.equal ? { mate: { ...run.mate } } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
+    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.took && !run.equal ? { keeps: true } : {}), ...(run.mate && !run.mateDown && !run.equal ? { mate: { ...run.mate } } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
     hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool],
   };
 }
@@ -221,7 +221,7 @@ export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
   run.current = null;
   run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); if (r.mateDown) run.mateDown = true; run.bell = r.bell; run.gadget = r.gadget;
   if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
-  run.stop++;
+  run.stop++; if (run.kit) run.safe = copyKit(run.kit);
   run.hp = Math.min(1, r.hp + run.heal * run.stats.heal);
   if (run.stop >= run.stops) { run.over = "cleared"; return; }
   run.offers = makeOffers(run);
@@ -246,13 +246,13 @@ export interface Haul {
   /** the one who rode along, after the ride */ mate: { person: Person; up: boolean } | null;
   contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
-/** Guns and junk after a ride. Cleared or ridden home, what is carried comes home for good. After a fall, what was found is lost and your own guns are as they were. */
+/** Guns and junk after a ride. What was carried at the end of a finished stop comes home for good. A fall or an early end costs only what was found or welded since. */
 function keepFinds(save: Save, run: Run, h: Haul): void {
-  const kit = run.kit; if (!kit || !run.played.length) return; const all = [...kit.builds, ...kit.guns, ...(kit.sack?.guns ?? [])], junk = [...kit.parts, ...(kit.sack?.parts ?? [])];
+  if (!run.kit || !run.played.length) return; const down = run.over === "down", kit = down ? run.safe ?? newKit([]) : run.kit; const all = [...kit.builds, ...kit.guns, ...(kit.sack?.guns ?? [])], junk = [...kit.parts, ...(kit.sack?.parts ?? [])];
   const mine = [item(save, "tool"), item(save, "tool2")].filter((i): i is Item => !!i);
   if (!run.took) { run.took = []; for (const t of mine) { const b = all.find((q) => q.own === undefined && (q.a === t.kind || q.b === t.kind)); if (b) { b.own = t.id; run.took.push(buildOf(t)); } } } // a ride begun before guns came home: the first of the kind you hold is yours
   /** a loaner goes back, unless something was made of it */ const found = (b: Build) => b.own === undefined || (b.own === 0 && !!(b.b || b.parts.length));
-  if (run.over === "down") { h.lost = { guns: all.filter(found).map(nameOf), junk: junk.length }; return; }
+  if (down) { const u = unsaved(run.kit, run.safe ?? { ...newKit([]), builds: run.took }); h.lost = { guns: u.guns.map(nameOf), junk: u.parts.length }; }
   const g = new Rng(run.seed, "guns"), line = Math.min(30, run.level), had = new Set(save.items.filter(isTool).map((i) => nameOf(buildOf(i)))), own = mine.length ? mine.reduce((n, i) => n + i.lv, 0) / mine.length : 1;
   const low = mine.map((i) => gunOf(buildOf(i))), beats = (b: Build) => !low.length || low.some((q) => verdict(gunOf(b), q).word === "Better");
   for (const b of all) {

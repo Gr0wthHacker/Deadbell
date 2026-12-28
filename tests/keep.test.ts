@@ -6,7 +6,7 @@ import type { ZoneResult } from "../src/core/contract";
 import { buildOf, type Item } from "../src/core/gear";
 import { benchNews, benchSeen, canWeldHome, pryCost, worseGuns } from "../src/core/homebench";
 import { Act, bestWear, exportSave, importSave, item, JUNK_ROOM, loadSave, newSave, NO_HALL, power, type Save } from "../src/core/meta";
-import { AT, copyKit, gunOf, newKit, plain, weld, type Kit } from "../src/core/parts";
+import { AT, copyKit, gunOf, newKit, plain, unsaved, weld, type Kit } from "../src/core/parts";
 import { newPerson, PEOPLE_ROOM, TRADE_IDS, type TradeId } from "../src/core/people";
 import { Rng } from "../src/core/rng";
 import { applyResult, bank, configFor, pickOffer, rideHome, startRun, type Run } from "../src/core/route";
@@ -35,9 +35,16 @@ describe("guns from the street", () => {
     const again = startRun(s, { mode: "line", now: NOW }), c = configFor(again, again.offers[0]); expect(c.kit!.builds[1]).toMatchObject({ a: "sawcaster", b: null, parts: ["spring", "saw"], own: g.id }); expect(new Sim(c).result().kit!.builds[1].own).toBe(g.id);
     stop(again, (k) => { k.builds[1].parts.push("battery"); }); rideHome(again); const h2 = bank(s, again); expect(h2.guns).toHaveLength(1); expect(h2.guns[0].item.id).toBe(g.id); expect(h2.guns[0].isNew).toBe(false); expect(s.items.find((i) => i.id === g.id)!.weld!.parts).toEqual(["spring", "saw", "battery"]);
   });
-  it("a fall costs only what that ride found", () => {
-    const s = fresh(); s.junk = ["glue"]; const was = JSON.stringify(s.items), run = startRun(s, { mode: "line", now: NOW }); stop(run, (k) => { k.guns.push(saw()); k.parts.push("saw", "saw"); k.builds[0].parts.push("nails"); }); stop(run, () => {}, { cleared: false, died: true, hp: 0 });
-    const n = s.items.length, h = bank(s, run); expect(h.lost).toEqual({ guns: ["Bouncing Sawcaster"], junk: 2 }); expect(h.guns).toEqual([]); expect(s.junk).toEqual(["glue"]); expect(JSON.stringify(s.items.slice(0, n))).toBe(was); expect(s.items.length).toBe(n + 1); // the item the first stop paid
+  it("a fall or an early end costs only what was found since the last finished stop", () => {
+    const s = fresh(); s.junk = ["glue"]; const run = startRun(s, { mode: "line", now: NOW }); stop(run, (k) => { k.guns.push(saw()); k.parts.push("saw"); k.builds[0].parts.push("nails"); });
+    const live = JSON.parse(JSON.stringify(run)) as Run, c = pickOffer(live, 0), k = copyKit(c.kit!); expect(c.keeps).toBe(true); expect(unsaved(k, c.kit)).toEqual({ guns: [], parts: [] });
+    k.guns.push(plain("thumper")); k.parts.push("saw", "battery"); k.builds[1].parts.push("spring"); expect(unsaved(k, c.kit).guns.map((b) => b.a)).toEqual(["crossbow", "thumper"]); expect(unsaved(k, c.kit).parts).toEqual(["saw", "battery"]);
+    applyResult(live, { ...fakeZone(c), cleared: false, died: true, hp: 0, rescued: 1, kit: k, weapons: [] }); expect(live.over).toBe("down"); const h = bank(s, live);
+    expect(h.lost).toEqual({ guns: ["Bouncing Crossbow", "Thumper"], junk: 2 }); expect(h.guns.map((g) => [g.name, g.isNew])).toEqual([["Tin Spiky Nailer", false], ["Tin Bouncing Sawcaster", true]]); expect(s.junk).toEqual(["glue", "saw"]); expect(h.people).toEqual([]); expect(item(s, "tool2")!.weld?.parts ?? []).toEqual([]);
+  });
+  it("a fall at the first stop takes everything found and nothing from home", () => {
+    const s = fresh(), was = JSON.stringify(s.items), run = startRun(s, { mode: "line", now: NOW }); stop(run, (k) => { k.guns.push(saw()); k.parts.push("saw"); k.builds[0].parts.push("nails"); }, { cleared: false, died: true, hp: 0 }); const h = bank(s, run);
+    expect(h.lost).toEqual({ guns: ["Spiky Nailer", "Bouncing Sawcaster"], junk: 1 }); expect(h.guns).toEqual([]); expect(JSON.stringify(s.items)).toBe(was); expect(s.junk).toEqual([]);
   });
   it("your own gun left in the street is at home when you get there", () => {
     const s = fresh(), run = startRun(s, { mode: "single", now: NOW }); stop(run, (k) => { k.builds[0] = saw(); }); const h = bank(s, run); expect(h.guns.map((g) => g.name)).toEqual(["Tin Bouncing Sawcaster"]); expect(item(s, "tool")).toMatchObject({ id: 1, kind: "nailer" });

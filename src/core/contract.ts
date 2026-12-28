@@ -18,7 +18,7 @@ export const FLAT_STATS: Stats = { dmg: 1, hp: 1, resist: 0, crit: 0, critDmg: 1
 export interface ZoneConfig {
   spec: ZoneSpec;
   ringer: RingerId; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
-  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit; /** who rides along */ mate?: Mate;
+  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit; /** what is carried comes home: never on equal-kit boards */ keeps?: boolean; /** who rides along */ mate?: Mate;
   /** finds carried in from earlier stops */
   finds: string[]; level: number; xp: number; rerolls: number;
   /** health on arrival, 0 to 1 */

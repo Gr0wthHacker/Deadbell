@@ -5,6 +5,7 @@ import { BIOMES, FOES, JOBS, RULES } from "../core/data";
 import { FAMILIES, FIND_BY_ID, familyCount, type Family } from "../core/finds";
 import type { Settings } from "../core/meta";
 import { MODES } from "../core/modes";
+import { nameOf, unsaved } from "../core/parts";
 import type { Sim } from "../core/sim";
 import { planOf } from "../ui/screens/dom";
 import { h, ic, n } from "../ui/screens/dom";
@@ -12,15 +13,27 @@ import { findArt, thing } from "./art";
 import { gems, numbers } from "./draft";
 
 const fams = Object.keys(FAMILIES) as Family[];
+/** What ending the ride in the middle of a stop costs: found or welded since the last finished stop. Nothing on equal-kit boards, where nothing comes home. */
+export function atRisk(s: Sim): { guns: string[]; junk: number; people: number } {
+  if (!s.cfg.keeps) return { guns: [], junk: 0, people: 0 }; const u = unsaved(s.kit, s.cfg.kit); return { guns: u.guns.map(nameOf), junk: u.parts.length, people: s.allies.filter((a) => a.k.startsWith("survivor") && a.found && !a.mate && !a.dead).length };
+}
+/** asked before the ride ends early: what would be lost by name, and what is kept */
+function leaveSheet(s: Sim, d: PauseDeps, back: () => void): HTMLElement {
+  const r = atRisk(s), some = r.guns.length + r.junk + r.people > 0, li = (pic: string, glyph: string, t: string, sub = "") => h("li", null, thing(pic, 34, glyph), h("span", null, h("b", null, t), sub ? h("small", null, sub) : null));
+  return h("div.sheet.psheet.leaving", { role: "alertdialog", "aria-label": "End the ride?" }, h("h1", null, "End the ride?"),
+    h("p.lead", null, `${d.ranked ? "The try is used, and points so far still count." : some ? "" : "This stop counts as lost."}${some ? `${d.ranked ? " " : ""}You would leave this behind:` : ""}`),
+    some ? h("ul.losing", null, r.guns.slice(0, 5).map((g) => li("nailer", "nailer", g)), r.guns.length > 5 ? li("chest", "chest", `${r.guns.length - 5} more guns`) : null, r.junk ? li("scrap", "scrap", `${r.junk} ${r.junk === 1 ? "piece" : "pieces"} of junk`) : null, r.people ? li("job_escort", "person", `${r.people} ${r.people === 1 ? "person" : "people"} you found`, "They only come home on the tram") : null) : null,
+    s.cfg.keeps ? h("p.keeps", null, ic("check", 20), h("span", null, "You keep your experience, most of the scrap, and everything from finished stops.")) : null,
+    h("button.main", { onclick: back }, "Keep riding"), h("button.side.danger", { onclick: d.leave }, "End the ride"));
+}
 export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; /** opens the bag, when nothing else is open */ bag?: (() => void) | null; volume(k: "music" | "sfx", v: number): void; setAuto(on: boolean): void }
 export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
-  const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)]; let sure = false;
+  const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)];
   const show = (id: string, b: HTMLElement) => { for (const q of grid.querySelectorAll(".sel")) q.classList.remove("sel"); b.classList.add("sel"); const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length; info.replaceChildren(h("b", null, f.name), " ", ...numbers(f.line), c > 1 ? `. Held ${c} times` : ""); };
   const grid = h("div.fgrid", null, have.sort((a, b) => fams.indexOf(FIND_BY_ID[a].fam) - fams.indexOf(FIND_BY_ID[b].fam)).map((id) => { const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length, b: HTMLElement = h("button.gem", { class: `f-${f.fam}`, "aria-label": f.name, onclick: () => show(id, b) }, findArt(f.id, f.fam, 44), c > 1 && h("b", null, String(c))); return b; }));
   const sets = fams.filter((f) => familyCount(s.finds, f) > 0).map((f) => h("div.fset", { class: `f-${f}${s.chimes.has(f) ? " lit" : ""}` }, gems(Math.min(3, familyCount(s.finds, f))), h("b", null, FAMILIES[f].chime), h("span", null, s.chimes.has(f) ? FAMILIES[f].chimeLine : `${3 - familyCount(s.finds, f)} more ${FAMILIES[f].name}`)));
   const vol = (k: "music" | "sfx", t: string) => h("label", null, h("span.vl", null, t), h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(d.set[k]), oninput: (e: Event) => d.volume(k, Number((e.target as HTMLInputElement).value)) }));
-  const lose = d.ranked ? "The run ends here and the try is used. Points so far still count" : "This zone counts as lost. You keep gear from cleared stops, and most of the materials", warn = h("p.lose", null, lose); warn.hidden = true;
-  const quit = h("button.side.danger", { onclick: () => { if (!sure) { sure = true; warn.hidden = false; quit.textContent = "Yes, leave the zone"; return; } d.leave(); } }, "Leave the zone");
+  const quit = h("button.side.danger", { onclick: () => { const el = quit.closest(".over"); if (!el) return; el.replaceChildren(leaveSheet(s, d, d.resume)); el.querySelector<HTMLElement>(".main")?.focus(); } }, "End the ride");
   return h("div.over", null, h("div.sheet.psheet", { role: "dialog", "aria-label": "Paused" }, h("h1", null, "Paused"),
     h("button.main", { onclick: d.resume }, "Carry on"), d.bag && h("button.side.pbag", { onclick: d.bag }, ic("bag", 22), "Open your bag", h("b", null, String(s.kit.guns.length + s.kit.parts.length))),
     h("div.remind", null, thing(s.md ? MODES[s.md.id].pic : "job_" + sp.job, 52, sp.job), h("div", null, h("b", null, s.md ? MODES[s.md.id].name : JOBS[sp.job].name), h("span", null, s.md ? `${MODES[s.md.id].goal}. ${MODES[s.md.id].rule}` : s.exitOpen ? "Job done. Ride home from the tram stop" : JOBS[sp.job].brief))), sp.rules.map((r) => h("div.rulel", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief))),
@@ -28,7 +41,7 @@ export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
     h("label", null, h("input", { type: "checkbox", checked: d.auto, onchange: (e: Event) => d.setAuto((e.target as HTMLInputElement).checked) }), h("span", null, "Auto-fire: shoot on your own")),
     h("details.how", null, h("summary", null, "Show all the controls"), d.touch ? h("div.keysl.wide", null, CONTROLS.touch.map(([k, t]) => h("span", null, h("b", null, k), t))) : h("div.keysl.wide", null, CONTROLS.keys.map(([k, t]) => h("span", null, h("kbd", null, k), t)))),
     h("h2", null, "Sounds"), vol("music", "Music"), vol("sfx", "Sounds"),
-    warn, quit));
+    quit));
 }
 
 const PARTS: [keyof ZoneResult["parts"], string][] = [["kills", "Hushed put down"], ["peals", "Peals"], ["job", "Job"], ["side", "Extra work"], ["caches", "Caches"], ["tricks", "Tricks"], ["time", "Time to spare"], ["health", "Health left"], ["rules", "Zone rule"]];

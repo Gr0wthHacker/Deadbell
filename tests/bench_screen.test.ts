@@ -80,7 +80,7 @@ describe("coming home", () => {
     const order = [...root.querySelector(".ride-haul")!.children].map((e) => e.className); expect(order[0]).toContain("result"); expect(order[1]).toContain("score");
   });
   it("a fall says what stayed behind, that home is safe, and rides again with one press", async () => {
-    app.save.junk = ["saw"]; const { haul } = ride(["win", "lose"]); expect(haul.lost.guns.length).toBe(1); expect(root.querySelector(".gone")!.textContent).toContain("2 pieces of junk"); expect(root.querySelector(".kept")!.textContent).toContain("Everything at home is safe"); expect(app.save.junk).toEqual(["saw"]);
+    app.save.junk = ["saw"]; const { haul } = ride(["lose"]); expect(haul.lost.guns.length).toBe(1); expect(root.querySelector(".gone")!.textContent).toContain("2 pieces of junk"); expect(root.querySelector(".kept")!.textContent).toContain("Everything at home is safe"); expect(app.save.junk).toEqual(["saw"]);
     expect(root.querySelectorAll(".lesson .side, .helprow").length).toBe(1); const again = root.querySelector<HTMLElement>(".leave .main")!; expect(again.textContent).toContain("Ride again"); again.click(); expect(app.rides).toEqual([{ mode: "line", level: 1 }]);
   });
 });
