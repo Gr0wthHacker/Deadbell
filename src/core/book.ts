@@ -42,6 +42,7 @@ export interface Entry { key: string; page: PageId; kind: Kind; id: string; step
 const STEPS: Record<FoeId, readonly number[]> = {
   drifter: [250, 5000, 150000], skitter: [100, 2000, 30000], blister: [50, 1000, 10000], crier: [25, 500, 5000], listener: [15, 300, 3000], gob: [15, 300, 3000], echo: [15, 300, 3000], mender: [10, 200, 2000], slab: [10, 200, 1500], low: [5, 100, 800],
   marked: [1, 20, 150], nest: [3, 60, 400], sexton: [1, 15, 120], haulback: [1, 15, 120], choir: [1, 15, 120], lamplighter: [1, 15, 120],
+  waxer: [10, 60, 200], wether: [10, 60, 200], tether: [10, 60, 200], kettle: [10, 60, 200], stilt: [10, 60, 200], moth: [10, 60, 200], halves: [10, 60, 200], snuffer: [10, 60, 200], postmaster: [1, 5, 15], carousel: [1, 5, 15], diver: [1, 5, 15], understudy: [1, 5, 15], signalman: [1, 5, 15], hush: [1, 5, 15]
 };
 export const isBoss = (id: FoeId) => id === "sexton" || id === "haulback" || id === "choir" || id === "lamplighter";
 const E = (page: PageId, kind: Kind, id: string, steps: readonly number[]): Entry => ({ key: `${kind === "boss" ? "foe" : kind}:${id}`, page, kind, id, steps });
@@ -87,6 +88,20 @@ export const FOE_NOTES: Record<FoeId, Note> = {
   haulback: { lore: "Every noise is a tram to catch.", weak: "Let it charge into a wall. The crash cracks its armor", hint: "Waits at the end of some lines" },
   choir: { lore: "Three throats that forgot how to stop.", weak: "Ring a bell beside it. Only then can you hurt it", hint: "Waits at the end of some lines" },
   lamplighter: { lore: "It used to light them.", weak: "Light. Fight it under a lamp, or set it on fire", hint: "Waits at the end of some lines" },
+  waxer: { lore: "", weak: "", hint: "" },
+  wether: { lore: "", weak: "", hint: "" },
+  tether: { lore: "", weak: "", hint: "" },
+  kettle: { lore: "", weak: "", hint: "" },
+  stilt: { lore: "", weak: "", hint: "" },
+  moth: { lore: "", weak: "", hint: "" },
+  halves: { lore: "", weak: "", hint: "" },
+  snuffer: { lore: "", weak: "", hint: "" },
+  postmaster: { lore: "", weak: "", hint: "" },
+  carousel: { lore: "", weak: "", hint: "" },
+  diver: { lore: "", weak: "", hint: "" },
+  understudy: { lore: "", weak: "", hint: "" },
+  signalman: { lore: "", weak: "", hint: "" },
+  hush: { lore: "", weak: "", hint: "" },
 };
 export const STREET_HINT: Record<StreetId, string> = {
   runaway: "Something heavy on the loose, on rails or a long street", window: "Listen for a voice in a building", organ: "Follow the music", surge: "Wait near a block full of hazards",

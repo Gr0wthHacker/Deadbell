@@ -120,7 +120,8 @@ export const GADGETS: Record<GadgetId, { id: GadgetId; name: string; line: strin
 export const GADGET_IDS = Object.keys(GADGETS) as GadgetId[];
 
 // ------------------------------------------------------------------ the Hushed
-export type FoeId = "drifter" | "skitter" | "listener" | "blister" | "slab" | "gob" | "crier" | "low" | "echo" | "mender" | "sexton" | "haulback" | "choir" | "lamplighter" | "marked" | "nest";
+export type FoeId = "drifter" | "skitter" | "listener" | "blister" | "slab" | "gob" | "crier" | "low" | "echo" | "mender" | "sexton" | "haulback" | "choir" | "lamplighter" | "marked" | "nest"
+  | "waxer" | "wether" | "tether" | "kettle" | "stilt" | "moth" | "halves" | "snuffer" | "postmaster" | "carousel" | "diver" | "understudy" | "signalman" | "hush";
 export interface Foe {
   id: FoeId; name: string; line: string; hp: number; speed: number; r: number; dmg: number; wind: number; cd: number; reach: number;
   hear: number; sight: number; xp: number; score: number; cost: number; heavy: number; boss?: boolean;
@@ -142,7 +143,23 @@ export const FOES: Record<FoeId, Foe> = {
   lamplighter: { id: "lamplighter", name: "The Lamplighter", line: "Puts out every light", hp: 1320, speed: 2.9, r: 0.8, dmg: 15, wind: 0.55, cd: 1.5, reach: 1.8, hear: 3, sight: 9, xp: 80, score: 900, cost: 99, heavy: 20, boss: true },
   marked: { id: "marked", name: "The Marked", line: "Bigger, angrier, worth it", hp: 1900, speed: 2.7, r: 0.7, dmg: 20, wind: 0.6, cd: 1.5, reach: 1.5, hear: 2, sight: 8, xp: 45, score: 400, cost: 99, heavy: 8 },
   nest: { id: "nest", name: "Growth", line: "Breathing, somehow", hp: 380, speed: 0, r: 0.8, dmg: 0, wind: 1, cd: 9, reach: 0, hear: 0, sight: 0, xp: 15, score: 80, cost: 99, heavy: 999 },
+  waxer: { id: "waxer", name: "Waxer", line: "Wax in its ears. No bell will turn it", hp: 46, speed: 2.7, r: 0.42, dmg: 13, wind: 0.5, cd: 1.2, reach: 1.05, hear: 0, sight: 8, xp: 8, score: 22, cost: 3.2, heavy: 1.5 },
+  wether: { id: "wether", name: "Bellwether", line: "The ones around it run and keep together. Take it down first", hp: 130, speed: 2.5, r: 0.5, dmg: 12, wind: 0.6, cd: 1.5, reach: 1.1, hear: 1.6, sight: 8, xp: 14, score: 48, cost: 6, heavy: 2 },
+  tether: { id: "tether", name: "Tether", line: "Throws a line from across the street, and reels you in", hp: 64, speed: 2.1, r: 0.45, dmg: 9, wind: 0.8, cd: 3.6, reach: 8, hear: 1, sight: 10, xp: 11, score: 32, cost: 4.5, heavy: 1.6 },
+  kettle: { id: "kettle", name: "Kettle", line: "Heats up while it is shot at. Finish it, or leave it alone", hp: 120, speed: 2, r: 0.52, dmg: 14, wind: 0.6, cd: 1.4, reach: 1.2, hear: 1, sight: 6, xp: 12, score: 34, cost: 5, heavy: 2.2 },
+  stilt: { id: "stilt", name: "Stilt", line: "Walks over walls, wire and barricades", hp: 90, speed: 2.3, r: 0.4, dmg: 20, wind: 0.7, cd: 1.6, reach: 1.9, hear: 1, sight: 9, xp: 12, score: 36, cost: 5, heavy: 1.2 },
+  moth: { id: "moth", name: "Moth", line: "Comes to light and fire, in clouds", hp: 12, speed: 5.6, r: 0.26, dmg: 4, wind: 0.25, cd: 0.8, reach: 0.7, hear: 0.4, sight: 9, xp: 2, score: 3, cost: 0.7, heavy: 0.4 },
+  halves: { id: "halves", name: "Halves", line: "Drops as one, gets up as two", hp: 70, speed: 2.4, r: 0.44, dmg: 11, wind: 0.45, cd: 1.1, reach: 1, hear: 1, sight: 6, xp: 9, score: 26, cost: 3.8, heavy: 1.2 },
+  snuffer: { id: "snuffer", name: "Snuffer", line: "Puts out a light, and is quick in the dark", hp: 84, speed: 3.4, r: 0.42, dmg: 17, wind: 0.5, cd: 1.2, reach: 1.1, hear: 0.8, sight: 10, xp: 12, score: 38, cost: 5, heavy: 1.3 },
+  postmaster: { id: "postmaster", name: "The Postmaster", line: "Leaves parcels. Every one is ticking", hp: 1500, speed: 2.3, r: 0.9, dmg: 18, wind: 0.7, cd: 1.8, reach: 1.9, hear: 3, sight: 9, xp: 80, score: 900, cost: 99, heavy: 40, boss: true },
+  carousel: { id: "carousel", name: "The Carousel", line: "Four on their horses, and the horses do not stop", hp: 1450, speed: 3.2, r: 1.2, dmg: 20, wind: 0.8, cd: 1.8, reach: 2, hear: 3, sight: 8, xp: 80, score: 900, cost: 99, heavy: 60, boss: true },
+  diver: { id: "diver", name: "The Diver", line: "Under the water one moment, under you the next", hp: 1400, speed: 2.2, r: 0.95, dmg: 22, wind: 0.7, cd: 1.7, reach: 2, hear: 3, sight: 7, xp: 80, score: 900, cost: 99, heavy: 40, boss: true },
+  understudy: { id: "understudy", name: "The Understudy", line: "Has watched you closely, and learned the part", hp: 1300, speed: 3.6, r: 0.6, dmg: 15, wind: 0.5, cd: 1.4, reach: 1.6, hear: 2, sight: 10, xp: 80, score: 900, cost: 99, heavy: 12, boss: true },
+  signalman: { id: "signalman", name: "The Signalman", line: "Raises a hand, and a tram comes", hp: 1450, speed: 2, r: 0.9, dmg: 18, wind: 0.8, cd: 1.9, reach: 1.9, hear: 3, sight: 10, xp: 80, score: 900, cost: 99, heavy: 40, boss: true },
+  hush: { id: "hush", name: "The Hush", line: "Cannot be seen. Listen, or ring for it", hp: 1500, speed: 2.8, r: 0.9, dmg: 24, wind: 0.7, cd: 1.7, reach: 2, hear: 4, sight: 0, xp: 80, score: 900, cost: 99, heavy: 30, boss: true },
 };
+/** who waits at the end of a line, in the order they are met */
+export const BOSS_IDS: FoeId[] = ["haulback", "choir", "lamplighter", "sexton", "carousel", "signalman", "diver", "postmaster", "understudy", "hush"];
 export const FOE_IDS = Object.keys(FOES) as FoeId[];
 
 /** Enemy mixes: which special types a zone leans on. */
@@ -157,7 +174,7 @@ export const MIXES: { id: string; name: string; w: Partial<Record<FoeId, number>
   { id: "chorus", name: "Criers", w: { drifter: 7, crier: 1.2, mender: 0.8, echo: 0.6 } },
 ];
 /** Specials are held back until the line is high enough. */
-export const FOE_LINE: Partial<Record<FoeId, number>> = { skitter: 1, blister: 1, low: 2, listener: 2, gob: 2, crier: 3, slab: 3, echo: 4, mender: 5 };
+export const FOE_LINE: Partial<Record<FoeId, number>> = { skitter: 1, blister: 1, low: 2, listener: 2, gob: 2, crier: 3, slab: 3, echo: 4, mender: 5, waxer: 5, wether: 7, tether: 9, kettle: 11, stilt: 13, moth: 16, halves: 19, snuffer: 22 };
 
 // ------------------------------------------------------------------ Stir
 export const STIR_MULT = [1, 1.25, 1.5, 2, 2.5, 3];
