@@ -5,8 +5,9 @@ import os, pickle, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cast import *  # noqa
 from cast import BUILD
-import cast_ringers, cast_hushed, cast_bosses  # noqa
+import cast_ringers, cast_ringers2, cast_hushed, cast_bosses  # noqa
 from cast_hushed import LO
+LO["button"] = 520
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALONE = "PEOPLE_OUT" in os.environ

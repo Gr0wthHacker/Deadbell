@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { LOOKS, PACK } from "../src/core/looks";
 import { newSave } from "../src/core/meta";
+import { BODIES } from "../src/render/bodies";
 import { BELL_RING, BELL_SKINS, bellSkin, RIBBON, RING, ringOf } from "../src/render/bells";
 import { Crowd, type PeoplePack } from "../src/render/crowd";
 import { dress, dressAs, dressOne, skinTram, TRAMS, wearKey, worn } from "../src/render/dress";
@@ -21,7 +22,7 @@ const drawn = (c: Crowd) => c.group.children.filter((m) => m.visible).map((m) =>
 
 describe("looks in 3D", () => {
   it("every outfit has a mesh that moves with the Ringer's own bones and stays small", () => {
-    for (const id of ids("outfit")) {
+    for (const id of ids("outfit").filter((q) => !q.startsWith("lord_"))) {
       const o = OUTFITS[id], d = dressOne(people, id); expect(o, id).toBeTruthy(); expect(d, id).toBeTruthy(); const m = d!.m, base = people.json.meshes[o.ringer]; expect(id.startsWith(o.ringer + "_")).toBe(true);
       expect(m.ni / 3, id).toBeLessThan(13000); expect(m.nv, id).toBeLessThan(10000); expect(m.nv).toBeGreaterThanOrEqual(base.nv); const ix = new Uint16Array(d!.bin, m.i, m.ni); expect(ix.reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(m.nv); const jo = new Uint8Array(d!.bin, m.v + m.nv * 20, m.nv * 4); expect(jo.reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(17);
     }
@@ -35,7 +36,7 @@ describe("looks in 3D", () => {
   });
   it("padded clothes go over every Ringer and every outfit, and hide what lies under them", () => {
     const sound = (d: NonNullable<ReturnType<typeof dressAs>>, id: string) => { const m = d.m, ix = new Uint16Array(d.bin, m.i, m.ni), we = new Uint8Array(d.bin, m.v + m.nv * 24, m.nv * 4), jo = new Uint8Array(d.bin, m.v + m.nv * 20, m.nv * 4); expect([...m.min, ...m.max].every((v) => Math.abs(v) < 3), id).toBe(true); expect(ix.reduce((a, b) => Math.max(a, b), 0), id).toBeLessThan(m.nv); let bad = 0; for (let i = 0; i < m.nv; i++) { if (Math.abs(we[i * 4] + we[i * 4 + 1] + we[i * 4 + 2] - 255) > 1) bad++; for (let k = 0; k < 3; k++) if (jo[i * 4 + k] > 16) bad++; } expect(bad, id).toBe(0); };
-    for (const who of ["mara", "wren", "odell", "ash"]) for (const wear of ["", ...Object.keys(OUTFITS).filter((k) => OUTFITS[k].ringer === who)]) { const id = who + wear, coat = dressAs(people, who, { wear, pad: { coat: true } })!, all = dressAs(people, who, { wear, pad: { coat: true, boots: true } })!, boots = dressAs(people, who, { wear, pad: { boots: true } })!; for (const d of [coat, all, boots]) sound(d, id); expect(all.m.ni / 3, id).toBeLessThan(16500); expect(all.m.nv, id).toBeLessThan(15000); const bare = dressAs(people, who, { wear, pad: { coat: true, boots: true, only: true } })!; expect(bare.m.ni, id).toBeGreaterThan(9000); expect(bare.m.ni, id).toBeLessThan(all.m.ni); expect(all.m.ni - bare.m.ni, id).toBeLessThan(people.json.meshes[who].ni + 6000); }
+    for (const who of Object.keys(BODIES)) for (const wear of ["", ...Object.keys(OUTFITS).filter((k) => OUTFITS[k].ringer === who)]) { const id = who + wear, coat = dressAs(people, who, { wear, pad: { coat: true } })!, all = dressAs(people, who, { wear, pad: { coat: true, boots: true } })!, boots = dressAs(people, who, { wear, pad: { boots: true } })!; for (const d of [coat, all, boots]) sound(d, id); expect(all.m.ni / 3, id).toBeLessThan(16500); expect(all.m.nv, id).toBeLessThan(15000); const bare = dressAs(people, who, { wear, pad: { coat: true, boots: true, only: true } })!; expect(bare.m.ni, id).toBeGreaterThan(9000); expect(bare.m.ni, id).toBeLessThan(all.m.ni); expect(all.m.ni - bare.m.ni, id).toBeLessThan(people.json.meshes[who].ni + 6000); }
     for (const who of ["survivor_a", "survivor_b"]) for (const trade of TRADE_IDS) { const d = dressAs(people, who, { trade })!; sound(d, who + trade); expect(d.m.ni / 3, who + trade).toBeLessThan(7500); expect(dressAs(people, "mara", { trade })).toBeNull(); }
     expect(dressAs(people, "mara", { pad: {} })).toBeNull(); expect(dressAs(people, "survivor_a", { trade: "toString" })).toBeNull(); expect(wearKey({ pad: { coat: false, boots: false } })).toBe("");
     // one draw call, whatever is worn, and people of different trades side by side
@@ -50,7 +51,7 @@ describe("looks in 3D", () => {
   });
   it("every tram has its paint, and the kit's own tram stays as it was", () => {
     const g = kit.geometry("tram"), was = Array.from((g.getAttribute("color").array as Uint8Array).slice(0, 4000)), n = g.index!.count / 3; expect(Object.keys(TRAMS).sort()).toEqual(ids("tram").sort()); expect(skinTram(g, "")).toBe(g); expect(skinTram(g, "tram_nope")).toBe(g);
-    for (const id of ids("tram")) { const p = skinTram(g, id), a = p.getAttribute("color").array as Uint8Array, b = g.getAttribute("color").array; let q = 0; for (let i = 0; i < b.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) q++; expect(q / (b.length / 4), id).toBeGreaterThan(0.3); expect(p.index!.count / 3, id).toBeLessThan(n + 7000); expect(p.getAttribute("position").count).toBeLessThan(65536); }
+    for (const id of ids("tram")) { const p = skinTram(g, id), a = p.getAttribute("color").array as Uint8Array, b = g.getAttribute("color").array; let q = 0; for (let i = 0; i < b.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 24) q++; expect(q / (b.length / 4), id).toBeGreaterThan(0.3); expect(p.index!.count / 3, id).toBeLessThan(n + (LOOKS.find((l) => l.id === id)!.tier ? 9500 : 7000)); expect(p.getAttribute("position").count).toBeLessThan(65536); }
     expect(Array.from((g.getAttribute("color").array as Uint8Array).slice(0, 4000))).toEqual(was);
   });
   it("every trail leaves few pieces, only while walking, and none when switched off", () => {
@@ -62,7 +63,7 @@ describe("looks in 3D", () => {
     const mat = new THREE.MeshBasicMaterial(), n = (id: "armory" | "library", lv: number, d: string[]) => hallRoom(kit, id, lv, mat, d).mesh.geometry.index!.count / 3; for (const l of LOOKS.filter((q) => q.kind === "decor")) for (const lv of [0, 6]) { const r = l.room as "armory" | "library", o = r === "armory" ? "library" : "armory", plain = n(r, lv, []); expect(n(r, lv, [l.id]), l.id).toBeGreaterThan(plain + 500); expect(n(r, lv, [l.id])).toBeLessThan(plain + 9500); expect(n(o, lv, [l.id])).toBe(n(o, lv, [])); }
   });
   it("the fitting room knows what to show for any id", () => {
-    for (const l of LOOKS) { const s = shownOf(l.id, "ash", 0); expect(s.kind).toBe(l.kind); expect(s.ringer).toBe(l.kind === "outfit" ? l.ringer : "ash"); } expect(shownOf("nope", "wren", 0)).toMatchObject({ kind: "none", ringer: "wren" }); expect(PACK.filter((x) => OUTFITS[x])).toHaveLength(4);
+    for (const l of LOOKS) { const s = shownOf(l.id, "ash", 0); expect(s.kind).toBe(l.kind); expect(s.ringer).toBe((l.kind === "outfit" && l.ringer) || "ash"); } expect(shownOf("nope", "wren", 0)).toMatchObject({ kind: "none", ringer: "wren" }); expect(PACK.filter((x) => OUTFITS[x])).toHaveLength(4);
   });
-  it("there is a picture for every bell, tram, trail and room", () => { for (const l of LOOKS) if (["bell", "tram", "trail", "decor"].includes(l.kind)) { expect(hasPic(l.id), l.id).toBe(true); expect(fs.existsSync(`${A}pic/${l.id}.webp`), l.id).toBe(true); } });
+  it("there is a picture for every bell, tram, trail and room", () => { for (const l of LOOKS) if (["bell", "tram", "trail", "decor", "gun"].includes(l.kind)) { expect(hasPic(l.id), l.id).toBe(true); expect(fs.existsSync(`${A}pic/${l.id}.webp`), l.id).toBe(true); } });
 });

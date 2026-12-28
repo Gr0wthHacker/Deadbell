@@ -2,6 +2,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameAudio, falloff, layerGains, ruleFor } from "../src/audio/audio";
+import { FLAT_STATS } from "../src/core/contract";
+import { WEAPON_IDS } from "../src/core/data";
+import { plain } from "../src/core/parts";
+import { NO_INPUT } from "../src/core/replay";
+import { Sim } from "../src/core/sim";
+import { Sounds } from "../src/play/sound";
 
 const DIR = join(__dirname, "../public/assets/audio");
 const bank = JSON.parse(readFileSync(join(DIR, "sfx.json"), "utf8"));
@@ -12,13 +18,15 @@ const NEEDED = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawca
   "haulback_roar", "choir_roar", "lamplighter_roar", "hurt", "dash", "takedown", "pickup", "cacheopen", "levelup", "find", "peal_ring", "peal_chorus", "peal_full",
   "stir_1", "stir_2", "stir_3", "stir_4", "stir_5", "objective", "jobdone", "breaker", "uitap", "uiconfirm", "uiback", "buy", "upgrade", "powerup",
   ...["stone", "grass", "wood", "gravel", "tile"].flatMap((s) => [`step_${s}_soft`, `step_${s}_hard`])];
-const LOOPS = ["musicbox", "siren", "fuse", "bellring", "bigbellring", "fire", "burner", "caralarm", "gas", "cable", "generator", "drill", "saw", "heartbeat", "beacon", "tramidle"];
+const LOOPS = ["musicbox", "siren", "fuse", "bellring", "bigbellring", "fire", "burner", "caralarm", "gas", "cable", "generator", "drill", "saw", "heartbeat", "beacon", "tramidle", "icespray", "hosejet", "ballroll", "shellac"];
+const GUNS = ["whip", "tramdoor", "wiregun", "wiretwang", "treadle", "stitch", "harpoon", "reel", "gramophone", "kegler", "pins", "tarpot", "tarplop", "flock", "chirp", "peck", "spiketick", "spikeready", "spiker", "spikestuck", "freeze", "iceshatter"];
 
 describe("audio files", () => {
   it("has every sound the game asks for", () => {
     const a = new GameAudio();
     a.setBank(bank);
     for (const n of NEEDED) expect(a.resolve(n), n).toBeTruthy();
+    for (const n of GUNS) expect(a.resolve(n), n).toBeTruthy();
     for (const n of LOOPS) expect(bank.sfx[n]?.[3], n).toBe(1);
     for (const p of ["oldtown", "rows", "port", "switchyard", "pinewood", "galleria", "rain", "blizzard", "spores"]) expect(bank.amb[p], p).toBeTruthy();
     for (const m of ["title", "zone_drone", "zone_pulse", "zone_perc", "zone_full", "boss", "draft", "victory", "defeat"]) expect(bank.music[m], m).toBeTruthy();
@@ -39,6 +47,19 @@ describe("audio files", () => {
     for (const [f, s, d] of Object.values(bank.sfx) as [string, number, number][]) (by[f] ??= []).push([s, s + d]);
     for (const list of Object.values(by)) { list.sort((a, b) => a[0] - b[0]); for (let i = 1; i < list.length; i++) expect(list[i][0]).toBeGreaterThan(list[i - 1][1]); }
   });
+});
+
+describe("every gun", () => {
+  it("is heard in a fight, asks only for sounds that exist, and no two sound the same", () => {
+    const real = new GameAudio(); real.setBank(bank); const own = new Map<string, string>();
+    for (const w of WEAPON_IDS) {
+      const said = new Set<string>(), a = new Proxy({}, { get: (_, k) => (k === "play" || k === "loop" ? (n: string) => { said.add(n); } : () => {}) }) as GameAudio;
+      const s = new Sim({ spec: { seed: 5, biome: "oldtown", job: "power", rules: [], line: 4, mix: 0, time: 0 }, ringer: "mara", weapons: [w], bell: "hand", gadget: "firebomb", finds: [], level: 0, xp: 0, rerolls: 0, hp: 1, stats: FLAT_STATS, foeHp: 4, foeDmg: 0, ranked: false, pool: [], kit: { builds: [plain(w)], bell: null, gadget: null, parts: [], guns: [] } } as unknown as ConstructorParameters<typeof Sim>[0]), q = new Sounds(a);
+      s.foes = []; const g = s.zone.gathers[0]; s.x = s.px = g.x; s.y = s.py = g.y; for (let i = 0; i < 20; i++) { const o = s.landing(s.x + Math.cos(i) * (3 + i * 0.2), s.y + Math.sin(i) * (3 + i * 0.2)); s.addFoe("drifter", o.x, o.y, 3); }
+      for (let i = 0; i < 150; i++) { s.hp = s.maxHp; s.step(NO_INPUT); q.events(s.ev, s); q.frame(s, 1 / 30); }
+      for (const n of said) expect(real.resolve(n) || bank.sfx[n], `${w}: ${n}`).toBeTruthy(); const voice = [...said].filter((n) => n === w || ["icespray", "hosejet", "shellac", "stitch"].includes(n)).join(); expect(voice, w).not.toBe(""); expect(own.get(voice), w).toBeUndefined(); own.set(voice, w);
+    }
+  }, 60000);
 });
 
 describe("without web audio", () => {

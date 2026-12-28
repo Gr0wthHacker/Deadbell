@@ -7,7 +7,8 @@ import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { HumanBot, HUMANS, type HumanStyle } from "../src/core/bot";
 import { might, rate } from "../src/core/compare";
-import { bellPool, gadgetPool, newSave, powerOf, RINGER_AT, weaponPool } from "../src/core/meta";
+import { bellPool, gadgetPool, newSave, powerOf, weaponPool } from "../src/core/meta";
+import { ridersAt } from "../src/core/ringers";
 import { RINGER_IDS } from "../src/core/data";
 import { gunOf, newKit, plain, recipesIn, type Build } from "../src/core/parts";
 import * as Core from "../src/core/parts";
@@ -24,7 +25,7 @@ const best = (bs: Build[]) => bs.reduce((a, b) => (might(gunOf(b)) > might(gunOf
 export function ride(t: Task): Stop[] {
   const save = newSave(t.i * 13 + 7, "b"), g = new Rng(t.i, "k"), out: Stop[] = []; save.lineOpen = t.line; save.depot.workshop = Math.min(6, Math.floor(t.line * 0.8)); save.depot.foundry = Math.min(4, Math.floor(t.line * 0.5)); save.depot.infirmary = Math.min(8, Math.floor(t.line * 0.4));
   const run = startRun(save, { mode: "line", level: t.line, now: 1e12, seed: t.i * 7717 + 3 }); run.stats = statsAt(t.line, 1); run.power = powerOf(run.stats);
-  if (t.line > 1) { const w = g.shuffle([...weaponPool(save)]); run.weapons = [w[0], w[1]]; run.ringer = g.pick(RINGER_IDS.filter((r) => RINGER_AT[r] <= t.line)); run.bell = g.pick(bellPool(save)); run.gadget = g.pick(gadgetPool(save)); run.pool = weaponPool(save); }
+  if (t.line > 1) { const w = g.shuffle([...weaponPool(save)]); run.weapons = [w[0], w[1]]; run.ringer = g.pick(ridersAt(t.line)); run.bell = g.pick(bellPool(save)); run.gadget = g.pick(gadgetPool(save)); run.pool = weaponPool(save); }
   // guns from home have the places their metal gives them
   if (slots) run.kit = { ...newKit(run.weapons), builds: run.weapons.map((a) => ({ ...plain(a), slots: slots(t.line) })) };
   const first = best(run.weapons.map((a) => ({ a, b: null, parts: [] }))), m0 = might(gunOf(first)), d0 = rate(gunOf(first)).damage; let worth = 0;

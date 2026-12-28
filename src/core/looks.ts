@@ -19,8 +19,12 @@ const of = (kind: LookKind) => (id: string, name: string, line: string, tint: st
 const bell = of("bell"), tram = of("tram"), trail = of("trail"), plate = of("plate"), title = (id: string, name: string, line: string): Look => ({ id: `title:${id}`, kind: "title", name, line, tint: "#c58330" });
 /** The four pieces of a Lord set. earn: what brings it, when it is not sold */
 const lord = (id: string, name: string, line: string, tint: string, earn?: string): Look[] => ([["outfit", `lord_${id}`, name, line, 999], ["gun", `gun_${id}`, `${name}'s arms`, "A finish for every gun you carry, runes and all", 399], ["bell", `bell_${id}`, `${name}'s bell`, "Rings in the set's own light", 299], ["tram", `tram_${id}`, `${name}'s car`, "Your tram, dressed for the part", 499]] as const).map(([kind, k, n, l, cents]): Look => ({ id: k, kind, name: n, line: l, tint, tier: "lord", set: id, ...(earn ? { earn } : { cents }) }));
+/** How long the Hollow Lord asks for in the Long Night, in seconds: past what a good rider manages, short of the best (par.ts) */
+export const NIGHT_GOAL = 720;
 /** What earns the Lord sets that are never sold. */
-export const EARN: Record<string, { text: string; done: (s: Save) => boolean }> = { line: { text: "Finish line 25", done: (s) => s.lineOpen > 25 }, night: { text: "Reach 30,000 points in the Long Night", done: () => false } };
+export const EARN: Record<string, { text: string; done: (s: Save) => boolean; /** how far along: done, of */ at?: (s: Save) => [number, number] }> = { line: { text: "Finish line 25", done: (s) => s.lineOpen > 25, at: (s) => [Math.min(25, s.lineOpen - 1), 25] }, night: { text: `Last ${NIGHT_GOAL / 60} minutes in the Long Night`, done: (s) => s.stats.bestNight >= NIGHT_GOAL, at: (s) => [Math.min(NIGHT_GOAL / 60, Math.floor(s.stats.bestNight / 60)), NIGHT_GOAL / 60] } };
+/** Hands over the Lord sets a save has earned by now, and says which are new. Called when a ride ends and when a save is read */
+export function payEarned(s: Save): string[] { const got: string[] = []; for (const set of LORDS) { const L = LOOKS.filter((l) => l.set === set && l.earn && EARN[l.earn].done(s)), fresh = L.filter((l) => !s.cosmetics.owned.includes(l.id)); if (fresh.length) got.push(set); for (const l of fresh) s.cosmetics.owned.push(l.id); } return got; }
 export const LORDS = ["ember", "tide", "thorn", "storm", "dawn", "hollow"] as const;
 /** What a look costs in scrap: 10,000 for Lord gear, 5,000 for the rest. 0: not sold for scrap. The supporter pack, the season line and people are not. */
 export const SCRAP_PRICE = { plain: 5000, lord: 10000 };
@@ -67,9 +71,9 @@ export const LOOKS: Look[] = [
 export const LOOK: Record<string, Look> = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
 /** Everything inside the supporter pack. The soundtrack is the music player on the store page. */
 export const PACK = ["mara_harbor", "wren_frost", "odell_gala", "ash_forge", "title:keeper", "plate_gold"];
-/** The store's shelves, in the order they stand. */
+/** The store's shelves, in the order they stand. What is earned stands there too, without a price. */
 export const SHELVES: { id: string; name: string; kinds: LookKind[] }[] = [{ id: "outfit", name: "Outfits", kinds: ["outfit"] }, { id: "gun", name: "Guns", kinds: ["gun"] }, { id: "bell", name: "Bells", kinds: ["bell"] }, { id: "tram", name: "Trams", kinds: ["tram"] }, { id: "decor", name: "Guild hall", kinds: ["decor"] }];
-export const onShelf = (id: string): Look[] => { const s = SHELVES.find((x) => x.id === id); return s ? LOOKS.filter((l) => l.cents && s.kinds.includes(l.kind)) : []; };
+export const onShelf = (id: string): Look[] => { const s = SHELVES.find((x) => x.id === id); return s ? LOOKS.filter((l) => (l.cents || l.earn) && s.kinds.includes(l.kind)) : []; };
 
 // ------------------------------------------------------------------ the season line
 /** One look on every step for those who bought the line. */
@@ -116,8 +120,18 @@ export function tidyLooks(s: Save): void {
   c.outfit = Object.fromEntries(Object.entries(c.outfit && typeof c.outfit === "object" ? c.outfit : {}).filter(([r, id]) => LOOK[str(id)]?.kind === "outfit" && (LOOK[str(id)].ringer ?? r) === r && owns(s, str(id)))); c.decor = Array.isArray(c.decor) ? c.decor.filter((x) => good(x, "decor")) : [];
   const q = c.season as Partial<SeasonState> | undefined, list = (v: unknown, row: Row, max: number) => (Array.isArray(v) ? [...new Set(v.filter((n) => Number.isInteger(n) && n >= 1 && n <= max && stepLook(row, n)))] : []); const p = typeof q?.p === "number" && isFinite(q.p) ? Math.max(0, Math.min(STEP * STEPS, Math.floor(q.p))) : 0;
   c.season = { p, free: list(q?.free, "free", stepAt(p)), paid: list(q?.paid, "paid", stepAt(p)) };
+  c.scrap = Array.isArray(c.scrap) ? [...new Set(c.scrap.filter((x) => !!LOOK[str(x)] && scrapFor(LOOK[str(x)]) > 0 && c.owned.includes(x)))] : [];
   const b = c.spend as { limit?: unknown; list?: unknown } | undefined; c.spend = { limit: b && (b.limit === null || (typeof b.limit === "number" && b.limit >= 0)) ? (b.limit as number | null) : LIMIT, list: Array.isArray(b?.list) ? (b!.list as Bought[]).filter((x) => x && typeof x.id === "string" && x.cents >= 0 && x.at >= 0).slice(-200) : [] };
 }
+
+// ------------------------------------------------------------------ paying with scrap. Scrap comes only from riding, so this is open to everyone from the start
+/** Why this can't be bought with scrap now, or "". */
+export function whyNotScrap(s: Save, id: string): string {
+  const l = LOOK[id], k = l ? scrapFor(l) : 0; if (!l) return "No such look"; if (owns(s, id)) return "You already have it"; if (l.earn) return `Earned, not sold. ${EARN[l.earn]?.text ?? ""}`.trim(); if (!k) return "Not sold for scrap";
+  return s.scrap < k ? `Needs ${(k - s.scrap).toLocaleString("en-US")} more scrap` : "";
+}
+/** Takes the scrap and gives the look. Keeps a note of it, so a save moved online can show how it came by its looks. */
+export function buyScrap(s: Save, id: string): string { const why = whyNotScrap(s, id); if (why) return why; s.scrap -= scrapFor(LOOK[id]); s.cosmetics.scrap = [...(s.cosmetics.scrap ?? []), id]; give(s, id); return ""; }
 
 // ------------------------------------------------------------------ paying. No payments are connected: this is only what must be true before one is asked for
 export interface Bought { id: string; cents: number; at: number }

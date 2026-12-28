@@ -8,10 +8,11 @@ import type { ZoneSpec } from "./gen/zone";
 import { noteZone, stampsDue } from "./book";
 import { FIRST, layoutsAt, MOOD_IDS, MOODS, type MoodId } from "./levels";
 import { payRanks, type PowerRank } from "./ranks";
-import { addPoints, ridePoints } from "./looks";
+import { addPoints, payEarned, ridePoints } from "./looks";
 import { Rng, hashStr } from "./rng";
 import { buildOf, isTool, itemName, levelCap, makeDrop, SET_IDS, setBuild, SLOT_IDS, tierOfLine, slotName, type Item, type SlotId } from "./gear";
-import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { nextRider, usedTrial, welcome } from "./ringers";
 import { packRun, type SupplyId } from "./shop";
 import { isMode, junkChoice, MODES, modePay, modesOf, noteLine, type ModeId, type ModePay } from "./modes";
 import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
@@ -25,7 +26,7 @@ export interface Run {
   /** line 1-30, or 30 + depth in the Deep Line */
   level: number;
   stop: number; stops: number;
-  ringer: RingerId; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
+  ringer: RingerId; /** the one free ride with a sold Ringer */ trial?: true; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
   /** carried between stops */
   weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** what was carried when the last finished stop ended: this comes home whatever happens */ safe?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along, and whether they were hurt on the way */ mate?: Mate; mateDown?: boolean;
   equal: boolean; board: string | null; key: string;
@@ -147,10 +148,10 @@ export function startRun(save: Save, o: StartOptions): Run {
   const equal = o.mode === "daily" || o.mode === "weekly";
   let seed = (o.seed ?? hashStr(`${save.id}|${save.stats.runs}|${o.mode}`)) >>> 0;
   let level = Math.max(1, o.level ?? save.lineOpen), stops = 1, key = "", board: string | null = null, cards = routeCards(save);
-  let stats = computeStats(save, o.hall ?? NO_HALL), pw = powerOf(stats);
+  const guest = o.mode === "line" && nextRider(save) !== save.ringer ? nextRider(save) : null; let stats = computeStats(save, o.hall ?? NO_HALL, guest ?? save.ringer), pw = powerOf(stats);
   const br = bracketOf(pw);
   const t1 = item(save, "tool"), t2 = item(save, "tool2"), b = item(save, "bell");
-  let ringer = save.ringer, weapons = [o.weapon ?? (t1?.kind as WeaponId) ?? RINGERS[ringer].weapon, (t2?.kind as WeaponId) ?? "crossbow"] as WeaponId[];
+  let ringer = guest ?? save.ringer, weapons = [o.weapon ?? (t1?.kind as WeaponId) ?? RINGERS[ringer].weapon, (t2?.kind as WeaponId) ?? "crossbow"] as WeaponId[];
   // guns from home come as they are, welds and all, two of a kind too. What fills an empty hand is a loaner
   const took: Build[] = [], hand = (t: Item | null, w: WeaponId): Build => { if (!t || t.kind !== w) return { ...plain(w), own: 0 }; took.push(buildOf(t)); return buildOf(t); };
   const hands: Build[] = [hand(t1, weapons[0]), hand(t2, weapons[1])], pal0 = save.people.find((p) => p.id === save.mate && !p.hurt);
@@ -183,7 +184,7 @@ export function startRun(save: Save, o: StartOptions): Run {
     extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
   };
   if (!equal) { run.kit = { ...newKit([]), builds: hands }; run.took = took; if (pal) run.mate = { id: pal.id, name: pal.name, look: pal.look, trade: pal.trade, lv: pal.lv }; }
-  if (o.mode === "line") packRun(run, save.shop.kit);
+  if (guest) run.trial = true; if (o.mode === "line") packRun(run, save.shop.kit);
   run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
   return run;
 }
@@ -239,7 +240,7 @@ export interface Haul {
   power: { before: number; after: number };
   xp: number; level: { before: number; after: number }; rank: { before: number; after: number };
   scrap: number; bronze: number; meds: number; cores: number; marks: number; rescued: number;
-  items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number;
+  items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number; /** Lord sets this ride earned */ lords?: string[];
   /** Power ranks reached and paid by this run */ ranks: PowerRank[]; /** new stamps waiting in the field book after this run */ stamps: number;
   /** guns found on the ride that are yours now, and your own that came back changed */ guns: { item: Item; name: string; isNew: boolean; better: boolean }[];
   /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number };
@@ -285,7 +286,7 @@ function paySide(save: Save, run: Run, h: Haul): void {
   const p = modePay(save, m, r, run.key, SIDE_BRONZE * bronzeAt(run.level), want), g = new Rng(run.seed, "side"); h.mode = p;
   h.scrap += p.scrap; h.bronze += p.bronze; h.meds += p.meds; h.cores += p.cores; h.marks += p.marks; save.scrap += p.scrap; save.bronze += p.bronze; save.meds += p.meds; save.cores += p.cores; save.marks += p.marks;
   if (p.part) { const js = Array.from({ length: p.parts }, () => p.part!); h.junk.push(...js); h.scrap += storeJunk(save, js); }
-  if (p.person) { if (save.people.length < PEOPLE_ROOM) { const q = newPerson(g, save.nextPerson++, run.level, save.people); save.people.push(q); h.people.push(q); } else { p.person = false; p.meds = 6; h.meds += 6; save.meds += 6; } }
+  if (p.person) { save.rescued++; if (save.people.length < PEOPLE_ROOM) { const q = newPerson(g, save.nextPerson++, run.level, save.people); save.people.push(q); h.people.push(q); } else { p.person = false; p.meds = 6; h.meds += 6; save.meds += 6; } }
   if (p.padded) { const d = makeDrop(run.seed, "side", Math.min(30, run.level), g.chance(0.6) ? "coat" : "boots", save.pity, save.nextItem++, weaponPool(save), bellPool(save), 1); save.pity = d.pity; save.items.push(d.item); h.items.push({ item: d.item, name: itemName(d.item), slot: slotName(d.item.slot), lucky: d.lucky }); }
 }
 /** bronze one good stop pays on line 1 */
@@ -341,10 +342,11 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
       h.opened.push(save.lineOpen <= 30 ? `Line ${save.lineOpen} is open` : "The Deep Line is open");
       if (save.lineOpen === 3) h.opened.push("Guilds are open");
       for (const g of gadgetPool(save).slice(had)) h.opened.push(`New gadget: ${GADGETS[g].name}`);
-      for (const id of RINGER_IDS) if (!save.ringersOwned.includes(id) && save.lineOpen >= RINGER_AT[id]) { save.ringersOwned.push(id); h.opened.push(`${RINGERS[id].name} joins the depot`); }
     }
   }
   if (run.mode === "deep" && run.over === "cleared") { const d = run.level - 30; if (d > save.deepest) { save.deepest = d; h.opened.push(`Depth ${d} reached`); } }
+  if (run.mode === "night" && !run.equal) save.stats.bestNight = Math.max(save.stats.bestNight, Math.floor(run.played[0]?.result.seconds ?? 0)); const lords = payEarned(save); if (lords.length) h.lords = lords;
+  if (run.trial) usedTrial(save, run.ringer); for (const id of welcome(save)) h.opened.push(`${RINGERS[id].name} joins the depot`);
   h.level.after = levelFromXp(save.ringerXp[who]).lv; h.rank.after = rankFromXp(save.totalXp).rank; h.pity = save.pity; h.power.after = power(save, hall);
   h.ranks = payRanks(save, h.power.after); h.stamps = Math.max(0, h.stamps + stampsDue(save));
   return h;

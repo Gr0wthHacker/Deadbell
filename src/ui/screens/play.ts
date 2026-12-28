@@ -1,11 +1,12 @@
-import { BIOMES, FOE_LINE, FOES, GADGET_IDS, GADGETS, JOBS, MIXES, RINGERS, RULES, type FoeId, type RingerId, type RuleId } from "../../core/data";
+import { BIOMES, FOE_LINE, FOES, GADGET_IDS, GADGETS, JOBS, JOIN, MIXES, RINGERS, RINGER_IDS, RULES, type FoeId, type RingerId, type RuleId } from "../../core/data";
 import type { Prize } from "../../core/events";
 import { TITLES, titleOf } from "../../core/events";
 import { FAMILIES, FIND_BY_ID } from "../../core/finds";
 import { RAID_TRIES, WAR_TRIES } from "../../core/guild";
 import { buildOf, isTool, itemName, levelCap, levelCost, SLOT_IDS, slotName, SLOTS, tierCost, tierOfLine, TIERS, type Item, type SlotId } from "../../core/gear";
 import { benchNews } from "../../core/homebench";
-import { Act, bestWear, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, RINGER_AT, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
+import { PLAYS } from "../../core/ringers";
+import { Act, bestWear, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
 import { stampsDue } from "../../core/book";
 import { HYBRID, PARTS, RECIPE, type PartId } from "../../core/parts";
 import { TRADES } from "../../core/people";
@@ -27,11 +28,13 @@ import type { App, ScreenId } from "./app";
 import { evenLine, gearNow, helps, nearest } from "./next";
 import { mountItem, priced } from "./depot";
 import { art, bar, h, ic, moodOf, n, planOf, screen, ticks, whatis } from "./dom";
+import { EARN, LOOK } from "../../core/looks";
 import { countUp, fill, moves, sequence, soon, tween, type Step } from "./motion";
 import { mountBench } from "./bench";
 import { mountBook } from "./book";
 import { bare, faceOff, idea, inHand, itemArt, weakHand } from "./guns";
 import { mountGuide } from "./guide";
+import { guestChip } from "./ringers";
 import { freeHand, mateChip, mateOf, mountPeople, personFace } from "./people";
 import { mountShop } from "./shop";
 import { myName } from "./store";
@@ -169,7 +172,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
           h("span.main.go", null, ic("tram", 30), h("span", null, words)),
           !first && !back && h("span.pays", null, h("span", null, "Pays"), deep ? chip("core", "2 boss cores") : chip("core", "Boss core"), chip("chest", "4 gear"), pay >= 1.05 && h("b.good", null, `+${Math.round((pay - 1) * 100)}% for the risk`))),
         !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"),
-        !first && !back && mateChip(app)),
+        !first && !back && guestChip(app), !first && !back && mateChip(app)),
       even !== null && h("button.side.evenline", { onclick: () => app.play({ mode: "line", level: even }), "aria-label": `Ride line ${even} instead, ${matchup(pw, recommendedPower(even)).word === "Even" ? "an even fight" : "an easy one"}` }, ic("tram", 22), `Line ${even}, ${matchup(pw, recommendedPower(even)).word === "Even" ? "even fight" : "easy ride"}`),
       back?.drop && h("button.text.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now"),
       first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.") : h("div.tiles", { class: `n${[!!(up || build || gear!.all > 0), open2, !!near, true].filter(Boolean).length}` },
@@ -180,7 +183,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
         near && (today && near.n >= CONTRACT_BY_ID[near.id].goal * 0.7 ? tile(contractPlate(near.id, 50), "Contract", `${n(Math.max(1, left))} to go`, () => app.go("contracts"), "today")
           : tile(contractPlate(near.id, 50), "Contracts", !near.n ? h("span.t2line.paysit", { "aria-label": `Pays ${n(Math.round(CONTRACT_BY_ID[near.id].pay.scrap * yieldAt(s.lineOpen)))} scrap and more` }, "Pays ", art("scrap", 20), n(Math.round(CONTRACT_BY_ID[near.id].pay.scrap * yieldAt(s.lineOpen)))) : h("span.t2line", null, bar(near.n / CONTRACT_BY_ID[near.id].goal, "b", `Closest contract, ${near.n} of ${CONTRACT_BY_ID[near.id].goal}`)), () => app.go("contracts"))),
         gt ? tile(plate(gt.pic, 50, 0, gt.glyph), gt.name, gt.line, gt.go, gt.gold ? "today gold" : "today")
-          : tile(plate(`face_${s.ringer}`, 50, 0, "person"), "Ringers", `${s.ringersOwned.length} of 4`, () => app.go("ringers")))));
+          : tile(plate(`face_${s.ringer}`, 50, 0, "person"), "Ringers", `${s.ringersOwned.length} of ${RINGER_IDS.length}`, () => app.go("ringers")))));
   app.stage?.view("home", { ringer: s.ringer }); if (app.stage && !first) app.stage.onPick = () => app.go("ringers");
 }
 
@@ -215,7 +218,7 @@ export function mountLines(root: HTMLElement, app: App): void {
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }), undefined, "board:night");
     if (p.k === "single") return card(plate("mode_single", 60, 0, "tram"), "Single stop", `One zone at line ${top}, about 4 minutes`, [pull(pw, recommendedPower(top))], "Ride one stop", () => app.play({ mode: "single", level: top }), matchup(pw, recommendedPower(top)).word, "mode:single");
     const id = p.k as "daily" | "weekly", left = tries[id], on = startsAt(app, id);
-    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Everyone gets the same kit" : "Three zones and a boss. Same kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], rankedLabel(left), async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`, left ? h("button.side.practise", { onclick: () => app.play({ mode: id }, true) }, "Practice first") : null, "same");
+    return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Same Ringer and kit for all" : "Three zones and a boss. Same Ringer and kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], rankedLabel(left), async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`, left ? h("button.side.practise", { onclick: () => app.play({ mode: id }, true) }, "Practice first") : null, "same");
   };
   const mode = (p: Pick, pc: string, glyph: string, name: string, sub: string) => { const el = h("button.mode", { onclick: () => choose(p) }, h("span.shot", null, art(pc, 118, glyph)), h("b", null, name), h("span.under", null, sub)); nodes.set(key(p), el); return el; };
   const path = (a: number, b: number) => { let d = ""; for (let l = a; l <= b; l++) { const q = at(l); if (l === a) { d = `M${q.x} ${q.y}`; continue; } const o = at(l - 1), my = (o.y + q.y) / 2; d += `C${o.x} ${my} ${q.x} ${my} ${q.x} ${q.y}`; } return d; };
@@ -238,7 +241,7 @@ export function mountLines(root: HTMLElement, app: App): void {
 /** What a line opens, most exciting first: picture, line icon, words. Lines with nothing new show their boss. */
 function brings(l: number): [string, string, string][] {
   const out: [string, string, string][] = [];
-  for (const id of ["wren", "odell", "ash"] as const) if (RINGER_AT[id] === l) out.push([`face_${id}`, "person", RINGERS[id].name]);
+  for (const id of RINGER_IDS) { const j = JOIN[id]; if (l > 1 && "line" in j && j.line === l) out.push([`face_${id}`, "person", RINGERS[id].name]); }
   if (l === 3) out.push(["guildhall", "guild", "Guilds"]);
   for (const [p, at] of Object.entries(PLACE_LINE)) if (at === l && l > 1) out.push([`place_${p}`, "map", place(p)]);
   const a = gadgetPool({ lineOpen: l } as Save), b = gadgetPool({ lineOpen: l - 1 } as Save), g = a.find((x) => !b.includes(x)); if (g && l > 1) out.push([g, g, "New gadget"]);
@@ -395,6 +398,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   seen.set(s.id, x.power.after);
 
   const openedLine = clear && run.mode === "line" && x.opened.some((t) => t === `Line ${run.level + 1} is open`) ? railway(run.level) : null; if (openedLine) add(openedLine.el, 900, (quick) => { say("tramarrive", quick, { vol: 0.5 }); const e = openedLine.light(); if (quick) e(); return e; });
+  for (const id of x.lords ?? []) { const l = LOOK[`lord_${id}`]; add(h("div.panel.fr-screws.lordwon", { style: `--tint:${l.tint}`, role: "status" }, art(`ringer_lord_${id}`, 132, "star"), h("div.grow", null, h("span.cap", null, "Earned, never sold"), h("h2", null, `${l.name} is yours`), h("p.small", null, `${EARN[l.earn!].text}. Done. The armor, the arms, the bell and the car, for every Ringer you have.`), h("button.side", { onclick: () => look("store", l.id) }, ic("star", 20), "Look at it"))), 1100, (quick) => { say("peal_full", quick); return () => {}; }); }
   const kept = down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear is yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), h("div.panel.fr-dark.tip1", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label)), t.go ? null : helpRow(app, look)), 300); })() : null;
   // what the ride brought home for good: guns, junk and people. After a fall, what stayed behind
   const mateOut = x.mate && (x.mate.up || x.mate.person.hurt) ? x.mate : null, weakNow = () => weakHand(s), MOST = 3;
@@ -419,7 +423,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const once = (go: string, label: string, on: () => boolean, did: string, change: ["gadget" | "ringer", string]) => { const foot = h("div.gadfoot"), draw = () => foot.replaceChildren(on() ? h("span.worn", null, ic("check", 20), did) : h("button.side", { "aria-label": label, onclick: () => void put() }, go)), put = async () => { const why = await app.provider.change(s, app.hall, change[0], change[1]).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("upgrade"); if (change[0] === "ringer") app.stage?.view("haul", { won: !down, ringer: change[1] }); draw(); }; draw(); return foot; };
   const news = x.opened.filter((t) => !(openedLine && t === `Line ${run.level + 1} is open`)).map((t) => {
     const g = GADGET_IDS.find((k) => t === `New gadget: ${GADGETS[k].name}`); if (g) return news1(g, g, "New gadget", GADGETS[g].name, GADGETS[g].line, once("Equip", `Equip ${GADGETS[g].name} in place of ${GADGETS[s.gadget].name}`, () => s.gadget === g, "Equipped", ["gadget", g]));
-    const r = (["wren", "odell", "ash"] as const).find((k) => t.startsWith(RINGERS[k].name)); if (r) return news1(`ringer_${r}`, "person", "New Ringer", t, RINGERS[r].trait, once(`Ride as ${RINGERS[r].name}`, `Ride as ${RINGERS[r].name}`, () => s.ringer === r, "Riding now", ["ringer", r]));
+    const r = RINGER_IDS.find((k) => t === `${RINGERS[k].name} joins the depot`); if (r) return news1(`ringer_${r}`, "person", "New Ringer", t, `${RINGERS[r].trait}. Big move: ${PLAYS[r].big}`, once(`Ride as ${RINGERS[r].name}`, `Ride as ${RINGERS[r].name}`, () => s.ringer === r, "Riding now", ["ringer", r]));
     return add(h("div.fr-ticket-gold.news", null, art(t.startsWith("Guilds") ? "guildhall" : t.includes("Deep") || t.startsWith("Depth") ? "mode_deep" : "mode_line", 64, t.startsWith("Guilds") ? "guild" : "tram"), h("b", null, t)), 230); });
   if (x.opened.includes("Line 2 is open")) news.push(add(h("div.fr-ticket-gold.news", null, art("tab_boards", 64, "trophy"), h("div.grow", null, h("b", null, "Boards and contests are open"), h("p.small", null, "The Daily Bell is the same street for everyone."))), 230));
   const rank = top && add(h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${top.name}`), rankPays(rankPay(x.ranks)))), 300, (quick) => say("rally", quick, { vol: 0.6 }));

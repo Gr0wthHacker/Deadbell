@@ -1,5 +1,7 @@
 import type { App, ScreenId } from "./app";
-import { mountDepot, mountGear, mountItem, mountRingers } from "./depot";
+import { mountDepot, mountGear, mountItem } from "./depot";
+import { mountRingers } from "./ringers";
+import { RINGER_IDS, type RingerId } from "../../core/data";
 import { mountBench } from "./bench";
 import { mountBook, mountLandmarks } from "./book";
 import { mountBoards, mountEvents } from "./boards";
@@ -24,7 +26,7 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "gear": return mountGear(root, app);
     case "item": return mountItem(root, app, arg as number);
     case "depot": return mountDepot(root, app);
-    case "ringers": return mountRingers(root, app);
+    case "ringers": return mountRingers(root, app, typeof arg === "string" && (RINGER_IDS as string[]).includes(arg) ? (arg as RingerId) : undefined);
     case "power": return mountPower(root, app);
     case "guild": return mountGuild(root, app);
     case "findguild": return void mountFindGuild(root, app);

@@ -6,6 +6,7 @@ Everything here is synthesized from code. No samples or outside recordings are u
 | --- | --- |
 | `lib.py` | Oscillators, filters, bells, felt piano, bowed strings, reverb, leveling |
 | `sfx.py` | 172 one-shot sounds and 16 mono loops |
+| `guns.py` | The twelve odd guns: 39 one-shots and 4 loops, one of them the gramophone's own waltz. Kept in `guns.mp3` and `gunloops.mp3`; `build.py --guns` makes only these |
 | `ambience.py` | Six place backgrounds and three weathers, 16 seconds each |
 | `music.py` | Title, zone (four layers), boss, draft, victory, defeat |
 | `build.py` | Renders, levels, packs sprites, encodes MP3, writes `sfx.json` |

@@ -117,7 +117,7 @@ export function tierCost(t: Tier, discount = 0): { bronze: number; cores: number
   return { bronze: Math.round([30, 100, 240, 440, 800, 0][t] * (1 - discount)), cores: [1, 1, 2, 3, 4, 0][t] };
 }
 export function refineCost(n: number, discount = 0): { scrap: number; bronze: number } {
-  return { scrap: Math.round((1000 + 34 * n) * (1 - discount)), bronze: Math.round((45 + n) * (1 - discount)) };
+  return { scrap: Math.round((1000 + 46 * n) * (1 - discount)), bronze: Math.round((45 + n) * (1 - discount)) };
 }
 export function salvageValue(it: Item): number {
   return Math.floor(it.spent * 0.8) + 8 + it.tier * 8;

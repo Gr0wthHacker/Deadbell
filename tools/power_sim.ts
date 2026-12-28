@@ -23,9 +23,12 @@ function met(g: Rng, r: ZoneResult, run: Run): ZoneResult {
   r.finds = [...run.finds]; const fam = g.pick(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[]); for (let i = 0; i < 3; i++) { const lean = FINDS.filter((f) => f.fam === fam || familyCount(r.finds, f.fam) > 1), f = g.pick(g.chance(0.45) ? lean : FINDS); if (r.finds.filter((x) => x === f.id).length < f.max) r.finds.push(f.id); }
   r.street = []; for (let i = 0; i < 2; i++) if (spec.line > 1 && g.chance(0.25)) r.street.push(g.pick(EVENT_IDS)); return r;
 }
-const FAKE = (g: Rng, cleared: boolean, run: Run): ZoneResult => {
+/** scrap picked up in a stop, least and most */ export interface Take { won: [number, number]; lost: [number, number] }
+/** what tools/scrap.ts looks at after every ride, and another way to spend */
+export interface Watch { take?: Take; spend?: (s: Save, hall: ReturnType<typeof hallBonus>, now: number) => number; ride?: (r: { n: number; day: number; level: number; s: Save; got: number; spent: number; won: boolean }) => void }
+const FAKE = (g: Rng, cleared: boolean, run: Run, take: Take = { won: [28, 52], lost: [28, 52] }): ZoneResult => {
   const kills = Math.round(g.range(230, 480) * (cleared ? 1 : 0.55));
-  return { cleared, died: !cleared, seconds: 250, score: Math.round(kills * 26 + (cleared ? 1800 : 0)), parts: { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0, time: 0, health: 0, rules: 0 }, kills, hazardKills: Math.round(kills * 0.45), takedowns: g.int(0, 8), killsBy: {}, noise: 0, stirMax: g.int(1, 4), bestPeal: g.int(6, 32), scrap: g.int(28, 52), bronze: g.int(3, 7), meds: g.int(1, 4), rescued: g.chance(0.4) ? g.int(1, 2) : 0, drops: 1, finds: [], level: 3, xp: 0, rerolls: 0, hp: cleared ? g.range(0.3, 0.9) : 0, weapons: run.weapons, bell: run.bell, gadget: run.gadget };
+  return { cleared, died: !cleared, seconds: 250, score: Math.round(kills * 26 + (cleared ? 1800 : 0)), parts: { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0, time: 0, health: 0, rules: 0 }, kills, hazardKills: Math.round(kills * 0.45), takedowns: g.int(0, 8), killsBy: {}, noise: 0, stirMax: g.int(1, 4), bestPeal: g.int(6, 32), scrap: g.int(...(cleared ? take.won : take.lost)), bronze: g.int(3, 7), meds: g.int(1, 4), rescued: g.chance(0.4) ? g.int(1, 2) : 0, drops: 1, finds: [], level: 3, xp: 0, rerolls: 0, hp: cleared ? g.range(0.3, 0.9) : 0, weapons: run.weapons, bell: run.bell, gadget: run.gadget };
 };
 /** Landmarks get what gear will not need soon: the next tier and ten refinings are kept back. Cheapest stage first. */
 export function buildUp(s: Save): number {
@@ -70,7 +73,7 @@ function waiting(s: Save): string {
 export interface Left { day: number; bronze: number; cores: number; marks: number; meds: number; land: number; stamps: number; bonus: number }
 export interface Row { day: number; line: number; power: number; rec: number; lv: number; hall: number; runs: number }
 /** extras: 0 plays without the field book and landmarks, to compare */
-export function simulate(kind: string, minutes: number, skill: number, guildSize: number, days = 180, seed = 11, extras = 1) {
+export function simulate(kind: string, minutes: number, skill: number, guildSize: number, days = 180, seed = 11, extras = 1, w: Watch = {}) {
   const g = new Rng(seed, kind), g2 = new Rng(seed, kind + "book"), left_: Left[] = [], s = newSave(seed, kind);
   let guild: Guild | null = null, runs = 0, empty = 0, early = 0, tries = 0, wins = 0, evenTries = 0, evenWins = 0;
   const rows: Row[] = [], stuck: number[] = [];
@@ -95,14 +98,15 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
       while (!run.over && left > 0) {
         pickOffer(run, g.int(0, run.offers.length - 1));
         const ok = g.chance(each);
-        applyResult(run, met(g2, FAKE(g, ok, run), run)); left -= ok ? ZONE_MIN : ZONE_MIN * 0.6;
+        applyResult(run, met(g2, FAKE(g, ok, run, w.take), run)); left -= ok ? ZONE_MIN : ZONE_MIN * 0.6;
         if (!run.over && left <= 0) rideHome(run);
       }
       if (!run.over) rideHome(run);
       const ratio = pw / recommendedPower(level); if (run.over !== "home") { tries++; if (run.over === "cleared") wins++; if (ratio > 0.92 && ratio < 1.08) { evenTries++; if (run.over === "cleared") evenWins++; } }
-      bank(s, run, hall); runs++;
+      const purse = s.scrap; bank(s, run, hall); runs++; const full = s.scrap;
       if (guild) { const d = donate(guild, s.id, s.marks, s.marks, now); s.marks -= d.gave; for (;;) { const r = [...ROOM_IDS].sort((a, b) => guild!.rooms[a] - guild!.rooms[b])[0]; if (guild.fund < roomCost(guild.rooms[r] + 1) || upgradeRoom(guild, s.id, r, now)) break; } }
-      if (extras === 1 || extras === 2) takeStamps(s); const did = spend(s, hall) + (extras === 1 || extras === 3 ? buildUp(s) : 0);
+      if (extras === 1 || extras === 2) takeStamps(s); const did = (w.spend ?? spend)(s, hall, now) + (extras === 1 || extras === 3 ? buildUp(s) : 0);
+      w.ride?.({ n: runs, day, level, s, got: full - purse, spent: full - s.scrap, won: run.over === "cleared" });
       if (day <= 60) { early++; if (!did) empty++; trace.push({ day, did, why: did ? "" : waiting(s), have: [s.scrap, s.bronze, s.cores], items: SLOT_IDS.map((sl) => { const i = s.items.find((q) => q.id === s.equipped[sl]); return i ? `${i.tier}/${i.lv}+${i.refine}` : "-"; }).join(" "), line: level, result: `${run.over} ${run.played.length}` }); }
     }
     const at = s.lineOpen > 30 ? 30 + s.deepest : s.lineOpen;

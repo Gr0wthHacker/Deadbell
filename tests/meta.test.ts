@@ -93,7 +93,7 @@ describe("saves", () => {
   });
 });
 describe("contracts and names", () => {
-  it("has 60 contracts, three open, and pays", () => { expect(CONTRACTS.length).toBe(60); const s = newSave(4, "a"); s.contracts = [{ id: "peal18", n: 0 }, { id: "rescue9", n: 0 }, { id: "sexton", n: 0 }]; const r = startRun(s, { mode: "single", now: NOW }); applyResult(r, fakeZone(pickOffer(r, 0))); const h = bank(s, r); expect(h.contracts.map((c) => c.id)).toEqual(["peal18"]); expect(s.contracts.length).toBe(3); expect(s.contracts.find((c) => c.id === "rescue9")!.n).toBe(1); });
+  it("has 72 contracts, three open, and pays", () => { expect(CONTRACTS.length).toBe(72); const s = newSave(4, "a"); s.contracts = [{ id: "peal18", n: 0 }, { id: "rescue9", n: 0 }, { id: "sexton", n: 0 }]; const r = startRun(s, { mode: "single", now: NOW }); applyResult(r, fakeZone(pickOffer(r, 0))); const h = bank(s, r); expect(h.contracts.map((c) => c.id)).toEqual(["peal18"]); expect(s.contracts.length).toBe(3); expect(s.contracts.find((c) => c.id === "rescue9")!.n).toBe(1); });
   it("filters names", () => { for (const n of ["Jack", "Peacock", "Class Act", "Zoë 9", "Copper Raven 9"]) expect(checkName(n).ok, n).toBe(true); for (const n of ["ab", "F u c k", "sh1thead", "visit x.com", "Bot 4", "<b>hi</b>", "x".repeat(40), "555-123-4567"]) expect(checkName(n).ok, n).toBe(false); for (let i = 0; i < 3000; i++) expect(checkName(generatedName(i), 20).ok).toBe(true); });
 });
 describe("board targets", () => {

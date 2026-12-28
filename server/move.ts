@@ -2,17 +2,20 @@
  *  every number is held to the most that many runs could have earned. An honest save passes unchanged, apart from bought looks and titles. */
 import { BELL_IDS, RINGER_IDS, WEAPON_IDS, type WeaponId } from "../src/core/data";
 import { levelCap, levelCost, refineCost, SET_IDS, SLOT_IDS, tierCost, tierOfLine, type Item, type Tier } from "../src/core/gear";
-import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, RINGER_AT, STOP_XP, yieldAt, type Save } from "../src/core/meta";
+import { readTried, welcome } from "../src/core/ringers";
+import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, STOP_XP, yieldAt, type Save } from "../src/core/meta";
 
+import { FREE, give, LOOK, payEarned, owns, ridePoints, scrapFor, stepAt, tidyLooks } from "../src/core/looks";
 import { rankPay, RANKS } from "../src/core/ranks";
 import { holdBook } from "../src/core/book";
 import { PEOPLE_ROOM, PERSON_MAX } from "../src/core/people";
 import { contractSlots, LAND_IDS, LAND_LINE, LAND_MAX, landCost, readLand } from "../src/core/landmarks";
 
 const GUNS_A_RIDE = 5, DAY = 864e5, FIRST_DAY = Date.UTC(2026, 11, 26), RUNS_A_DAY = 40, HALL_OFF = 0.2;
-/** What a zone pays when every run of a whole career goes well. Bots bring home 26 scrap in a middling zone and 56 in a good one.
+/** What a zone pays when every run of a whole career goes well. Bots bring home about 95 scrap from a cleared zone.
  *  EXTRA covers pay for hard lines, helpers and the hall. */
-const ZONE = { scrap: 80, bronze: 9, meds: 5, rescued: 2, xp: 1.4, mastery: 100 }, EXTRA = 1.3 * 1.35;
+const ZONE = { scrap: 120, bronze: 9, meds: 5, rescued: 2, xp: 1.4, mastery: 100 }, EXTRA = 1.3 * 1.35;
+/** the most one ride adds to the season line */ const RIDE_POINTS = ridePoints(4, 4, true);
 export interface Moved { save: Save; trimmed: boolean }
 
 /** Nobody clears a line that asks for more than this many times their Power. */
@@ -48,7 +51,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   const top = Math.min(30, s.lineOpen) + (s.deepest ? s.deepest + 1 : 0);
   for (let r = 1; r <= runs; r++) {
     const l = Math.min(top, r);
-    most.scrap += 4 * ZONE.scrap * yieldAt(l) * EXTRA + 260 * yieldAt(l);
+    most.scrap += 4 * ZONE.scrap * yieldAt(l) * EXTRA + 400 * yieldAt(l);
     most.bronze += 4 * ZONE.bronze * bronzeAt(l) * EXTRA + 24 * bronzeAt(l);
     most.meds += 4 * ZONE.meds + 8; most.cores += l > 30 ? 2 : 1; most.marks += 60 + 60;
     most.xp += 4 * STOP_XP * (1 + 0.11 * (l - 1)) * ZONE.xp * EXTRA;
@@ -56,14 +59,14 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   s.ranked = c.ranked; // a rank the save claims was paid is never paid again
   if (runs) { const k = rankPay(RANKS.slice(0, c.ranked).filter((q) => q.at <= 2 * recommendedPower(Math.max(1, top)))); most.scrap += k.scrap; most.bronze += k.bronze; most.cores += k.cores; most.marks += k.marks; }
   s.totalXp = cap(c.totalXp, most.xp);
-  s.ringersOwned = RINGER_IDS.filter((id) => s.lineOpen >= RINGER_AT[id]);
+  s.rescued = cap(c.rescued, runs * 4 * ZONE.rescued); { const m = c.modes?.best ?? {}; let left = runs; for (const k of Object.keys(m) as (keyof typeof m)[]) { const w = cap(m[k]!.wins, left); left -= w; if (w) s.modes.best[k] = { score: 0, secs: 0, tries: w, wins: w }; } } // side rides won, no more than rides made
+  s.ringersOwned = ["mara"]; welcome(s); s.tried = readTried(c.tried); // a sold one comes from a purchase the server knows of, never from the phone
   { // each Ringer may earn double while catching up, and all of them share the same runs
     let left = s.totalXp * 2;
     for (const id of [...RINGER_IDS].sort((a, b) => (c!.ringerXp[b] ?? 0) - (c!.ringerXp[a] ?? 0))) { s.ringerXp[id] = s.ringersOwned.includes(id) ? cap(c.ringerXp[id], left) : 0; left -= s.ringerXp[id]; }
   }
   s.ringer = s.ringersOwned.includes(c.ringer) ? c.ringer : "mara";
   { let left = runs * 4 * ZONE.mastery * 1.3 * 2; for (const w of WEAPON_IDS) { const v = cap(c.mastery[w], left); if (v) s.mastery[w] = v; left -= v; } }
-  s.rescued = cap(c.rescued, runs * 4 * ZONE.rescued);
 
   // the counts behind the field book, then the book, then what its stamps paid
   const z = 4 * runs; s.stats.zones = cap(c.stats.zones, z); s.stats.kills = cap(c.stats.kills, z * 1600);
@@ -107,6 +110,12 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
     if (s.lineOpen < LAND_LINE || k.bronze > pay.bronze || k.cores > pay.cores || k.marks > most.marks) { trimmed = true; continue; }
     pay.bronze -= k.bronze; pay.cores -= k.cores; most.marks -= k.marks; s.land[id] = lv;
   } }
+  { // looks paid for with scrap, as long as the rides behind them could have paid. Bought ones come back from the store, and nothing else is taken on trust
+    const w = c.cosmetics, k = s.cosmetics, free = Object.entries(FREE), p = cap(w.season?.p, runs * RIDE_POINTS), at = stepAt(p);
+    for (const id of w.scrap ?? []) { const n = scrapFor(LOOK[id]); if (!n || n > pay.scrap || owns(s, id)) { trimmed = true; continue; } pay.scrap -= n; give(s, id); k.scrap = [...(k.scrap ?? []), id]; }
+    k.season = { p, free: (w.season?.free ?? []).filter((n) => n <= at), paid: [] }; for (const [n, id] of free) if (k.season.free.includes(Number(n))) give(s, id);
+    for (const q of ["bell", "tram", "gun", "trail", "plate"] as const) k[q] = w[q] ?? ""; s.stats.bestNight = cap(c.stats.bestNight, runs ? 5400 : 0); payEarned(s); k.outfit = { ...w.outfit }; k.decor = [...(w.decor ?? [])]; tidyLooks(s);
+  }
   s.scrap = cap(c.scrap, pay.scrap); s.bronze = cap(c.bronze, pay.bronze); s.meds = cap(c.meds, pay.meds); s.cores = cap(c.cores, pay.cores); s.marks = cap(c.marks, most.marks);
   s.junk = runs ? c.junk : []; s.bench = c.bench;
   s.people = c.people.slice(0, Math.min(PEOPLE_ROOM, runs * 4 * ZONE.rescued)).map((p) => { const rides = cap(p.rides, runs); return { ...p, rides, lv: cap(p.lv, Math.min(PERSON_MAX, 6 + rides), 1) }; }); if (s.people.length < c.people.length) trimmed = true; s.mate = s.people.some((p) => p.id === c!.mate) ? c.mate : null; s.nextPerson = Math.max(1, ...s.people.map((p) => p.id + 1));

@@ -1,6 +1,6 @@
-import { BELLS, GADGETS, RINGERS, RINGER_IDS, WEAPONS, type BellId, type RingerId, type WeaponId } from "../../core/data";
+import { BELLS, GADGETS, WEAPONS, type BellId, type WeaponId } from "../../core/data";
 import { attackValue, buildOf, canPad, isTool, itemName, levelCap, levelCost, PAD, padCost, refineCost, salvageValue, setCounts, SETS, SLOTS, slotName, tierCost, TIERS, SLOT_IDS, type Item, type SetId, type SlotId } from "../../core/gear";
-import { Act, bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, newSave, power, powerOf, RINGER_AT, weaponPool, type BuildingId, type Save } from "../../core/meta";
+import { Act, bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, newSave, power, powerOf, weaponPool, type BuildingId, type Save } from "../../core/meta";
 import { ENTRY, standing } from "../../core/book";
 import { worseGuns } from "../../core/homebench";
 import { LAND_LINE } from "../../core/landmarks";
@@ -27,7 +27,7 @@ function goes(app: App, it: Item, now: number): { slot: SlotId; g: number } {
   const at = (slot: SlotId) => ({ slot, g: wearing(app.save, it, () => power(app.save, app.hall), slot) - now }); if (!isTool(it) || inHand(app.save, it)) return at(it.slot); const [a, b] = HANDS.map(at); return b.g > a.g ? b : a;
 }
 /** Screens over the 3D set keep their place when they are drawn again after a change. */
-const again = (root: HTMLElement, name: string) => `s-${name}${root.querySelector(`.s-${name}`) ? " again" : ""}`;
+export const again = (root: HTMLElement, name: string) => `s-${name}${root.querySelector(`.s-${name}`) ? " again" : ""}`;
 const signed = (x: number) => (x > 0 ? `+${n(x)}` : x < 0 ? `-${n(-x)}` : "0");
 /** A tilted green or brass mark in a corner: something here can go up. */
 const arrow = (cls = "") => h("span.grise", { class: cls }, ic("up", 16)); // "down" turns it over: weaker than what is worn
@@ -286,21 +286,4 @@ function pinned(el: HTMLElement, pins: HTMLElement, at: (id: string) => { x: num
   put(); frame(loop);
 }
 
-// ------------------------------------------------------------------ ringers
-export function mountRingers(root: HTMLElement, app: App, id: RingerId = app.save.ringer): void {
-  const s = app.save, st = app.stage, r = RINGERS[id], own = s.ringersOwned.includes(id), x = levelFromXp(s.ringerXp[id]), on = s.ringer === id, k = RINGER_IDS.indexOf(id), top = Math.max(...Object.values(s.ringerXp)), to = (q: RingerId) => mountRingers(root, app, q), side = (d: number) => to(RINGER_IDS[(k + d + RINGER_IDS.length) % RINGER_IDS.length]);
-  const swipe = drag(h("div.mid.air", { "aria-hidden": "true" }, st ? null : h("span", { class: own ? "" : "gshut" }, art(`ringer_${id}`, 260, "person"))), () => {}, (t) => { if (!st && Math.abs(t) > 45) side(t < 0 ? 1 : -1); });
-  // with a 3D set main.ts turns the character with a drag, so a quick swipe on the name changes who is shown
-  const name = drag(h("div.rname", null, h("h2.withq", null, r.name, mark(`ringer:${id}`)), h("p.small", null, r.line)), () => {}, (t) => { if (Math.abs(t) > 40) side(t < 0 ? 1 : -1); });
-  screen(root, app, { title: "Ringers", back: "home", tab: "home", cls: `see ringscr ${again(root, "ring")}` },
-    h("div.parade", null, h("button.iconbtn", { "aria-label": "Previous Ringer", onclick: () => side(-1) }, ic("back", 22)), swipe, h("button.iconbtn", { "aria-label": "Next Ringer", onclick: () => side(1) }, ic("next", 22))),
-    h("div.panel.fr-screws.rpanel", null, name, h("p.trait", null, r.trait),
-      h("div.kitrow", null, h("div", null, why(`tool:${r.weapon}`, "plate t0", art(r.weapon, 50)), h("span", null, WEAPONS[r.weapon].name)), h("div", null, why(`bell:${r.bell}`, "plate t0", art(r.bell, 50)), h("span", null, BELLS[r.bell].name)), own && h("div.rpow", null, h("b", null, n(power(s, app.hall, id))), h("span", null, "Power"))),
-      own ? [h("div.sethead.rlv", null, h("h3.withq", null, `Level ${x.lv}`, mark("word:level")), h("span.small.muted", null, x.lv < 60 ? `Trait grows at level ${Math.min(60, (Math.floor(x.lv / 10) + 1) * 10)}` : "At full strength")), bar(x.need ? x.into / x.need : 1, "b", `Level ${x.lv}`), s.ringerXp[id] < top * 0.9 && h("p.small.good", null, "Earns double experience until close to your best")] : null,
-      on ? h("p.riding", null, ic("check", 22), "Riding now") : own ? h("button.main", { onclick: async () => { if (await change(root, app, `${r.name} is ready`, () => to(id), "ringer", id)) app.stage?.play("cheer", id); } }, `Ride as ${r.name}`) : h("p.riding.locked", null, ic("lock", 22), `Joins when you open line ${RINGER_AT[id]}. You are on line ${s.lineOpen}`)),
-    h("div.faces", { role: "group", "aria-label": "Ringers" }, RINGER_IDS.map((q) => h("button.plate", { class: `${q === id ? "t3 picked" : "t0"}`, "aria-pressed": q === id, "aria-label": `${RINGERS[q].name}${s.ringersOwned.includes(q) ? "" : ", not here yet"}`, onclick: () => to(q) }, h("span", { class: s.ringersOwned.includes(q) ? "" : "gshut" }, art(`face_${q}`, 64, "person")), !s.ringersOwned.includes(q) && h("span.lockb", null, ic("lock", 16)), s.ringer === q && h("span.tickb", null, ic("check", 14))))),
-    lookRack(root, app, "outfit", "ringers", () => to(id), id));
-  st?.view("ringers", { ringer: id, focus: id });
-  if (st) st.onPick = (q) => { if (root.querySelector(".s-ring") && (RINGER_IDS as string[]).includes(q)) to(q as RingerId); };
-}
 export type { SlotId };

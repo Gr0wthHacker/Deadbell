@@ -5,7 +5,7 @@ import type { ZoneConfig } from "./contract";
 import { benchSeen, onBench, pry, sellJunk, weldHome, worseGuns } from "./homebench";
 import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
-import { collectStep, setLimit, wear } from "./looks";
+import { buyScrap, collectStep, setLimit, wear } from "./looks";
 import { payRanks } from "./ranks";
 import { award, collect, hasTitle, isSolo, prizeSteps, titleOf, type Prize } from "./events";
 import { parScores } from "./par";
@@ -42,7 +42,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "step" | "limit" | "rank" | "weldHome" | "pry" | "sellJunk" | "scrapWorse" | "benchSeen" | "mate" | "mode";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "buyLook" | "step" | "limit" | "rank" | "weldHome" | "pry" | "sellJunk" | "scrapWorse" | "benchSeen" | "mate" | "mode";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -89,6 +89,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "salvageAll": { let n = 0; for (const i of args.slice(0, 400)) if (!Act.salvage(s, Math.floor(Number(i)))) n++; return n ? "" : "Those items are gone"; }
     case "build": return Object.prototype.hasOwnProperty.call(s.depot, String(x)) ? Act.build(s, x as never) : "No such building";
     case "ringer": return Act.ringer(s, String(x) as never);
+    case "trial": return Act.trial(s, String(x) as never);
     case "gadget": return Act.gadget(s, String(x) as never);
     case "helper": return Act.helper(s, String(x));
     case "stamp": return Act.stamp(s, String(x ?? ""));
@@ -98,6 +99,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "shopRestock": return Act.shopRestock(s, String(x ?? ""), dayKey(now));
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
     case "look": return wear(s, String(x ?? ""), y === undefined || Number(y) !== 0);
+    case "buyLook": return buyScrap(s, String(x ?? ""));
     case "step": return collectStep(s, x === "paid" ? "paid" : "free", Math.floor(Number(y)));
     case "limit": return setLimit(s, x === "" || x === undefined ? null : Number(x));
     case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
@@ -340,7 +342,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "6";
+export const GAME_VERSION = "7";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }

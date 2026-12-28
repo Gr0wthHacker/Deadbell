@@ -1,8 +1,9 @@
 /** Rendered pictures of things in the game. pic("nailer", 48) */
 export const PIC_NAMES = [
-  "nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper", "hand", "tin", "musicbox", "siren", "flare", "caltrops", "firebomb", "smoke", "barricade", "mine", "medkit", "coat", "boots", "charm",
+  "nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper", "whip", "tramdoor", "icebox", "wiregun", "treadle", "harpoon", "hose", "gramophone", "kegler", "tarpot", "flock", "spiker", "hand", "tin", "musicbox", "siren", "flare", "caltrops", "firebomb", "smoke", "barricade", "mine", "medkit", "coat", "boots", "charm",
   "scrap", "bronze", "meds", "core", "marks", "chest", "xp", "power",
   "ringer_mara", "ringer_wren", "ringer_odell", "ringer_ash", "face_mara", "face_wren", "face_odell", "face_ash",
+  "ringer_juno", "ringer_bram", "ringer_tilda", "ringer_hollis", "ringer_vesper", "ringer_cass", "face_juno", "face_bram", "face_tilda", "face_hollis", "face_vesper", "face_cass", "group_ten",
   "foe_drifter", "foe_skitter", "foe_listener", "foe_blister", "foe_slab", "foe_gob", "foe_crier", "foe_low", "foe_echo", "foe_mender", "foe_sexton", "foe_haulback", "foe_choir", "foe_lamplighter", "foe_marked", "foe_nest",
   "place_oldtown", "place_rows", "place_port", "place_switchyard", "place_pinewood", "place_galleria",
   "build_workshop", "build_foundry", "build_infirmary", "build_mast", "build_greenhouse", "build_bunkhouse",
@@ -16,6 +17,7 @@ export const PIC_NAMES = [
   "ringer_mara_band", "ringer_wren_owl", "ringer_odell_diver", "ringer_ash_bees", "ringer_mara_lantern", "ringer_ash_eater", "ringer_wren_patch", "ringer_mara_teal", "ringer_mara_plum", "ringer_mara_gold", "ringer_wren_moss", "ringer_wren_ink", "ringer_odell_navy", "ringer_odell_ivory", "ringer_ash_slate", "ringer_ash_rose", "ringer_ash_mint",
   "bell_ship", "bell_glass", "bell_cow", "bell_gong", "bell_lantern", "bell_cup", "bell_skull", "bell_jar", "tram_night", "tram_sea", "tram_market", "tram_ghost", "tram_opera", "tram_rust",
   "trail_ember", "trail_moth", "trail_petal", "trail_chalk", "trail_leaf", "hall_lamps", "hall_ivy",
+  "ringer_lord_ember", "gun_ember", "bell_ember", "tram_ember", "ringer_lord_tide", "gun_tide", "bell_tide", "tram_tide", "ringer_lord_thorn", "gun_thorn", "bell_thorn", "tram_thorn", "ringer_lord_storm", "gun_storm", "bell_storm", "tram_storm", "ringer_lord_dawn", "gun_dawn", "bell_dawn", "tram_dawn", "ringer_lord_hollow", "gun_hollow", "bell_hollow", "tram_hollow",
   "pad_coat", "pad_boots", "mate_gunner", "mate_medic", "mate_lookout", "mate_hauler", "mate_bellhop",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];

@@ -1,4 +1,5 @@
 import { BIOMES, FOES, JOBS, RULES, type FoeId } from "../../core/data";
+import { EARNED } from "../../core/ringers";
 import { BANNER_PARTS, BRACKETS, canDo, CATCH_UP_LEVELS, guildBracket, guildPower, GUILD_LINE, GUILD_MAX, hallBonus, hallLevel, MOTTOS, RAID_PAY, ROOM_IDS, ROOM_MAX, roomCost, roomGives, roomNext, ROOMS, SIGNALS, stopTotal, tenure, voteTally, WAR_PAY, WAR_TRIES, warStops, warTally, WEEKLY_MARKS, RAID_TRIES, type Banner, type Door, type Guild, type Member, type Role, type RoomId } from "../../core/guild";
 import type { GuildAct } from "../../core/boards";
 import { TITLES } from "../../core/events";
@@ -49,7 +50,7 @@ const points = (x: number) => `${x} ${x === 1 ? "point" : "points"}`, count = (x
 /** A practice guild's name without the label, for places that say so beside it. */
 export const bare = (name: string) => name.replace(/^Practice: /, "");
 /** A face for a member. The player's own is their Ringer; everyone else keeps one drawn from their id. */
-export function face(id: string, app: App, size = 46): HTMLElement { const k = id === app.save.id ? app.save.ringer : ["mara", "wren", "odell", "ash"][hashStr(id) % 4]; return h("div.plate.g-face", { style: `width:${size}px;height:${size}px`, "aria-hidden": "true" }, pic("face_" + k, size)); }
+export function face(id: string, app: App, size = 46): HTMLElement { const k = id === app.save.id ? app.save.ringer : EARNED[hashStr(id) % EARNED.length]; return h("div.plate.g-face", { style: `width:${size}px;height:${size}px`, "aria-hidden": "true" }, pic("face_" + k, size)); }
 export const clockChip = (t: string) => h("span.g-chip", null, ic("clock", 18), t);
 /** Tries as dots: full ones are left. */
 export function pips(left: number, of: number, what = left === 1 ? "try left" : "tries left"): HTMLElement { return h("span.g-pips", { role: "img", "aria-label": `${left} ${what}` }, Array.from({ length: of }, (_, i) => h("i", { class: i < left ? "y" : "" })), h("b", null, `${left} ${what}`)); }

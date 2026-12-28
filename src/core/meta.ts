@@ -1,11 +1,13 @@
 /** Lasting progression: levels, gear, depot, contracts and saves. Pure functions shared by the game and the server. */
 import type { Stats, ZoneConfig, ZoneResult } from "./contract";
+import { GUN_AT } from "./loot";
 import { FLAT_STATS } from "./contract";
-import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, JOIN, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { canTry, isSold, readTried, setTrial, wayTo, welcome } from "./ringers";
 import { ipow } from "./dmath";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
-import { tidyLooks, type SeasonState, type Spend } from "./looks";
+import { payEarned, tidyLooks, type SeasonState, type Spend } from "./looks";
 import { newModes, readModes, type ModeState } from "./modes";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
@@ -72,14 +74,17 @@ export function masteryFrom(xp: number): { rank: number; into: number; need: num
 export type BuildingId = "workshop" | "foundry" | "infirmary" | "mast" | "greenhouse" | "bunkhouse";
 export const DEPOT_MAX = 10;
 export const DEPOT: { id: BuildingId; name: string; does: string; step: (lv: number) => string }[] = [
-  { id: "workshop", name: "Workshop", does: "New weapons and damage", step: (l) => unlockLine(l, WEAPON_ORDER.map((w) => WEAPONS[w].name), 2, "1% more damage") },
+  { id: "workshop", name: "Workshop", does: "New weapons and damage", step: (l) => { const n = WEAPON_ORDER.slice(gunsAt(l - 1), gunsAt(l)).map((w) => WEAPONS[w].name); return n.length ? `${n.join(" and ")} can now turn up. 1% more damage` : "1% more damage"; } },
   { id: "foundry", name: "Bell Foundry", does: "New bells, shorter recharge", step: (l) => unlockLine(l, ["Tin Alarm", "Music Box", "Flare Bell", "Siren"], 0, "Bells recharge 1% faster") },
   { id: "infirmary", name: "Infirmary", does: "Health, and healing between stops", step: (l) => `1% more health. Heal ${healShare(l)}% between stops` },
   { id: "mast", name: "Radio Mast", does: "Know more before you ride", step: (l) => (l === 1 ? "Cards show which Hushed to expect" : l === 3 ? "A third route card" : l === 5 ? "Cards show the events ahead" : l === 7 ? "One route reroll a line" : "Better finds in caches") },
   { id: "greenhouse", name: "Greenhouse", does: "Rerolls and experience", step: (l) => (l === 2 || l === 6 ? "One more free reroll for finds" : "2% more experience") },
   { id: "bunkhouse", name: "Bunkhouse", does: "Rescued people who help", step: (l) => (l % 3 === 1 ? "Room for one more helper" : "4% more scrap") },
 ];
-const WEAPON_ORDER: WeaponId[] = ["nailer", "crossbow", "repeater", "scattergun", "arcrod", "sawcaster", "burner", "thumper"];
+/** in the order the street hands them out */
+const WEAPON_ORDER: WeaponId[] = [...WEAPON_IDS].sort((a, b) => GUN_AT[a] - GUN_AT[b] || WEAPON_IDS.indexOf(a) - WEAPON_IDS.indexOf(b));
+/** how many kinds of gun a workshop turns out: one more with each of the first two levels, then two */
+const gunsAt = (workshop: number) => Math.min(WEAPON_IDS.length, 2 + workshop + Math.max(0, workshop - 2));
 function unlockLine(l: number, names: string[], from: number, other: string): string {
   const n = names[from + l - 1];
   return n ? `${n} can now turn up. ${other}` : other;
@@ -105,8 +110,8 @@ export const HELPERS: { id: string; name: string; line: string; at: number }[] =
 // ------------------------------------------------------------------ save
 export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number; layout?: string; mood?: import("./levels").MoodId }[]; seen: Record<string, number> }
 export interface Contract { id: string; n: number }
-export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; /** a finish for every gun */ gun?: string; title: string; trail?: string; plate?: string; /** guild hall rooms dressed */ decor?: string[]; season?: SeasonState; spend?: Spend }
-export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
+export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; /** a finish for every gun */ gun?: string; title: string; trail?: string; plate?: string; /** guild hall rooms dressed */ decor?: string[]; season?: SeasonState; spend?: Spend; /** looks paid for with scrap */ scrap?: string[] }
+export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; /** Lord gear keeps its look but stops pulsing, sparking and arriving */ reduced: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
 export interface Save {
   v: number; id: string; name: string; created: number;
   ringer: RingerId; ringerXp: Record<RingerId, number>; ringersOwned: RingerId[];
@@ -114,6 +119,7 @@ export interface Save {
   gadget: GadgetId;
   items: Item[]; equipped: Record<SlotId, number | null>; nextItem: number; pity: number;
   scrap: number; bronze: number; meds: number; cores: number; marks: number;
+  /** a sold Ringer to ride with once, on the next line ride, and those who have had that ride */ trial?: RingerId | null; tried?: RingerId[];
   depot: Record<BuildingId, number>; rescued: number; helpers: string[];
   /** Power ranks paid so far, see ranks.ts */ ranked: number;
   lineOpen: number; deepest: number; linesDone: Record<string, number>;
@@ -124,10 +130,10 @@ export interface Save {
   /** people brought home, who rides along, and the number the next one gets */ people: Person[]; mate: number | null; nextPerson: number;
   /** side rides: today's count, bests, and falls in a row, see modes.ts */ modes: ModeState;
   cosmetics: Cosmetics; settings: Settings; tutorial: number; /** things explained once on the way home or at home: scrap, bronze, meds, cores, marks, depot */ told: string[];
-  stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number };
+  stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number; /** the longest Long Night, in seconds */ bestNight: number };
 }
 export function defaultSettings(): Settings {
-  return { music: 0.7, sfx: 0.9, vibrate: true, shake: true, flashes: true, motion: true, left: false, oneThumb: false, autoTouch: true, autoKeys: false, buttons: 1, text: 1, slow: false, colors: "standard", quality: "auto", analytics: false };
+  return { music: 0.7, sfx: 0.9, vibrate: true, shake: true, flashes: true, motion: true, reduced: false, left: false, oneThumb: false, autoTouch: true, autoKeys: false, buttons: 1, text: 1, slow: false, colors: "standard", quality: "auto", analytics: false };
 }
 export function newSave(seed: number, name: string, now = 0): Save {
   const mk = (id: number, slot: SlotId, kind: string): Item => ({ id, slot, tier: 0, lv: 1, refine: 0, set: "ironside", kind, spent: 0 });
@@ -135,7 +141,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
   items[0].set = "longcase"; items[1].set = "bellwright"; items[3].set = "nightwalk";
   const s: Save = {
     v: SAVE_VERSION, id: "p" + (seed >>> 0).toString(36), name, created: now,
-    ringer: "mara", ringerXp: Object.fromEntries(RINGER_IDS.map((r) => [r, 0])) as Record<RingerId, number>, ringersOwned: ["mara"],
+    ringer: "mara", ringerXp: Object.fromEntries(RINGER_IDS.map((r) => [r, 0])) as Record<RingerId, number>, ringersOwned: ["mara"], trial: null, tried: [],
     totalXp: 0, mastery: {}, gadget: "firebomb",
     items, equipped: { tool: 1, tool2: 4, bell: 2, coat: 3, boots: null, charm: null }, nextItem: 5, pity: 0,
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
@@ -143,8 +149,8 @@ export function newSave(seed: number, name: string, now = 0): Save {
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
     junk: [], bench: [], people: [], mate: null, nextPerson: 1, modes: newModes(),
-    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", gun: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] } }, settings: defaultSettings(), tutorial: 0, told: [],
-    stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
+    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", gun: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] }, scrap: [] }, settings: defaultSettings(), tutorial: 0, told: [],
+    stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0, bestNight: 0 },
   };
   fillContracts(s);
   return s;
@@ -169,9 +175,9 @@ export function loadSave(text: string): Save | null {
   s.ringerXp = nums(s.ringerXp, base.ringerXp); s.stats = nums(s.stats, base.stats); s.mastery = nums(s.mastery); s.linesDone = nums(s.linesDone); s.contractsDone = num(s.contractsDone);
   s.depot = nums(s.depot, base.depot); for (const k in s.depot) s.depot[k as BuildingId] = Math.min(DEPOT_MAX, Math.floor(s.depot[k as BuildingId]));
   s.helpers = Array.isArray(s.helpers) ? s.helpers.filter((h) => HELPERS.some((x) => x.id === h)) : [];
-  s.ringersOwned = RINGER_IDS.filter((r) => r === "mara" || (Array.isArray(s.ringersOwned) && s.ringersOwned.includes(r)) || s.lineOpen >= RINGER_AT[r]);
+  s.ringersOwned = RINGER_IDS.filter((r) => r === "mara" || (Array.isArray(s.ringersOwned) && s.ringersOwned.includes(r)));
   s.director = { last: (Array.isArray(s.director.last) ? s.director.last : []).filter((z) => z && Array.isArray(z.rules)).slice(-8), seen: nums(s.director.seen) };
-  s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : []; tidyLooks(s);
+  s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : []; payEarned(s); tidyLooks(s);
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);
@@ -179,9 +185,9 @@ export function loadSave(text: string): Save | null {
   for (const sl of ["tool", "tool2"] as SlotId[]) { const it = item(s, sl); if (it) it.slot = sl; } // a gun in hand is always filed under that hand
   s.junk = (Array.isArray(o.junk) ? o.junk : []).filter((p: any) => PART_IDS.includes(p)).slice(0, JUNK_ROOM); s.bench = (Array.isArray(o.bench) ? o.bench : []).filter((k: any) => typeof k === "string").slice(0, 400);
   s.people = readPeople(o.people); s.mate = s.people.some((p) => p.id === o.mate) ? o.mate : null; s.nextPerson = Math.max(1, Math.floor(num(o.nextPerson, 1)), ...s.people.map((p) => p.id + 1));
-  s.modes = readModes(o.modes);
+  s.modes = readModes(o.modes); welcome(s); s.ringersOwned = RINGER_IDS.filter((r) => s.ringersOwned.includes(r)); s.tried = readTried(o.tried); s.trial = RINGER_IDS.includes(o.trial) && canTry(s, o.trial) ? o.trial : null; // whoever has been earned by now is here
   s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); s.shop = readShop(o.shop); // saves from before the book get one from what they still know
-  if (!RINGER_IDS.includes(s.ringer)) s.ringer = "mara";
+  if (!RINGER_IDS.includes(s.ringer) || !s.ringersOwned.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
   if (!Array.isArray(s.contracts) || s.contracts.length < 3 || s.contracts.length > contractSlots(s) || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
   s.told = Array.isArray(o.told) ? TOLD.filter((k) => o.told.includes(k)) : s.stats.runs ? TOLD.filter((k) => k !== "depot" && s[k] > 0) : []; // older players know what they already own
@@ -237,7 +243,12 @@ export function computeStats(s: Save, hall: HallBonus = NO_HALL, ringer: RingerI
   if (ringer === "mara") bellCd *= 1 - 0.015 * stars;
   if (ringer === "wren") crit += 0.012 * stars;
   if (ringer === "odell") dmg *= 1 + 0.01 * stars;
-  if (ringer === "ash") hazard *= 1 + 0.02 * stars;
+  if (ringer === "ash" || ringer === "tilda") hazard *= 1 + 0.02 * stars;
+  if (ringer === "juno") run *= 1 + 0.006 * stars;
+  if (ringer === "bram") resist += 0.008 * stars;
+  if (ringer === "hollis") bellReach *= 1 + 0.02 * stars;
+  if (ringer === "vesper") bellTime *= 1 + 0.02 * stars;
+  if (ringer === "cass") heal *= 1 + 0.02 * stars;
 
   if (two("bellwright")) bellTime *= 1.1;
   if (four("bellwright")) bellCd *= 0.85;
@@ -302,10 +313,9 @@ export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] 
 }
 
 // ------------------------------------------------------------------ unlocks
-export function weaponPool(s: Save): WeaponId[] { return WEAPON_ORDER.slice(0, Math.min(WEAPON_IDS.length, 2 + s.depot.workshop)); }
+export function weaponPool(s: Save): WeaponId[] { return WEAPON_ORDER.slice(0, gunsAt(s.depot.workshop)); }
 export function bellPool(s: Save): BellId[] { return (["hand", "tin", "musicbox", "flare", "siren"] as BellId[]).slice(0, Math.min(BELL_IDS.length, 1 + s.depot.foundry)); }
 export function gadgetPool(s: Save): GadgetId[] { return (["firebomb", "caltrops", "barricade", "smoke", "mine", "medkit"] as GadgetId[]).slice(0, Math.min(GADGET_IDS.length, 2 + Math.floor((s.lineOpen - 1) / 2))); }
-export const RINGER_AT: Record<RingerId, number> = Object.fromEntries(RINGER_IDS.map((r) => [r, "line" in JOIN[r] ? (JOIN[r] as { line: number }).line : 9999])) as Record<RingerId, number>;
 export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ? 1 : 0) + (s.depot.greenhouse >= 6 ? 1 : 0) + landRerolls(s); }
 export function routeCards(s: Save): number { return s.depot.mast >= 3 ? 3 : 2; }
 /** Times the route cards can be swapped in one run. */
@@ -400,10 +410,12 @@ export const Act = {
     return "";
   },
   ringer(s: Save, id: RingerId): Outcome {
-    if (!s.ringersOwned.includes(id)) return `Joins at line ${RINGER_AT[id] ?? "?"}`;
-    s.ringer = id;
+    if (!RINGER_IDS.includes(id)) return "No such Ringer"; if (!s.ringersOwned.includes(id)) return isSold(id) ? wayTo(s, id).now : wayTo(s, id).text;
+    s.ringer = id; s.trial = null;
     return "";
   },
+  /** One free ride with a sold Ringer. It is used up when that ride comes home. */
+  trial(s: Save, id: RingerId): Outcome { return RINGER_IDS.includes(id) ? setTrial(s, id) : "No such Ringer"; },
   gadget(s: Save, id: GadgetId): Outcome {
     if (!gadgetPool(s).includes(id)) return "Not found yet";
     s.gadget = id;
@@ -470,7 +482,7 @@ export const CONTRACTS: ContractDef[] = [];
 export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
 {
   const add = (id: string, text: string, goal: number, test: ContractDef["test"], size = 1) => {
-    const d: ContractDef = { id, text, goal, test, pay: { scrap: Math.round(70 * size), bronze: Math.round(6 * size), meds: Math.round(2 * size), marks: Math.round(10 * size) } };
+    const d: ContractDef = { id, text, goal, test, pay: { scrap: Math.round(110 * size), bronze: Math.round(6 * size), meds: Math.round(2 * size), marks: Math.round(10 * size) } };
     CONTRACTS.push(d); CONTRACT_BY_ID[id] = d;
   };
   for (const n of [1, 2, 3]) add(`quiet${n}`, `Clear a zone without passing ${n} ${n === 1 ? "bell" : "bells"} of Stir`, 1, (r) => (r.cleared && r.stirMax <= n ? 1 : 0), 1.6 - n * 0.2);

@@ -34,6 +34,14 @@ function benchwork(s: Sim, care: number, f: () => number): Input | null {
   if (!near && s.tick % 90 === 0 && f() < care && (k.parts.length >= 2 || k.guns.length)) { const j = k.parts.length ? 6 : 4; if (k.builds[s.wi].parts.length < 3 || !k.bell || (s.gadget && !k.gadget) || k.parts.length >= 3 || k.guns.some((g) => !g.b)) { void j; return o(7, 1); } }
   return null;
 }
+/** What the gun in hand asks of whoever holds it: stand while a spike winds up, and leave a sewing machine to its work and take the other gun. nd: how near the closest one is */
+function handy(s: Sim, hunted: number, nd: number): { stand: boolean; swap: boolean } {
+  const w = s.weapon, o = s.guns[s.wi ^ 1], out = { stand: false, swap: false }; if (!w || s.carry) return out; const far = s.weapon.range * 0.75;
+  if (w.kind === "drive") out.stand = hunted > 0 && s.arm.wind < 1 && s.reload <= 0 && nd > 2.4 && nd < far && !s.danger.some((q) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2 < (q.r + 0.6) ** 2);
+  else if (w.still) out.stand = hunted > 0 && s.stillT < 0.7 && nd > 3.2 && nd < far && hunted < 5;
+  if (o && s.reload <= 0) { const near = s.sentries.filter((q) => (q.x - s.x) ** 2 + (q.y - s.y) ** 2 < 60).length; if (w.kind === "sentry" && o.kind !== "sentry" && near && s.ammo[s.wi ^ 1] > 0) out.swap = true; else if (o.kind === "sentry" && w.kind !== "sentry" && hunted > 3 && !near && s.ammo[s.wi ^ 1] > 0) out.swap = true; }
+  return out;
+}
 interface Goal { x: number; y: number; k: string; stay: number; /** how far from the spot is still good */ roam?: number; /** busy here: no wandering off for loot */ busy?: boolean; /** go softly */ soft?: boolean; /** where a bell would help */ bell?: { x: number; y: number } }
 /** What a person who has read the job would do next, for the five later jobs. */
 function laterGoal(s: Sim, hunted: number): Goal | null {
@@ -139,6 +147,7 @@ export class Bot {
     // unstick
     if (s.tick - this.stuck > 40) { if (mag && (s.x - this.sx) ** 2 + (s.y - this.sy) ** 2 < 0.25) this.wig = 6; this.stuck = s.tick; this.sx = s.x; this.sy = s.y; }
     if (this.wig > 0) { this.wig--; a = this.f() * TAU; mag = 2; }
+    { const q = handy(s, n, nd); if (q.stand && this.st.skill > 0.5) mag = 0; if (q.swap && this.f() < 0.5) b |= B.swap; }
     L = 0; this.last = { dir: Math.round((a / TAU) * 64) & 63, mag, b, aim: 0, dist: 0, pick: 0 }; if (to) throwAt(s, this.last, to);
     return this.last;
   }
@@ -341,6 +350,7 @@ export class HumanBot {
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 5.6) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;
+    { const q = handy(s, hunted, nd); if (q.stand && this.f() < 0.35 + st.care * 0.6) mag = 0; if (q.swap && this.f() < 0.2 + st.tools * 0.5) this.out.b |= B.swap; }
     this.out.dir = Math.round((this.a / TAU) * 64) & 63; this.out.mag = mag; this.out.pick = 0;
   }
 }

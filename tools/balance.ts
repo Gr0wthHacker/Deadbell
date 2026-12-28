@@ -9,7 +9,8 @@ import { BELL_IDS, GADGET_IDS, LEVEL_XP, RINGER_IDS, ROUTE_JOBS, WEAPON_IDS, typ
 import { HumanBot, HUMANS, type HumanStyle } from "../src/core/bot";
 import { FINDS } from "../src/core/finds";
 import { Sim } from "../src/core/sim";
-import { bellPool, foeDmg, foeHp, gadgetPool, newSave, powerOf, recommendedPower, RINGER_AT, weaponPool } from "../src/core/meta";
+import { bellPool, foeDmg, foeHp, gadgetPool, newSave, powerOf, recommendedPower, weaponPool } from "../src/core/meta";
+import { ridersAt } from "../src/core/ringers";
 import { applyResult, emptyMemory, pickOffer, pickZone, startRun } from "../src/core/route";
 import { Rng } from "../src/core/rng";
 import { statsAt } from "./stats";
@@ -24,13 +25,13 @@ const STOP_K = [0.88, 0.96, 1.04, 1.1];
 function kit(g: Rng, line: number) {
   const s = newSave(1, "b"); s.lineOpen = line; s.depot.workshop = Math.min(6, Math.floor(line * 0.8)); s.depot.foundry = Math.min(4, Math.floor(line * 0.5));
   const w = g.shuffle([...weaponPool(s)]), pool = weaponPool(s);
-  return { ringer: g.pick(RINGER_IDS.filter((r) => RINGER_AT[r] <= line)), weapons: [w[0], w[1]], bell: g.pick(bellPool(s)), gadget: g.pick(gadgetPool(s)), pool };
+  return { ringer: g.pick(ridersAt(line)), weapons: [w[0], w[1]], bell: g.pick(bellPool(s)), gadget: g.pick(gadgetPool(s)), pool };
 }
 function findsFor(g: Rng, n: number, weapons: ZoneConfig["weapons"], bell: ZoneConfig["bell"], gadget: ZoneConfig["gadget"]) {
   const out: string[] = []; while (out.length < n) { const f = g.pick(FINDS); if (out.filter((q) => q === f.id).length < f.max && (!f.when || f.when({ weapons, bell, gadget }))) out.push(f.id); } return out;
 }
 export function zoneCfg(t: Task): ZoneConfig {
-  const arms = t.kind === "arms"; if (arms) { const c = zoneCfg({ ...t, kind: "zones", i: Math.floor(t.i / 8) }); c.weapons = [WEAPON_IDS[t.i % 8], c.weapons[1] === WEAPON_IDS[t.i % 8] ? c.weapons[0] : c.weapons[1]]; const h = new Rng(t.i, "arms"); c.bell = h.pick(BELL_IDS); c.gadget = h.pick(GADGET_IDS); c.ringer = h.pick(RINGER_IDS); c.pool = c.weapons; c.finds = findsFor(h, c.finds.length + 3, c.weapons, c.bell, c.gadget); return c; }
+  const arms = t.kind === "arms"; if (arms) { const c = zoneCfg({ ...t, kind: "zones", i: Math.floor(t.i / WEAPON_IDS.length) }); c.weapons = [WEAPON_IDS[t.i % WEAPON_IDS.length], c.weapons[1] === WEAPON_IDS[t.i % WEAPON_IDS.length] ? c.weapons[0] : c.weapons[1]]; const h = new Rng(t.i, "arms"); c.bell = h.pick(BELL_IDS); c.gadget = h.pick(GADGET_IDS); c.ringer = h.pick(RINGER_IDS); c.pool = c.weapons; c.finds = findsFor(h, c.finds.length + 3, c.weapons, c.bell, c.gadget); return c; }
   const g = new Rng(t.i * 7919 + t.line * 101 + 5, "bal"), boss = t.kind === "boss", night = t.kind === "night", stop = boss ? 3 : night || t.kind === "equal" ? 0 : t.i % 3, n = [0, 4, 8, 12][stop], lv = [0, 3, 6, 9][stop], k = night || t.kind === "equal" ? 1 : STOP_K[stop];
   const job: JobId | undefined = boss ? "boss" : night ? "endless" : undefined, spec = pickZone(g, emptyMemory(), Math.max(t.line, boss ? 2 : 1), [], { job: job ?? jobFor(t) }); spec.line = t.line; if (night) spec.rules = spec.rules.filter((r) => r !== "lasttram");
   if (t.kind === "equal") { const w = g.shuffle([...WEAPON_IDS]); return { spec, ringer: g.pick(RINGER_IDS), weapons: [w[0], w[1]], bell: g.pick(["hand", "tin", "musicbox", "siren", "flare"] as const), gadget: g.pick(GADGET_IDS), finds: [], level: 0, xp: 0, rerolls: 1, hp: 1, stats: { ...FLAT_STATS }, foeHp: 1, foeDmg: 1, ranked: true, pool: WEAPON_IDS }; }
@@ -64,7 +65,7 @@ async function main() {
   if (has("line")) for (const l of lines) add("line", "average", l, 1, Math.ceil(n * 0.7));
   if (has("equal")) { add("equal", "average", 6, 1, n); add("week", "average", 9, 1, Math.ceil(n / 2)); }
   if (has("night")) for (const l of [5, 19]) add("night", "average", l, 1, Math.ceil(n / 3));
-  if (has("arms")) for (const l of lines) add("arms", "average", l, 1, n * 8);
+  if (has("arms")) for (const l of lines) add("arms", "average", l, 1, n * WEAPON_IDS.length);
   const dir = mkdtempSync(join(tmpdir(), "bal-")), out = join(dir, "b.mjs"), W = Math.max(1, cpus().length);
   const { build } = await import("esbuild"); await build({ entryPoints: [resolve("tools/balance.ts")], bundle: true, platform: "node", format: "esm", outfile: out, external: ["esbuild"], logLevel: "error" });
   const rows = (await Promise.all(Array.from({ length: W }, (_, w) => new Promise<Row[]>((ok, no) => { const p = spawn(process.execPath, [out, "--worker"], { stdio: ["pipe", "pipe", "inherit"] }); let s = ""; p.stdout.on("data", (d) => (s += d)); p.on("close", (c) => (c ? no(new Error("worker failed")) : ok(JSON.parse(s)))); p.stdin.end(JSON.stringify(T.filter((_, i) => i % W === w))); })))).flat(); rmSync(dir, { recursive: true });

@@ -59,7 +59,7 @@ def fnoise(p, s, seed=0.0):
 
 
 class Model:
-    def __init__(self, name, seed=1, ground=True, ao=1.0, ao_dist=None, soft=50, bevmin=0.0, tilex=False):
+    def __init__(self, name, seed=1, ground=True, ao=1.0, ao_dist=None, soft=50, bevmin=0.0, tilex=False, thin=None):
         self.name = name
         self.parts = []  # (bm, mat, matrix, soft angle)
         self.stack = [Matrix.Identity(4)]
@@ -67,6 +67,7 @@ class Model:
         self.ground, self.ao, self.ao_dist, self.soft = ground, ao, ao_dist, soft
         self.seed = self.rng.random() * 50
         self.tilex = tilex  # paint fades out toward x = +-0.5 so copies meet cleanly
+        self.thin = thin  # soft angle for tubes and rods of 3 to 5 sides: smooth ones share their corners
         self.bevmin = bevmin  # skip bevels finer than this, to save triangles
 
     # -------------------------------------------------------- placement
@@ -179,7 +180,7 @@ class Model:
         bm.faces.new(v0[::-1])
         bm.faces.new(v1)
         self._bevel(bm, 0)
-        self.add(bm, mat, Matrix.Translation(a) @ q)
+        self.add(bm, mat, Matrix.Translation(a) @ q, self.thin if n < 6 else None)
 
     def beam(self, a, b, w, d, mat, bev=0.01, roll=0):
         """Square bar between two points."""
@@ -225,7 +226,7 @@ class Model:
             bm.faces.new(rows[-1])
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         self._bevel(bm, 0)
-        self.add(bm, mat)
+        self.add(bm, mat, None, self.thin if n < 6 else None)
 
     def torus(self, x, y, z, R, r, mat, n=16, k=6, axis="y"):
         pts = []

@@ -1,6 +1,7 @@
 /** The weld bench: junk found in the street, and what comes of joining it to a gun, a bell or a gadget. Two guns make one new gun.
  *  Everything here is data and plain sums, so the bench screen, the guide and the simulation all say the same thing. */
 import { GADGETS, BELLS, WEAPONS, type BellId, type GadgetId, type Weapon, type WeaponId } from "./data";
+import { PAIRS } from "./pairs";
 import type { Rng } from "./rng";
 
 export type PartId = "saw" | "battery" | "petrol" | "spring" | "magnet" | "frost" | "nails" | "fireworks" | "pillow" | "dice" | "mirror" | "clock"
@@ -107,17 +108,21 @@ export const HYBRIDS: Hybrid[] = [
   H("sawcaster", "thumper", "Lawn Care", "A blade with a bang in every bite", 1.30),
   ...(["nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper"] as WeaponId[]).map((w) => H(w, w, `Double ${WEAPONS[w].name}`, "Two of the same, on one trigger", 0.75)),
 ];
-/** a pair without a name of its own yet */
-{ const known = new Set(HYBRIDS.map((q) => q.id)), ws = Object.keys(WEAPONS) as WeaponId[]; for (let i = 0; i < ws.length; i++) for (let j = i; j < ws.length; j++) if (!known.has(pairId(ws[i], ws[j]))) HYBRIDS.push(i === j ? H(ws[i], ws[i], `Double ${WEAPONS[ws[i]].name}`, "Two of the same, on one trigger", 0.75) : H(ws[i], ws[j], `${WEAPONS[ws[j]].name} ${WEAPONS[ws[i]].name}`, WEAPONS[ws[j]].line, 1)); }
+for (const [b, w, name, line, k] of PAIRS) HYBRIDS.push(H(b, w, name, line, k));
 export const HYBRID: Record<string, Hybrid> = Object.fromEntries(HYBRIDS.map((q) => [q.id, q]));
 export const hybridOf = (b: Build): Hybrid | null => (b.b ? HYBRID[pairId(b.a, b.b)] : null);
 
+/** the kinds that shoot by the rules in arms.ts */
+export type ArmKind = "sweep" | "bash" | "spray" | "wire" | "sentry" | "hook" | "tune" | "roll" | "tar" | "birds" | "drive";
+const ARM_KINDS = new Set<string>(["sweep", "bash", "spray", "wire", "sentry", "hook", "tune", "roll", "tar", "birds", "drive"]);
+export const isArm = (g: { kind: string }): boolean => ARM_KINDS.has(g.kind);
 /** A gun as the simulation shoots it. */
 export interface Gun extends Weapon {
   /** chance a hit sets them alight, and how hot, 0 the usual */ burn: number; hot: number; /** jumps from whoever is hit, and the share of the damage they carry */ jump: number; jumpK: number;
   /** walls a shot turns back from */ bounce: number; /** blast where a shot lands: radius and share of the damage */ pop: number; popK: number;
   /** slows and freezes */ chill: number; /** how hard shots bend */ home: number; /** a blade every so many shots */ blade: number;
   /** pieces a shot breaks into at its first hit */ split: number; /** chance of a triple hit */ luck: number; /** whoever drops goes off, m */ bang: number; /** a clock every so many hits */ tick: number;
+  /** chance a hit trips them */ trip: number; /** a lash all round every so many shots */ lash: number; /** share of a frontal hit it stops */ guard: number; /** whoever is hit into a wall takes this much of it again */ slam: number; /** a wire every so many hits */ snare: number; /** a stitch at someone else with each shot, as a share */ aside: number; /** seconds of wet */ soak: number; /** how much harder it hits after a while on the trigger */ grow: number; /** an iron ball every so many shots */ ball: number; /** a drop of tar every so many hits */ tarry: number; /** a bird every so many shots */ bird: number; /** how much harder it hits from a standstill */ still: number;
   /** leaves fire where a lobbed shot lands */ stove: boolean; /** drags another one in */ yank: number; /** seconds of wading */ glue: number; /** seconds of paint */ paint: number; /** calls others every so many hits */ honey: number; /** a gust every so many shots */ gust: number; /** gets faster while it fires */ spin: number; /** chance of scrap, health and spirits from whoever drops, thorns, and the share handed on */ greed: number; leech: number; haunt: number; thorn: number; topple: number; /** chance to lift */ lift: number; /** comes back */ ret: boolean; /** six ways every so many shots */ fan: number; /** lightning every so many hits */ storm: number; /** how the shot is drawn */ look: "" | "saw" | "bolt";
 }
 /** What each gun brings to another one. */
@@ -130,18 +135,18 @@ const GIVES: Record<WeaponId, (g: Gun) => void> = {
   arcrod: (g) => { g.jump += 2; g.jumpK = 0.6; g.dmg *= 1.1; },
   sawcaster: (g) => { g.bounce += 3; g.pierce += 2; g.dmg *= 1.2; g.look = "saw"; },
   thumper: (g) => { g.pop = Math.max(g.pop, 1.5); g.popK = 0.75; g.knock += 0.5; g.noise *= 1.25; },
-  whip: (g) => { g.dmg *= 1.2; },
-  tramdoor: (g) => { g.dmg *= 1.2; },
-  icebox: (g) => { g.dmg *= 1.2; },
-  wiregun: (g) => { g.dmg *= 1.2; },
-  treadle: (g) => { g.dmg *= 1.2; },
-  harpoon: (g) => { g.dmg *= 1.2; },
-  hose: (g) => { g.dmg *= 1.2; },
-  gramophone: (g) => { g.dmg *= 1.2; },
-  kegler: (g) => { g.dmg *= 1.2; },
-  tarpot: (g) => { g.dmg *= 1.2; },
-  flock: (g) => { g.dmg *= 1.2; },
-  spiker: (g) => { g.dmg *= 1.2; },
+  whip: (g) => { g.lash = g.rate > 4 ? 6 : g.rate > 2 ? 4 : 2; g.trip = 0.2; g.dmg *= 1.1; },
+  tramdoor: (g) => { g.guard = 0.35; g.slam = 0.6; g.knock += 1; g.dmg *= 1.1; },
+  icebox: (g) => { g.chill += 2; g.dmg *= 1.15; },
+  wiregun: (g) => { g.snare = g.rate > 4 ? 10 : 5; g.dmg *= 1.15; },
+  treadle: (g) => { g.aside = 0.55; g.mag = Math.round(g.mag * 1.2); },
+  harpoon: (g) => { g.yank += 2; g.pierce += 1; g.dmg *= 1.2; },
+  hose: (g) => { g.soak = 3; g.knock += 0.8; g.dmg *= 1.2; g.mag = Math.round(g.mag * 1.3); },
+  gramophone: (g) => { g.grow = 0.9; g.noise *= 1.3; },
+  kegler: (g) => { g.ball = g.rate > 4 ? 8 : g.rate > 2 ? 5 : 2; g.knock += 0.6; g.dmg *= 1.1; },
+  tarpot: (g) => { g.tarry = g.rate > 4 ? 12 : 6; g.glue += 1.5; g.dmg *= 1.15; },
+  flock: (g) => { g.bird = g.rate > 4 ? 8 : g.rate > 2 ? 5 : 2; g.home += 0.06; g.dmg *= 1.1; },
+  spiker: (g) => { g.still = 0.6; g.pierce += 2; g.dmg *= 1.1; },
 };
 const ADDS: Record<PartId, (g: Gun, n: number) => void> = {
   saw: (g, n) => { g.blade = [4, 3, 2][n]; },
@@ -232,13 +237,14 @@ export function recipesIn(parts: readonly PartId[]): Recipe[] { const out: Recip
 function less(g: Gun, was: Gun, k: number) { const to = was.dmg * was.pellets, now = g.dmg * g.pellets; g.dmg = (to + (now - to) * k) / g.pellets; for (const f of ["rate", "range", "speed", "noise", "knock", "luck", "bang", "home", "spin", "greed", "leech", "topple", "lift", "glue", "burn"] as const) g[f] = was[f] + (g[f] - was[f]) * k; }
 const cache = new Map<string, Gun>();
 /** The gun a build makes. The same build always gives the same object. */
-export function gunOf(b: Build): Gun {
-  const key = `${b.a}|${b.b ?? ""}|${b.parts.join()}`, old = cache.get(key); if (old) return old;
+export function gunOf(b: Build): Gun { const key = `${b.a}|${b.b ?? ""}|${b.parts.join()}`, old = cache.get(key); if (old) return old; const g = forge(b); if (cache.size > 4000) cache.clear(); cache.set(key, g); return g; }
+/** the same, made fresh each time */
+export function forge(b: Build): Gun {
   const hy = hybridOf(b), body = hy ? hy.body : b.a, w = WEAPONS[body];
-  const g: Gun = { ...w, burn: 0, hot: 0, jump: 0, jumpK: 0, bounce: 0, pop: 0, popK: 0, chill: 0, home: 0, blade: 0, split: 0, luck: 0, bang: 0, tick: 0, stove: false, yank: 0, glue: 0, paint: 0, honey: 0, gust: 0, spin: 0, greed: 0, leech: 0, haunt: 0, thorn: 0, topple: 0, lift: 0, ret: false, fan: 0, storm: 0, look: body === "crossbow" ? "bolt" : "" };
+  const g: Gun = { ...w, burn: 0, hot: 0, jump: 0, jumpK: 0, bounce: 0, pop: 0, popK: 0, chill: 0, home: 0, blade: 0, split: 0, luck: 0, bang: 0, tick: 0, trip: 0, lash: 0, guard: 0, slam: 0, snare: 0, aside: 0, soak: 0, grow: 0, ball: 0, tarry: 0, bird: 0, still: 0, stove: false, yank: 0, glue: 0, paint: 0, honey: 0, gust: 0, spin: 0, greed: 0, leech: 0, haunt: 0, thorn: 0, topple: 0, lift: 0, ret: false, fan: 0, storm: 0, look: body === "crossbow" ? "bolt" : "" };
   if (hy) { if (hy.body === hy.with) { g.rate *= 1.45; g.dmg *= 1.15; g.mag = Math.round(g.mag * 1.6); } else GIVES[hy.with](g); g.dmg *= hy.k; g.name = hy.name; g.line = hy.line; }
   const n: Partial<Record<PartId, number>> = {}; for (const p of b.parts) { const k = n[p] ?? 0, was = k ? { ...g } : null; ADDS[p](g, Math.min(2, k)); if (was) less(g, was, k === 1 ? 0.5 : 0.25); n[p] = k + 1; } for (const q of recipesIn(b.parts)) q.add(g);
-  g.name = nameOf(b); if (cache.size > 4000) cache.clear(); cache.set(key, g); return g;
+  g.name = nameOf(b); return g;
 }
 /** Such as Frosty Bouncing Saw Gun: the last two different parts, then the gun. */
 export function nameOf(b: Build): string {

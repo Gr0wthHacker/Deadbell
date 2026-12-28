@@ -30,7 +30,7 @@ export const PEOPLE_ROOM = 12, PERSON_MAX = 10;
 export const personNeed = (lv: number) => 2 + lv * 2;
 export const personLine = (p: Pick<Person, "trade" | "lv">) => `${TRADES[p.trade].name}, level ${p.lv}`;
 
-const NAMES = ["Ada", "Bram", "Celia", "Dov", "Edda", "Felix", "Greta", "Hollis", "Imre", "Juno", "Kit", "Lotte", "Milo", "Nell", "Otto", "Pia", "Quill", "Rosa", "Sten", "Tilda", "Umber", "Vera", "Wim", "Yara", "Zeb", "Alma", "Bas", "Cora", "Dirk", "Esme", "Fritz", "Hedy", "Ivo", "Jory", "Kaya", "Lars"];
+const NAMES = ["Ada", "Bert", "Celia", "Dov", "Edda", "Felix", "Greta", "Hugo", "Imre", "Jett", "Kit", "Lotte", "Milo", "Nell", "Otto", "Pia", "Quill", "Rosa", "Sten", "Thea", "Umber", "Vera", "Wim", "Yara", "Zeb", "Alma", "Bas", "Cora", "Dirk", "Esme", "Fritz", "Hedy", "Ivo", "Jory", "Kaya", "Lars"];
 /** Someone new. The first five all have different trades, so there is soon a choice. */
 export function newPerson(g: Rng, id: number, line: number, have: readonly Person[]): Person {
   const names = NAMES.filter((n) => !have.some((p) => p.name === n)), left = TRADE_IDS.filter((t) => !have.some((p) => p.trade === t));

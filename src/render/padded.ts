@@ -1,4 +1,4 @@
-/** Clothes that go over a person's own: padded blast clothes for the four Ringers, and what each trade wears for the people who ride along.
+/** Clothes that go over a person's own: padded blast clothes for the ten Ringers, and what each trade wears for the people who ride along.
  *  Same machinery as the store outfits (dress.ts): built once into the person's own mesh, no extra draw call. */
 import * as THREE from "three";
 import type { TradeId } from "../core/people";
@@ -29,11 +29,18 @@ const rivet = (p: V3, n: V3, r: number, bone: number, more: Partial<Prop> = {}):
 const clasp = (p: V3, n: V3, w: number, h: number, more: Partial<Prop>): Prop[] => { const t = face(n); return [{ geo: new THREE.BoxGeometry(w, h, 0.012), color: HIDE, ...hide, bone: CHEST, at: p, turn: t, ...more }, { geo: new THREE.TorusGeometry(h * 0.62, 0.006, 4, 4).rotateZ(Math.PI / 4), ...brass, bone: CHEST, at: add(p, n, 0.01), turn: t, ...more }]; };
 
 /** How wide and how deep each Ringer is over their own clothes, at the waist, belly and chest, and how big their boots are */
-const FIT: Record<string, { w: V3; d: V3; z: number; boot: number; arm: number }> = {
+interface Fit { w: V3; d: V3; z: number; boot: number; arm: number; /** half width of the flap and how far it hangs */ fw?: number; fl?: number; /** collar and helmet, against Mara's */ cr?: number; m?: number; /** how high the crown of the helmet stands */ top?: number; /** what else of theirs lies under the coat */ off?: (x: number, y: number, z: number, b: number, k: number, j: number[][]) => boolean; /** things of theirs that stay */ keep?: (x: number, y: number, z: number, b: number, k: number, j: number[][]) => boolean }
+const FIT: Record<string, Fit> = {
   mara: { w: [0.176, 0.176, 0.196], d: [0.146, 0.142, 0.158], z: 0.0, boot: 1.12, arm: 0.074 },
   wren: { w: [0.152, 0.158, 0.182], d: [0.13, 0.134, 0.146], z: 0.0, boot: 1.0, arm: 0.064 },
   odell: { w: [0.236, 0.236, 0.242], d: [0.196, 0.2, 0.188], z: 0.016, boot: 1.22, arm: 0.09 },
   ash: { w: [0.21, 0.206, 0.212], d: [0.172, 0.166, 0.164], z: 0.008, boot: 1.18, arm: 0.082 },
+  juno: { w: [0.176, 0.172, 0.188], d: [0.144, 0.14, 0.15], z: 0, boot: 1.06, arm: 0.07, fw: 0.14, cr: 1.02, m: 1.04, off: (x, _y, z, b, k) => b === HEAD && (k === 7 || (k === 0 && Math.abs(x) > 0.085 && z < 0.1)) },
+  bram: { w: [0.322, 0.322, 0.318], d: [0.262, 0.262, 0.236], z: 0.012, boot: 1.42, arm: 0.108, fw: 0.2, fl: 0.31, cr: 1.34, m: 1.12, top: 0.158, off: (x, y, _z, b, k, j) => (k === 2 || k === 3) && y > j[HIPS][1] + 0.08 && (b < 5 || ((b === 5 || b === 8) && (y > j[5][1] - 0.12 || Math.abs(x) < 0.34))), keep: (_x, _y, _z, _b, k) => k === 5 },
+  tilda: { w: [0.182, 0.184, 0.176], d: [0.156, 0.156, 0.146], z: 0.006, boot: 0.94, arm: 0.064, fw: 0.14, fl: 0.2, cr: 1, m: 1.04, off: (x, y, z, b, k, j) => (b === HEAD && k === 6 && y > j[HEAD][1] + 0.15) || (b < HEAD && k !== 1 && z > -0.2 && y > j[CHEST][1] && Math.abs(x) < 0.18) },
+  hollis: { w: [0.198, 0.198, 0.204], d: [0.164, 0.164, 0.16], z: 0.006, boot: 1.2, arm: 0.076, fw: 0.155, fl: 0.3, cr: 1.08, m: 1.04, off: (x, y, _z, b, k, j) => (k === 3 && b !== HIPS) || (k === 4 && y > j[HIPS][1] + 0.08 && (b < 5 || ((b === 5 || b === 8) && (y > j[5][1] - 0.13 || Math.abs(x) < 0.22)))), keep: (x, _y, _z, _b, k) => k === 5 || ((k === 6 || k === 9) && x > 0.17) },
+  vesper: { w: [0.17, 0.17, 0.184], d: [0.142, 0.14, 0.146], z: 0.002, boot: 1.02, arm: 0.068, fw: 0.135, fl: 0.3, cr: 1.02, m: 1.04 },
+  cass: { w: [0.198, 0.198, 0.202], d: [0.164, 0.164, 0.158], z: 0.006, boot: 1.2, arm: 0.08, fw: 0.15, cr: 1.02, m: 1.06, top: 0.155 },
 };
 
 /** the padded coat: a quilted vest with a stripe, a flap before the legs, pads on the shoulders, a high collar and a riveted helmet */
@@ -52,8 +59,8 @@ function coat(j: number[][], who: string): Prop[] {
   for (const y of [y0 + step * 0.55, y0 + step * 2.05, y0 + step * 3.5]) out.push(...clasp(S(0, y, 0.032), [0, 0, 1], 0.11, 0.03, { skin }));
   for (let i = 0; i < 12; i++) { const a = ((i + 0.5) / 12) * TAU; if (Math.cos(a) < -0.6 && who !== "wren") continue; out.push(rivet(S(a, ry, 0.026), [Math.sin(a) / F.w[2], 0, Math.cos(a) / F.d[2]], 0.0115, CHEST, { skin })); }
   // the flap
-  const fw = who === "odell" ? 0.17 : who === "wren" ? 0.128 : 0.145, fl: V3[][] = [], ft: [number, number][] = [];
-  for (let k = 0; k < 4; k++) for (const [t, o, sh] of [[0.02, 0.004, 0.55], [0.3, 0.02, 1], [0.72, 0.02, 1.04]] as V3[]) { const u = (k + t) / 4, y = y0 + 0.02 - u * 0.27, z = F.d[0] + F.z + 0.012 + u * 0.075; fl.push([-1, -0.86, -0.4, 0, 0.4, 0.86, 1].map((x) => [x * fw * (1 + u * 0.16), y, z + o * (Math.abs(x) === 1 ? -0.4 : 1) - x * x * (0.034 + fw * 0.16)] as V3)); ft.push([k === 3 ? RED : CANVAS, sh]); }
+  const fw = F.fw ?? (who === "odell" ? 0.17 : who === "wren" ? 0.128 : 0.145), hang = F.fl ?? 0.27, fl: V3[][] = [], ft: [number, number][] = [];
+  for (let k = 0; k < 4; k++) for (const [t, o, sh] of [[0.02, 0.004, 0.55], [0.3, 0.02, 1], [0.72, 0.02, 1.04]] as V3[]) { const u = (k + t) / 4, y = y0 + 0.02 - u * hang, z = F.d[0] + F.z + 0.012 + u * 0.075; fl.push([-1, -0.86, -0.4, 0, 0.4, 0.86, 1].map((x) => [x * fw * (1 + u * 0.16), y, z + o * (Math.abs(x) === 1 ? -0.4 : 1) - x * x * (0.034 + fw * 0.16)] as V3)); ft.push([k === 3 ? RED : CANVAS, sh]); }
   fl.push(fl[fl.length - 1].map((p) => [p[0], p[1] - 0.012, p[2] - 0.016] as V3)); ft.push([DARK, 0.7]);
   out.push({ geo: grid(fl, (i, q) => [ft[i][0], ft[i][1] * (q % 6 ? 1 : 0.6)], false, [0, y0 - 0.1, -0.4]), ...cloth, color: CANVAS, bone: HIPS, at: O, both: true, skin: (x, y) => { const k = 0.6 * ss(y0 - 0.03, y0 - 0.25, y), l = ss(-0.1, 0.1, x); return [[HIPS, 1 - k], [11, k * l], [14, k * (1 - l)]]; } });
   for (const s of [-1, 1]) out.push(rivet([s * fw * 0.72, y0 - 0.008, F.d[0] + F.z + 0.03 - 0.52 * (0.034 + fw * 0.16)], [s * 0.5, 0, 1], 0.013, HIPS));
@@ -64,12 +71,12 @@ function coat(j: number[][], who: string): Prop[] {
     out.push({ geo: grid(Q, (i) => T[i], true), ...cloth, color: CANVAS, bone: b, at: O, skin: (px, py) => { const q = 0.45 * ss(a[1] - 0.02, a[1] + 0.09, py) * ss(a[0] * s + 0.1, a[0] * s - 0.04, px * s); return [[b, 1 - q], [CHEST, q]]; } });
     for (const q of [-0.9, 0, 0.9]) { const n: V3 = [o.x * Math.cos(q), o.y * Math.cos(q), Math.sin(q)]; out.push(rivet([a[0] + d.x * 0.111 * k + n[0] * 0.108 * k, a[1] + d.y * 0.111 * k + n[1] * 0.108 * k, a[2] + n[2] * 0.104 * k], n, 0.0105, b)); } }
   // collar and neck guard: high behind and at the sides, low before the chin
-  const H = (a: number) => mix(0.125, 0.05, Math.exp(-((Math.min(a, TAU - a) / 0.8) ** 2))), C: V3[][] = [], ct: [number, number][] = [], cr = who === "odell" ? 1.12 : who === "wren" ? 1.1 : 1;
+  const H = (a: number) => mix(0.125, 0.05, Math.exp(-((Math.min(a, TAU - a) / 0.8) ** 2))), C: V3[][] = [], ct: [number, number][] = [], cr = F.cr ?? (who === "odell" ? 1.12 : who === "wren" ? 1.1 : 1);
   for (const [u, r, sh, c] of [[-0.25, 0.128, 0.6, DARK], [0.0, 0.147, 0.95, CANVAS], [0.24, 0.157, 1.05, CANVAS], [0.42, 0.15, 0.6, CANVAS], [0.62, 0.166, 1.04, CANVAS], [0.86, 0.17, 1.06, CANVAS], [1, 0.158, 1.0, HIDE], [0.97, 0.14, 0.8, HIDE], [0.5, 0.124, 0.45, DARK], [0, 0.116, 0.3, DARK], [-0.06, 0.05, 0.25, DARK]] as [number, number, number, number][]) { C.push(Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * TAU; return [Math.sin(a) * r * cr, ny - 0.012 + u * H(a) - (u < 0.2 ? 0.02 * (0.5 + 0.5 * Math.cos(a)) : 0), Math.cos(a) * r * 0.97 * cr + 0.012] as V3; })); ct.push([c, sh]); }
   out.push({ geo: grid(C, (i) => ct[i], true), ...cloth, color: CANVAS, bone: CHEST, at: O, skin: (_x, y) => { const k = 0.5 * ss(ny, ny + 0.12, y); return [[CHEST, 1 - k], [NECK, k]]; } });
   for (let i = 0; i < 9; i++) { const a = 0.75 + (i / 8) * (TAU - 1.5); out.push(rivet([Math.sin(a) * 0.171 * cr, ny - 0.012 + 0.74 * H(a), Math.cos(a) * 0.166 * cr + 0.012], [Math.sin(a), 0, Math.cos(a)], 0.009, NECK, { skin: () => [[CHEST, 0.6], [NECK, 0.4]] })); }
   // helmet: a dome with a rolled rim, a stripe over the top, flaps over the ears
-  const m = who === "wren" ? 1.1 : who === "odell" ? 1.0 : 1.02, hx = 0.14 * m, hz = 0.158 * m, hb: V3 = [0, h[1] + 0.178, 0.018 - (who === "wren" ? 0.006 : 0)], top = (who === "wren" ? 0.158 : 0.148), rim = (a: number) => 0.026 * Math.cos(a) - 0.012, D3 = (a: number, t: number, o = 0): V3 => { const r = Math.max(0, Math.cos(t * 1.5708)) ** 0.82, y = Math.sin(t * 1.5708); return [Math.sin(a) * (hx + o) * r, hb[1] + rim(a) * (1 - t) + y * (top + o), hb[2] + Math.cos(a) * (hz + o) * r]; };
+  const m = F.m ?? (who === "wren" ? 1.1 : who === "odell" ? 1.0 : 1.02), hx = 0.14 * m, hz = 0.158 * m, hb: V3 = [0, h[1] + 0.178, 0.018 - (who === "wren" ? 0.006 : 0)], top = F.top ?? (who === "wren" ? 0.158 : 0.148), rim = (a: number) => 0.026 * Math.cos(a) - 0.012, D3 = (a: number, t: number, o = 0): V3 => { const r = Math.max(0, Math.cos(t * 1.5708)) ** 0.82, y = Math.sin(t * 1.5708); return [Math.sin(a) * (hx + o) * r, hb[1] + rim(a) * (1 - t) + y * (top + o), hb[2] + Math.cos(a) * (hz + o) * r]; };
   const A = Array.from({ length: 22 }, (_, i) => (i / 22) * TAU), steel = { color: STEEL, rough: 0.42, metal: 0.35, kind: 6, bone: HEAD, at: O };
   out.push({ geo: grid([0, 0.14, 0.3, 0.46, 0.62, 0.78, 0.9, 0.985].map((t) => A.map((a) => D3(a, t))), (i) => [STEEL, 0.86 + i * 0.03], true), ...steel });
   out.push({ geo: grid([[0.0, -0.006], [-0.02, 0.012], [0.02, 0.02], [0.09, 0.014], [0.1, -0.002]].map(([t, o]) => A.map((a) => { const p = D3(a, Math.max(0, t), o); return [p[0], p[1] + Math.min(0, t) * 0.8, p[2]] as V3; })), (i) => [BRASS, [0.5, 0.8, 1.05, 1, 0.6][i]], true), ...brass, bone: HEAD, at: O });
@@ -97,11 +104,12 @@ function boots(j: number[][], who: string): Prop[] {
 }
 /** The props, and which of the person's own points are left out because padding covers them. */
 export function padding(j: number[][], who: string, p: Pad): { props: Prop[]; cut: (x: number, y: number, z: number, bone: number, kind: number) => boolean } {
-  const F = FIT[who] ?? FIT.mara, hy = j[HIPS][1], ny = j[NECK][1], sy = j[5][1], h = j[HEAD][1], bt = 0.33 * F.boot ** 0.5;
+  const F = FIT[who] ?? FIT.mara, hy = j[HIPS][1], ny = j[NECK][1], sy = j[5][1], h = j[HEAD][1], bt = Math.min(0.33 * F.boot ** 0.5, j[12][1] - 0.06);
   return { props: [...(p.coat ? coat(j, who) : []), ...(p.boots ? boots(j, who) : [])], cut: (x, y, z, b, k) => {
     if (p.only) return true;
     if (p.boots && b > 11 && b !== 14 && y < bt && (k !== 2 || y < 0.26)) return true;
     if (!p.coat) return false;
+    if (F.keep?.(x, y, z, b, k, j)) return false; if (F.off?.(x, y, z, b, k, j)) return true;
     if (b === HEAD || (b === NECK && y > h + 0.05)) return k !== 1 && y > h + (k === 5 || k === 0 ? (who === "ash" ? 0.16 : 0.205) : who === "wren" ? 0.23 : 0.175);
     if (k === 1 || b > 11 || b === 11 || b === 7 || b === 10 || b === 6 || b === 9) return false;
     if (k === 3 && who === "mara") return true; // her scarf, tails and all

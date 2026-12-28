@@ -4,9 +4,12 @@ import type { PeopleMesh, PeoplePack } from "./crowd";
 import { Shape } from "./bells";
 import { CHEST, facing, HEAD, NECK, noise, OUTFITS, type Dye, type Outfit, type V3 } from "./outfits";
 import { padding, TRADE_WEAR, type Pad } from "./padded";
+import { bareUnder, suit, type Forge } from "./lords";
+import { setOf, TONES } from "./lordmat";
+import { lordTram } from "./lordkit";
 
 /** The outfits a save is wearing, as ids for dress(). */
-export const worn = (s: { cosmetics: { outfit: Partial<Record<string, string>> } }): string[] => Object.entries(s.cosmetics.outfit).filter(([r, id]) => id && OUTFITS[id]?.ringer === r).map(([, id]) => id!);
+export const worn = (s: { cosmetics: { outfit: Partial<Record<string, string>> } }): string[] => Object.entries(s.cosmetics.outfit).filter(([r, id]) => id && (OUTFITS[id]?.ringer === r)).map(([, id]) => id!);
 
 const rgb = (h: number): V3 => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 /** Repaints a color array in place. at(i) gives the point's height and bone. */
@@ -25,7 +28,7 @@ export function dye(col: Uint8Array, n: number, dyes: Dye[], y: (i: number) => n
 }
 
 /** An outfit, with what goes over it and which of the person's own points that hides */
-interface Dressing extends Pick<Outfit, "dyes" | "props" | "soot"> { cut?: (x: number, y: number, z: number, bone: number, kind: number) => boolean }
+interface Dressing extends Pick<Outfit, "dyes" | "props" | "soot"> { cut?: (x: number, y: number, z: number, bone: number, kind: number) => boolean; /** finished pieces that bring their own paint: a Lord's armor */ more?: Forge; /** gloves over the hands that stay, in this color */ glove?: number }
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Points that are the same in place, facing and color become one: a prop then costs a third of the points */
@@ -37,12 +40,12 @@ function weld(g0: THREE.BufferGeometry): { g: THREE.BufferGeometry; n: number; i
 function dressMesh(m: PeopleMesh, bin: ArrayBuffer, o: Dressing, joints: number[][]): { head: Omit<PeopleMesh, "v" | "i">; vert: Uint8Array; index: Uint16Array } {
   const n0 = m.nv, q0 = new Uint16Array(bin, m.v, n0 * 4), part = (k: number) => new Uint8Array(bin, m.v + n0 * (8 + k * 4), n0 * 4);
   const geos = o.props(joints).map((p) => { const g = facing(p.geo, p.both), M = new THREE.Matrix4().compose(new THREE.Vector3(...p.at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.turn ?? [0, 0, 0]))), new THREE.Vector3(...(p.size ?? [1, 1, 1]))); g.applyMatrix4(M); return { p, ...weld(g) }; });
-  const n = n0 + geos.reduce((a, g) => a + g.n, 0), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), mat = new Uint8Array(n * 4), jo = new Uint8Array(n * 4), we = new Uint8Array(n * 4), idx: number[] = Array.from(new Uint16Array(bin, m.i, m.ni));
+  const w = o.more, nw = w ? w.pos.length / 3 : 0, n = n0 + geos.reduce((a, g) => a + g.n, 0) + nw, pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), mat = new Uint8Array(n * 4), jo = new Uint8Array(n * 4), we = new Uint8Array(n * 4), idx: number[] = Array.from(new Uint16Array(bin, m.i, m.ni));
   for (let i = 0; i < n0; i++) for (let a = 0; a < 3; a++) pos[i * 3 + a] = m.min[a] + (q0[i * 4 + a] / 65535) * (m.max[a] - m.min[a]);
   nor.set(new Int8Array(bin, m.v + n0 * 8, n0 * 4)); col.set(part(1)); mat.set(part(2)); jo.set(part(3)); we.set(part(4));
   const main = (i: number) => { let b = 0; for (let k = 1; k < 3; k++) if (we[i * 4 + k] > we[i * 4 + b]) b = k; return jo[i * 4 + b]; };
   dye(col, n0, o.dyes, (i) => pos[i * 3 + 1], main, mat, (i) => jo[i * 4 + 3]);
-  if (o.cut) { const gone = new Uint8Array(n0); for (let i = 0; i < n0; i++) gone[i] = o.cut(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i), jo[i * 4 + 3]) ? 1 : 0; let k = 0; for (let i = 0; i < idx.length; i += 3) if (!(gone[idx[i]] && gone[idx[i + 1]] && gone[idx[i + 2]])) { idx[k] = idx[i]; idx[k + 1] = idx[i + 1]; idx[k + 2] = idx[i + 2]; k += 3; } idx.length = k; }
+  if (o.cut) { const gone = new Uint8Array(n0); for (let i = 0; i < n0; i++) gone[i] = o.cut(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i), jo[i * 4 + 3]) ? 1 : 0; let k = 0; for (let i = 0; i < idx.length; i += 3) if (w ? !(gone[idx[i]] || gone[idx[i + 1]] || gone[idx[i + 2]]) : !(gone[idx[i]] && gone[idx[i + 1]] && gone[idx[i + 2]])) { idx[k] = idx[i]; idx[k + 1] = idx[i + 1]; idx[k + 2] = idx[i + 2]; k += 3; } idx.length = k; }
   let at = n0;
   for (const { p, g, n: c, ix } of geos) {
     const P = g.getAttribute("position"), N = g.getAttribute("normal"), K = g.getAttribute("color"), C = rgb(p.color), kind = p.kind ?? ((p.metal ?? 0) >= 0.3 ? 6 : (p.glow ?? 0) > 0.1 || (p.rough ?? 0.6) < 0.5 ? 0 : (p.rough ?? 0.6) >= 0.8 ? 2 : 4), lit = p.glow ?? 0;
@@ -50,6 +53,8 @@ function dressMesh(m: PeopleMesh, bin: ArrayBuffer, o: Dressing, joints: number[
     for (const i of ix) idx.push(at + i);
     at += c; g.dispose();
   }
+  if (w) { pos.set(w.pos, at * 3); nor.set(w.nor, at * 4); col.set(w.col, at * 4); mat.set(w.mat, at * 4); jo.set(w.jo, at * 4); we.set(w.we, at * 4); for (const i of w.idx) idx.push(at + i); at += nw; }
+  if (o.glove !== undefined) { const C = rgb(o.glove); for (let i = 0; i < n0; i++) { const b = main(i); if (b !== 7 && b !== 10) continue; const k = i * 4, L = Math.max(col[k], col[k + 1], col[k + 2]) / 150; for (let c = 0; c < 3; c++) col[k + c] = Math.min(255, C[c] * (0.8 + L)); mat[k] = 150; mat[k + 1] = 40; jo[k + 3] = 4; } }
   if (o.soot) for (let i = 0; i < n0; i++) { const s = Math.min(1, o.soot(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i))); if (s > 0) { for (let c = 0; c < 3; c++) col[i * 4 + c] = col[i * 4 + c] * (1 - 0.8 * s) + [30, 24, 22][c] * 0.8 * s; } }
   const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9]; for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], pos[i * 3 + a]); max[a] = Math.max(max[a], pos[i * 3 + a]); }
   const vert = new Uint8Array(n * 28), q = new Uint16Array(vert.buffer, 0, n * 4); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) q[i * 4 + a] = Math.round(((pos[i * 3 + a] - min[a]) / (max[a] - min[a] || 1)) * 65535);
@@ -78,10 +83,16 @@ export const TRAMS: Record<string, Paint[]> = {
   tram_market: [{ from: LIT, to: LIT, tol: 0.1 }, ...body(0xd0603a, 0x2f7f78, 0xf0c050), { from: BOX, to: 0xe8b040, tol: 0.14 }],
   tram_ghost: [{ from: LIT, to: 0xd4f4f4, tol: 0.2, glow: 0.95 }, { from: LAMP, to: 0xe4ffff, tol: 0.14, glow: 1 }, { from: 0xfbb74d, to: 0xc8f0f0, tol: 0.2, glow: 0.9, y: [2.4, 2.7] }, ...body(0xeef2e6, 0xb4c4c0, 0xdce6e2, { rough: 0.7 }, 0xa4b4b2), { from: GLASS, to: 0xa8ccd4, tol: 0.12, glow: 0.22 }, { from: BOX, to: 0xc8d2cc, tol: 0.14 }, { from: WOOD, to: 0xb8c0b8, tol: 0.12 }],
   tram_opera: [{ from: LIT, to: 0xffc05a, tol: 0.1 }, ...body(0x231b20, 0x160f14, 0xf0bc4c, { rough: 0.2 }), { from: BOX, to: 0x9a1f34, tol: 0.14 }, { from: WOOD, to: 0x9a1f34, tol: 0.1, y: [2.7, 4] }],
+  tram_ember: [{ from: LIT, to: 0xffa040, tol: 0.2, glow: 1 }, { from: LAMP, to: 0xffc070, tol: 0.14, glow: 1 }, ...body(0x2a2628, 0x1c191b, 0x7a6460), { from: GLASS, to: 0x5e2412, tol: 0.12, glow: 0.25 }, { from: BOX, to: 0x3a2a26, tol: 0.14 }, { from: WOOD, to: 0x2a2220, tol: 0.12 }],
+  tram_tide: [{ from: LIT, to: 0x9ffff0, tol: 0.2, glow: 0.9 }, { from: LAMP, to: 0xc8fff4, tol: 0.14, glow: 1 }, ...body(0x3f8a78, 0x1d5058, 0xc09450), { from: GLASS, to: 0x1f9a9a, tol: 0.12, glow: 0.35 }, { from: BOX, to: 0x8a6434, tol: 0.14 }, { from: WOOD, to: 0x245a58, tol: 0.12 }],
+  tram_thorn: [{ from: LIT, to: 0xd8ff80, tol: 0.2, glow: 0.85 }, { from: LAMP, to: 0xe8ffb0, tol: 0.14, glow: 1 }, ...body(0x5e4a32, 0x38451f, 0xd8c8a0, { rough: 0.85 }), { from: GLASS, to: 0x5a8a20, tol: 0.12, glow: 0.35 }, { from: BOX, to: 0xcab890, tol: 0.14 }, { from: WOOD, to: 0x4a3826, tol: 0.12 }],
+  tram_storm: [{ from: LIT, to: 0xc8b8ff, tol: 0.2, glow: 0.95 }, { from: LAMP, to: 0xe4dcff, tol: 0.14, glow: 1 }, ...body(0x4a546e, 0x272b44, 0xb8c0d8), { from: GLASS, to: 0x352c80, tol: 0.12, glow: 0.3 }, { from: BOX, to: 0x5a4a9a, tol: 0.14 }, { from: WOOD, to: 0x343a54, tol: 0.12 }],
+  tram_dawn: [{ from: LIT, to: 0xffe9a8, tol: 0.2, glow: 1 }, { from: LAMP, to: 0xfff4d0, tol: 0.14, glow: 1 }, ...body(0xf8f0e0, 0xe8dcc0, 0xe8ac38), { from: GLASS, to: 0xffd880, tol: 0.12, glow: 0.35 }, { from: BOX, to: 0xe8ac38, tol: 0.14 }, { from: WOOD, to: 0xd8a040, tol: 0.12 }],
+  tram_hollow: [{ from: LIT, to: 0xb8e8ff, tol: 0.2, glow: 0.8 }, { from: LAMP, to: 0xd8f4ff, tol: 0.14, glow: 1 }, ...body(0x1c1e26, 0x101218, 0xd8cfb8, { rough: 0.6 }), { from: GLASS, to: 0x6aa8c8, tol: 0.12, glow: 0.3 }, { from: BOX, to: 0xc8bfa8, tol: 0.14 }, { from: WOOD, to: 0x1a1c22, tol: 0.12 }],
   tram_rust: [{ from: LIT, to: 0xe0a050, tol: 0.1 }, ...body(0x8a5a44, 0x74442e, 0x7c6450, { rough: 0.95 }, 0x6a5446), { from: BOX, to: 0x74402a, tol: 0.14 }],
 };
 /** The color of a tram's own lamps and the light from its windows, where it is not the usual warm one. */
-export const TRAM_LIGHT: Record<string, number> = { tram_ghost: 0xbfeef4 };
+export const TRAM_LIGHT: Record<string, number> = { tram_ghost: 0xbfeef4, tram_ember: 0xffa860, tram_tide: 0x7fe8e0, tram_thorn: 0xc8f080, tram_storm: 0xb0a0ff, tram_dawn: 0xffe6a8, tram_hollow: 0xb8e4ff };
 /** What a paint job adds along the sides. */
 const EXTRA: Record<string, (s: Shape) => void> = {
   // striped awnings over every window, with fruit on ledges below
@@ -108,18 +119,21 @@ export function skinTram(geo: THREE.BufferGeometry, id: string): THREE.BufferGeo
   if (d.some((q) => q.glow !== undefined)) { const was = col.slice(), D = d.filter((q) => q.glow !== undefined), one = new Uint8Array(4); for (let i = 0; i < p.count; i++) for (const q of D) { one.set(was.subarray(i * 4, i * 4 + 4)); const m = Math.max(one[0], one[1], one[2], 1), f = rgb(q.from), F = Math.max(...f), y = p.getY(i); if (f.every((v, c) => Math.abs(one[c] / m - v / F) <= (q.tol ?? 0.11)) && !(q.y && (y < q.y[0] || y > q.y[1]))) { if (mat[i * 4 + 2] > 60 || q.from === GLASS) mat[i * 4 + 2] = q.glow! * 255; break; } } }
   dye(col, p.count, d, (i) => p.getY(i), undefined, mat);
   if (id === "tram_rust") for (let i = 0; i < p.count; i++) { if (mat[i * 4 + 2] > 60) continue; const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = noise(x * 0.13, y * 0.11, z * 0.2), m = noise(z * 0.31 + 4, x * 0.23, y * 0.17), c = n > 0.64 ? [186, 96, 44] : m > 0.7 ? [132, 128, 116] : m < 0.24 ? [66, 40, 30] : null; if (c) { const L = Math.max(col[i * 4], col[i * 4 + 1], col[i * 4 + 2]) / 150; for (let j = 0; j < 3; j++) col[i * 4 + j] = Math.min(255, col[i * 4 + j] * 0.3 + c[j] * Math.min(1.1, L) * 0.7); } }
-  const add = EXTRA[id]; if (add) { const s = new Shape(); add(s); const e = s.build(), j = join(g, e); g.dispose(); e.dispose(); g = j; } g.name = id; return g;
+  const add = EXTRA[id]; if (add) { const s = new Shape(); add(s); const e = s.build(), j = join(g, e); g.dispose(); e.dispose(); g = j; } if (setOf(id)) { const j = lordTram(g, id); g.dispose(); g = j; } g.name = id; return g;
 }
 /** What one person has on besides their own clothes: an outfit from the store, padded clothes over it, or the things of a trade. */
 export interface Wear { wear?: string; pad?: Pad; trade?: string }
 /** One name for each way to be dressed. Empty: just as they are */
 export const wearKey = (w: Wear): string => (w.wear ?? "") + (w.pad?.coat || w.pad?.boots ? `+${w.pad.coat ? "coat" : ""}${w.pad.boots ? "boots" : ""}${w.pad.only ? "only" : ""}` : "") + (w.trade ? `@${w.trade}` : "");
-/** One person's mesh with all of that on, with its own small buffer. null when there is nothing to put on, or nobody by that name. lo: the lighter mesh. */
+/** a finished mesh in a small buffer of its own, without the points nothing uses any more */
+function packed(r: ReturnType<typeof dressMesh>): { m: PeopleMesh; bin: ArrayBuffer } { const i = (r.vert.byteLength + 3) & ~3, bin = new ArrayBuffer(i + r.index.byteLength); new Uint8Array(bin).set(r.vert); new Uint16Array(bin, i, r.index.length).set(r.index); return { m: { ...r.head, v: 0, i }, bin }; }
+/** One person's mesh with all of that on, with its own small buffer. null when there is nothing to put on, or nobody by that name. lo: the lighter mesh. A Lord's armor fits every Ringer and leaves no room for padded clothes to show: it is worn over them. */
 export function dressAs(pack: PeoplePack, who: string, w: Wear, lo = false): { m: PeopleMesh; bin: ArrayBuffer } | null {
-  const base = pack.json.meshes[who], m = pack.json.meshes[who + (lo ? "_lo" : "")], o = w.wear && OUTFITS[w.wear]?.ringer === who ? OUTFITS[w.wear] : null, trade = w.trade && Object.hasOwn(TRADE_WEAR, w.trade) && who.startsWith("survivor") ? TRADE_WEAR[w.trade as keyof typeof TRADE_WEAR] : null; if (!base?.joints || !m) return null;
+  const base = pack.json.meshes[who], m = pack.json.meshes[who + (lo && !w.wear?.startsWith("lord_") ? "_lo" : "")], o = w.wear && OUTFITS[w.wear]?.ringer === who ? OUTFITS[w.wear] : null, trade = w.trade && Object.hasOwn(TRADE_WEAR, w.trade) && who.startsWith("survivor") ? TRADE_WEAR[w.trade as keyof typeof TRADE_WEAR] : null; if (!base?.joints || !m) return null;
+  const set = w.wear?.startsWith("lord_") && !w.pad?.only && !who.startsWith("survivor") ? setOf(w.wear) : ""; if (set) return packed(dressMesh(m, pack.bin, { dyes: [], props: () => [], cut: bareUnder(set, who, base.joints), glove: TONES[set].under, more: suit(set, who, base.joints, lo) }, base.joints));
   const J = base.joints, p = w.pad?.coat || w.pad?.boots ? padding(J, who, w.pad) : null; if (!o && !p && !trade) return null;
   const all: Dressing = { dyes: o?.dyes ?? [], soot: o?.soot, cut: p?.cut, props: () => [...(w.pad?.only ? [] : o?.props(J) ?? []).filter((q) => q.keep || !w.pad?.coat || !(q.bone === HEAD || q.bone === NECK || q.bone === CHEST)), ...(p?.props ?? []), ...(trade?.(J, who) ?? [])] };
-  const r = dressMesh(m, pack.bin, all, J), i = (r.vert.byteLength + 3) & ~3, bin = new ArrayBuffer(i + r.index.byteLength); new Uint8Array(bin).set(r.vert); new Uint16Array(bin, i, r.index.length).set(r.index); return { m: { ...r.head, v: 0, i }, bin };
+  return packed(dressMesh(m, pack.bin, all, J));
 }
 /** A Ringer in a store outfit, or null when there is no such outfit. */
 export const dressOne = (pack: PeoplePack, id: string, lo = false) => (OUTFITS[id] ? dressAs(pack, OUTFITS[id].ringer, { wear: id }, lo) : null);

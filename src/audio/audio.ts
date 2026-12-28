@@ -16,6 +16,9 @@ const RULES: [RegExp, Partial<Rule>][] = [
   [/^(blast|cranedrop|flareburst|crier|.*_roar|chargewarn)/, { max: 4, gap: 0.05, near: 9, far: 60 }],
   [/^blast_far/, { max: 2, near: 40, far: 90 }],
   [/^(repeater|scattergun|thumper)/, { max: 5, near: 7, far: 45, vary: 0.03 }],
+  [/^(spiker|kegler|pins|tramdoor|harpoon|iceshatter)/, { max: 4, gap: 0.05, near: 7, far: 45, vary: 0.04 }],
+  [/^(stitch|peck|chirp|freeze)/, { max: 4, gap: 0.045, near: 4, far: 22, vary: 0.06 }],
+  [/^(shellac|hosejet|icespray|spikeready)/, { max: 2, vary: 0 }],
   [/^groan/, { max: 4, gap: 0.35, near: 3, far: 20, vary: 0.14 }],
   [/^(rush|strike)/, { max: 4, gap: 0.09, near: 3, far: 18, vary: 0.1 }],
   [/^hit/, { max: 5, gap: 0.035, near: 4, far: 24, vary: 0.12 }],
@@ -151,7 +154,7 @@ export class GameAudio {
       this.setBank(await r.json() as Bank);
     } catch { return; }
     if (!this.ctx) return;
-    await Promise.all(["sfx1.mp3", "sfx2.mp3", "loops.mp3"].map((f) => this.buffer(f)));
+    await Promise.all(["sfx1.mp3", "sfx2.mp3", "loops.mp3", "guns.mp3", "gunloops.mp3"].map((f) => this.buffer(f)));
     this.restart();
   }
 

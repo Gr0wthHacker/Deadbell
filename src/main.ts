@@ -8,6 +8,7 @@ import { loadSave, newSave, NO_HALL, padded, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
 import { applyResult, bank, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, runScore, startRun, weekKey, type Run } from "./core/route";
 import { Stage, type StageView } from "./render/stage";
+import { lordSound } from "./render/lordfx";
 import { loadPack } from "./render/pack";
 import { loadPeople } from "./render/crowd";
 import { QUALITY, View } from "./render/view";
@@ -94,7 +95,7 @@ async function boot() {
       store(); if (!kv.ok && !told) { told = true; app.toast("This device can't store more, so progress won't be kept"); } stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
     async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; stage.set(app.save, app.guild); },
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
-    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; view.still = !stage.motion; if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
+    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; view.still = !stage.motion; stage.lord.calm = s.reduced || !stage.motion; stage.onLord = (set) => lordSound(audio, set); if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
     badge: (id) => { if (id !== screen) return news.badge(app, id); news.open(app, id); return false; }, once: (k) => news.once(k), sound: (name, o) => audio.play(name, o), relearn: () => { met.length = 0; kv.set("deadbell.met", "[]"); app.save.tutorial = 0; store(); },
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
     watch(b, key, row) { void watch(b, key, row); }, music(track) { audio.tune(track); },

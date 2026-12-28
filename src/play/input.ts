@@ -289,7 +289,7 @@ export class Controls {
     // a quick tap on fire gets its one shot even if the gun needs a moment
     const now = this.shooting(); if (now) this.lastFire = now; const shoot = now ?? (this.late > 0 ? this.lastFire : null); if (this.late > 0) { this.late--; if (!this.can || this.can(B.fire) === "yes") this.late = 0; }
     const i: Input = { dir: mag ? q64(x, y) : 0, mag, b: b | (this.auto ? 0 : B.hold) | (shoot ? B.fire : 0) | (this.quit ? B.quit : 0), aim: 0, dist: 0, pick: this.pick }; this.pick = 0;
-    if (thrown) { i.aim = t.a; i.dist = t.d; } else if (this.call && !i.pick) { i.pick = 7; i.aim = [0, 0, 1, 254, 255, 1][this.call]; i.dist = this.call === 3 ? this.hand : this.call === 5 ? 1 : 0; i.b &= ~(B.fire | B.bell | B.gadget); this.call = 0; }
+    if (thrown) { i.aim = t.a; i.dist = t.d; } else if (this.call && !i.pick) { i.pick = 7; i.aim = [0, 0, 1, 254, 255, 1][this.call]; i.dist = this.call === 3 ? this.hand : this.call === 5 ? 1 : 0; if (this.call === 1) { const w = shoot?.a ?? this.look; if (w !== null && w !== undefined) i.dist = 1 + (Math.round(((w / 6.283185307179586) % 1 + 1) * 62) % 62); } /* a big move goes where you point */ i.b &= ~(B.fire | B.bell | B.gadget); this.call = 0; }
     else if (this.blow.length && !i.pick) { this.did = this.blow.shift()!; i.pick = 7; i.aim = this.did + 2; i.b &= ~(B.fire | B.bell | B.gadget); this.rest = 8; if (shoot && !now) this.late = Math.max(1, this.late); }
     else if (shoot) { i.aim = steps(shoot.a, AIM); i.dist = shoot.d ? far(shoot.d) : 0; } return i;
   }

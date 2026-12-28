@@ -9,7 +9,9 @@ const HIPS = 0, SPINE = 1, CHEST = 2, NECK = 3, HEAD = 4, ARML = 5, FOREL = 6, H
 
 export type ClipName =
   | "idle" | "creep" | "run" | "dash" | "aim" | "throw" | "takedown" | "hurt" | "fall" | "fallf" | "walk" | "rush" | "windup" | "strike"
-  | "crawl" | "scream" | "spit" | "sway" | "burn" | "stagger" | "charge" | "carry" | "work" | "sit";
+  | "crawl" | "scream" | "spit" | "sway" | "burn" | "stagger" | "charge" | "carry" | "work" | "sit"
+  // how the odd guns are held: at the hip, behind a shield, in the crook of the arm; and their own strokes
+  | "hip" | "shield" | "cradle" | "shove" | "swing" | "swingb" | "place";
 interface ClipDef { dur: number; fps: number; loop: boolean }
 export const CLIPS: Record<ClipName, ClipDef> = {
   idle: { dur: 2.4, fps: 15, loop: true }, creep: { dur: 1.0, fps: 30, loop: true }, run: { dur: 0.62, fps: 30, loop: true },
@@ -20,13 +22,15 @@ export const CLIPS: Record<ClipName, ClipDef> = {
   scream: { dur: 1.4, fps: 24, loop: false }, spit: { dur: 0.8, fps: 24, loop: false }, sway: { dur: 2.4, fps: 15, loop: true },
   burn: { dur: 0.7, fps: 24, loop: true }, stagger: { dur: 0.7, fps: 24, loop: false }, charge: { dur: 0.5, fps: 30, loop: true },
   carry: { dur: 1.6, fps: 15, loop: true }, work: { dur: 1.0, fps: 24, loop: true }, sit: { dur: 3.0, fps: 12, loop: true },
+  hip: { dur: 1.6, fps: 10, loop: true }, shield: { dur: 1.6, fps: 10, loop: true }, cradle: { dur: 1.6, fps: 10, loop: true }, shove: { dur: 0.36, fps: 30, loop: false }, swing: { dur: 0.42, fps: 30, loop: false }, swingb: { dur: 0.42, fps: 30, loop: false }, place: { dur: 0.45, fps: 30, loop: false },
 };
-const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit"];
+const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit", "hip", "shield", "cradle", "shove", "swing", "swingb", "place"];
 const FOE: ClipName[] = ["idle", "walk", "rush", "windup", "strike", "hurt", "fall", "fallf", "sway", "burn", "stagger"];
 const ALIAS: Partial<Record<ClipName, ClipName[]>> = {
   creep: ["walk"], run: ["rush", "walk"], dash: ["rush"], aim: ["idle"], throw: ["strike"], takedown: ["strike"], carry: ["idle"], work: ["strike", "idle"],
   sit: ["idle"], walk: ["creep", "crawl"], rush: ["run", "crawl"], windup: ["throw"], strike: ["throw"], crawl: ["walk", "creep"], scream: ["windup", "hurt"], spit: ["windup", "hurt"],
   sway: ["idle"], burn: ["stagger"], charge: ["rush", "run"], fallf: ["fall"], stagger: ["hurt"],
+  hip: ["aim"], shield: ["aim"], cradle: ["aim"], shove: ["strike"], swing: ["strike"], swingb: ["strike"], place: ["strike"],
 };
 
 /** How one body carries itself. Angles in radians. */
@@ -36,11 +40,24 @@ interface Style {
   limp: number; lurch: number; twitch: number; stride: number; heavy: number; /** 0 loose knees to 1 locked */ stiff: number; extra?: ClipName[]; pole?: boolean;
   /** knee lift, 1 is usual */ high: number; /** how far each arm swings behind the body's own motion */ dangle: [number, number]; /** how loosely the head hangs and follows late, radians */ loll: number;
   /** side to side waddle, radians */ roll: number; /** a sudden jerk of the head once a cycle, radians */ tic: number; /** crouch added to every step */ low: number;
+  /** on wheels: runs in long pushes to the side */ skate?: boolean; /** what a Ringer adds to the plain idle, u is how far through it */ own?: (p: Pose, u: number) => void;
 }
 const S = (o: Partial<Style>): Style => ({ hunch: 0.2, head: 0, headRoll: 0, armF: [0.2, 0.2], armOut: -0.25, elbow: [0.4, 0.4], limp: 0, lurch: 0.12, twitch: 0, stride: 1, heavy: 0, stiff: 0, high: 1, dangle: [0.7, 0.7], loll: 0.12, roll: 0, tic: 0, low: 0, kind: "foe", ...o });
 const H = S({ kind: "human", hunch: 0.04, armF: [0.05, 0.05], elbow: [0.35, 0.35], armOut: -0.3 });
 export const STYLES: Record<string, Style> = {
   mara: S({ ...H, hunch: 0.02 }), wren: S({ ...H, hunch: 0.1, head: -0.03, stride: 1.06 }), odell: S({ ...H, hunch: -0.05, heavy: 0.5, stride: 0.9, armOut: -0.14, roll: 0.05 }), ash: S({ ...H, hunch: 0.05, armOut: -0.2, heavy: 0.2 }),
+  // on wheels: rolls to and fro, one hand on the strap of the bag
+  juno: S({ ...H, hunch: 0.09, stride: 1.08, armOut: -0.2, skate: true, own: (p, u) => { const a = sin(TAU * u); p.oz += a * 0.045; p.a(HIPS, -a * 0.05); p.a(THIGHL, a * 0.11 - 0.06, 0.1); p.a(THIGHR, -a * 0.11 - 0.06, -0.1); p.a(SHINL, 0.1); p.a(SHINR, 0.14); p.a(ARML, -0.35, 0, -0.12); p.a(FOREL, -1.2, -0.75); p.a(HEAD, 0, 0, a * 0.05); } }),
+  // slow and wide, thumbs by the belt
+  bram: S({ ...H, hunch: 0.06, head: 0.04, heavy: 0.95, stride: 0.84, armOut: 0.0, roll: 0.085, own: (p, u) => { const b = sin(TAU * u - 0.6); p.a(CHEST, -b * 0.035); p.a(THIGHL, 0, 0.08, 0.06); p.a(THIGHR, 0, -0.08, -0.06); p.a(ARML, -0.12, 0, -0.02); p.a(FOREL, -0.55, -0.5); } }),
+  // small steps, bent a little, and now and then a look at the watch on the wrist
+  tilda: S({ ...H, hunch: 0.24, head: 0.02, stride: 0.86, armOut: -0.16, roll: 0.05, low: 0.05, own: (p, u) => { const k = key(u, [[0, 0], [0.4, 0], [0.54, 1], [0.8, 1], [0.94, 0]]); p.a(ARML, -0.62 * k, -0.25 * k, -0.05 * k); p.a(FOREL, -1.25 * k, -0.7 * k); p.a(HANDL, 0, 0.3 * k); p.a(NECK, 0.12 * k, 0.12 * k); p.a(HEAD, 0.2 * k, 0.2 * k, 0.06 * k); } }),
+  // tall and still, looks far off
+  hollis: S({ ...H, hunch: -0.02, head: -0.05, stride: 1.02, armOut: -0.16, heavy: 0.3, own: (p, u) => { const a = sin(TAU * u); p.a(HEAD, -0.05, a * 0.16); p.a(CHEST, 0, a * 0.06); p.a(ARML, -0.28, 0.1, -0.02); p.a(FOREL, -1.0, -0.6); } }),
+  // a performer: hip out, the hand with the cards held up
+  vesper: S({ ...H, hunch: -0.07, head: -0.02, stride: 1.05, armOut: -0.18, own: (p, u) => { const a = sin(TAU * u), k = 0.75 + 0.25 * sin(TAU * u - 1); p.a(HIPS, 0, 0.05, 0.05); p.a(SPINE, 0, 0, -0.07); p.a(CHEST, -0.03, 0.12, 0.03); p.a(HEAD, -0.03, 0, -0.08 + a * 0.03); p.a(ARML, -0.42 * k, 0.12, 0.3); p.a(FOREL, -1.75 * k, 0.2); p.a(HANDL, 0.25 * a, 0.25); p.a(THIGHR, -0.05, -0.1, -0.05); } }),
+  // never still: bounces on the toes, the brass hand opens and shuts
+  cass: S({ ...H, hunch: 0.05, stride: 1.04, armOut: -0.12, roll: 0.035, own: (p, u) => { const b = Math.abs(sin(TAU * u * 2)), a = sin(TAU * u * 2); p.oy += 0.012 * b; p.a(CHEST, 0, a * 0.05); p.a(HEAD, -0.03, 0, a * 0.05); p.a(ARML, -0.3, 0.05, 0.04); p.a(FOREL, -1.15 - b * 0.12, -0.35); p.a(HANDL, 0, 0, a * 0.3); } }),
   survivor_a: S({ ...H, hunch: 0.12 }), survivor_b: S({ ...H, hunch: 0.16 }),
   // one good leg: throws itself forward on it and drags the other, one arm out, one arm dead
   drifter_a: S({ hunch: 0.3, headRoll: 0.35, armF: [1.05, 0.15], elbow: [0.5, 0.25], limp: 0.88, lurch: 0.17, dangle: [0.25, 1.35], loll: 0.24, tic: 0.3 }),
@@ -64,7 +81,7 @@ export const STYLES: Record<string, Style> = {
   choir: S({ kind: "choir", hunch: 0.05, lurch: 0.1, heavy: 0.6, stride: 0.5, extra: ["scream"] }),
   lamplighter: S({ hunch: 0.3, head: -0.1, armF: [0.15, 0.95], armOut: -0.1, elbow: [0.3, 1.1], limp: 0.1, lurch: 0.08, stride: 0.95, stiff: 0.35, dangle: [1.1, 0.12], loll: 0.14, extra: ["scream"], pole: true }),
   marked: S({ hunch: 0.45, head: -0.3, armF: [0.35, 0.35], armOut: 0.2, elbow: [0.8, 0.8], lurch: 0.14, heavy: 0.5, stride: 1.1, dangle: [0.9, 0.9], loll: 0.12, tic: 0.3, extra: ["scream"] }),
-  dog: S({ kind: "dog", hunch: 0 }),
+  dog: S({ kind: "dog", hunch: 0 }), button: S({ kind: "dog", hunch: 0, extra: ["strike"] }),
 };
 const FALLBACK = S({});
 
@@ -117,7 +134,7 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
         const sh = sin(w - 0.7), br = sin(w * 2 - 0.4) * 0.5 + b * 0.5, look = key(u, [[0, 0], [0.12, 0], [0.24, 0.26], [0.42, 0.24], [0.56, -0.2], [0.76, -0.2], [0.92, 0], [1, 0]]);
         p.ox = sh * 0.014 * hip; p.a(HIPS, 0, 0.06, 0.035 + sh * 0.03); p.a(SPINE, br * 0.012, -0.02 + look * 0.1, -0.035 - sh * 0.028); p.a(CHEST, -0.02 - br * 0.03, look * 0.14, -0.012); p.a(NECK, br * 0.012, look * 0.35); p.a(HEAD, 0.02 + br * 0.012, look * 0.6, look * -0.14 + 0.02);
         p.a(ARML, br * 0.03 - 0.02, 0, 0.03 + br * 0.03); p.a(ARMR, -br * 0.02 + 0.05, 0, -0.03 - br * 0.03); p.a(FOREL, -0.08 - br * 0.03, -0.1); p.a(FORER, -0.02 + br * 0.03, 0.1);
-        p.a(THIGHL, -0.13, 0.2, 0.07 - sh * 0.03); p.a(THIGHR, 0.09, -0.2, -0.13 - sh * 0.03); p.a(SHINL, 0.2 - sh * 0.03); p.a(SHINR, 0.05 + sh * 0.02); p.a(FOOTL, -0.07, 0, -0.06); p.a(FOOTR, -0.14, 0, 0.08); p.oy = -0.01 * hip;
+        p.a(THIGHL, -0.13, 0.2, 0.07 - sh * 0.03); p.a(THIGHR, 0.09, -0.2, -0.13 - sh * 0.03); p.a(SHINL, 0.2 - sh * 0.03); p.a(SHINR, 0.05 + sh * 0.02); p.a(FOOTL, -0.07, 0, -0.06); p.a(FOOTR, -0.14, 0, 0.08); p.oy = -0.01 * hip; s.own?.(p, u);
         break;
       }
       const late = sin(w - 1.1);
@@ -137,6 +154,13 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
       break;
     }
     case "run": {
+      if (s.skate) { // each leg in turn: knee bent under the body, then pushed out behind to the side. The body leans over the foot that carries it
+        const a = sin(w), c2 = cos(w), late = sin(w - 0.4); stance(p, s);
+        for (let i = 0; i < 2; i++) { const o = i ? -1 : 1, q = a * o, push = Math.max(0, q), carry = Math.max(0, -q), sw = Math.max(0, c2 * o); p.a(i ? THIGHR : THIGHL, -0.5 * carry + 0.62 * push - 0.32 - 0.25 * sw, o * (0.1 + 0.35 * push), o * (0.12 + 0.5 * push)); p.a(i ? SHINR : SHINL, 0.62 * carry + 0.18 * push + 0.42 + 0.5 * sw); p.a(i ? FOOTR : FOOTL, -0.1 * carry - 0.22 + 0.25 * push, 0, -o * 0.4 * push); }
+        p.ox = -a * 0.075 * hip; p.a(HIPS, 0.12, -a * 0.14, a * 0.1); p.a(SPINE, 0.2, a * 0.2, -a * 0.06); p.a(CHEST, 0.16, late * 0.2, -a * 0.05); p.a(NECK, -0.14, -late * 0.12); p.a(HEAD, -0.24, -late * 0.1, -a * 0.04);
+        p.a(ARML, -late * 0.75 + 0.05, 0, 0.18 + 0.18 * Math.max(0, late)); p.a(ARMR, late * 0.75 + 0.05, 0, -0.18 - 0.18 * Math.max(0, -late)); p.a(FOREL, -0.75 + late * 0.2, -0.2); p.a(FORER, -0.75 - late * 0.2, 0.2);
+        break;
+      }
       // the coat hangs from the hips: they tip back a little and swing late, and the thighs take it out again
       const tail = 0.13 + 0.07 * sin(2 * w - 1.2), a = sin(w), late = sin(w - 0.35), fl = (k: number) => -1.02 - 0.34 * k;
       stance(p, s); legs(p, u, 0.84 * s.stride, 1.4, 0.15, 0, hip);
@@ -164,6 +188,31 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
       } else {
         p.a(CHEST, -0.12 + b); p.a(ARML, -0.75 + b, -0.35, -0.2); p.a(ARMR, -0.75 + b, 0.35, 0.2); p.a(FOREL, -0.95, -0.35); p.a(FORER, -0.95, 0.35); p.a(HEAD, -0.05);
       }
+      break;
+    }
+    case "hip": case "shield": case "cradle": case "shove": {
+      const b = sin(w) * 0.012, go = c === "shove" ? key(u, [[0, -0.5], [0.3, 1], [0.55, 0.9], [1, 0]]) : 0;
+      stance(p, { ...s, armF: [0, 0], armOut: 0, elbow: [0, 0] });
+      if (c === "hip") { // leans back against the weight, elbow behind, both hands low
+        p.a(SPINE, -0.02, -0.12); p.a(CHEST, 0.04 + b, -0.34); p.a(NECK, 0.02, 0.24); p.a(HEAD, 0.02, 0.22, -0.04); p.a(ARMR, 0.22 + b, 0.1, -0.02); p.a(FORER, -1.28, 0.36); p.a(ARML, -0.7, -0.4, -0.2); p.a(FOREL, -0.8, -0.4);
+      } else if (c === "cradle") { p.a(SPINE, -0.05, -0.04); p.a(CHEST, -0.03 + b, -0.1); p.a(NECK, 0.05, 0.06); p.a(HEAD, 0.05, 0.1, -0.09); p.a(ARMR, -0.28 + b, 0.2, 0.04); p.a(FORER, -1.3, 0.5); p.a(ARML, -0.5, -0.4, -0.2); p.a(FOREL, -1.1, -0.5); }
+      else { // braced behind it, chin tucked, and thrown forward from the back foot
+        p.a(SPINE, 0.12 + go * 0.16, -0.05); p.a(CHEST, 0.12 + b + go * 0.14, -0.12 - go * 0.1); p.a(NECK, -0.08); p.a(HEAD, -0.12 - go * 0.14, 0.12); p.a(ARMR, -0.72 - go * 0.62, 0.3, 0.14); p.a(FORER, -1.12 + go * 0.86, 0.34); p.a(ARML, -0.9 - go * 0.5, -0.4, -0.2); p.a(FOREL, -0.8 + go * 0.5, -0.4); p.oz = go * 0.12;
+      }
+      const k = c === "cradle" ? 0.5 : 1; p.a(HIPS, 0, -0.1 * k); p.a(THIGHL, -0.36 * k - go * 0.34, 0.2, 0.08); p.a(SHINL, 0.44 * k + go * 0.12); p.a(FOOTL, -0.08); p.a(THIGHR, 0.24 * k + go * 0.26, -0.3, -0.12); p.a(SHINR, 0.2 * k); p.a(FOOTR, -0.3 * k);
+      break;
+    }
+    // a wide flat stroke that starts behind the shoulder and carries the whole body round. swingb comes back the other way
+    case "swing": case "swingb": {
+      stance(p, s); const q = c === "swing" ? 1 : -1, t = key(u, [[0, -0.75], [0.12, -1], [0.55, 1], [0.75, 1.08], [1, 0.45]]) * q, f = bump(u, 0.1, 0.38, 0.9);
+      p.a(HIPS, 0, t * 0.32); p.a(SPINE, 0.14 * f, t * 0.36, -0.06 * t); p.a(CHEST, 0.12 * f, t * 0.5); p.a(NECK, 0, -t * 0.4); p.a(HEAD, -0.12 * f, -t * 0.5);
+      p.a(ARMR, -1.3 - 0.12 * f, t * 0.75 + 0.15, -0.1); p.a(FORER, -0.55 + 0.42 * f, t * 0.3); p.a(HANDR, 0, t * 0.5); p.a(ARML, -0.2 - 0.25 * t, 0, 0.5 + 0.2 * f); p.a(FOREL, -0.8);
+      p.a(THIGHL, -0.42 * f - 0.1, 0.2 - t * 0.3, 0.08); p.a(SHINL, 0.5 * f + 0.1); p.a(FOOTL, -0.08 * f); p.a(THIGHR, 0.34 * f, -0.26 - t * 0.3, -0.12); p.a(SHINR, 0.24 * f); p.a(FOOTR, -0.42 * f); p.oz = 0.08 * f;
+      break;
+    }
+    // sets something down in front and lets go
+    case "place": {
+      stance(p, s); const g = bump(u, 0, 0.42, 1); p.a(SPINE, 0.62 * g); p.a(CHEST, 0.4 * g); p.a(NECK, -0.2 * g); p.a(HEAD, -0.3 * g); p.a(ARML, -0.95 * g, 0.16 * g, 0.1); p.a(ARMR, -0.95 * g, -0.16 * g, -0.1); p.a(FOREL, -0.3 * g); p.a(FORER, -0.3 * g); p.a(THIGHL, -0.9 * g); p.a(THIGHR, -0.35 * g); p.a(SHINL, 1.15 * g); p.a(SHINR, 0.9 * g); p.a(FOOTL, -0.25 * g); p.a(FOOTR, -0.55 * g); p.oy = -0.2 * g * hip;
       break;
     }
     case "throw": {
@@ -335,6 +384,9 @@ function dog(p: Pose, c: ClipName, u: number) {
     p.a(HEAD, sin(w * 2) * 0.05 + (c === "creep" ? 0.2 : 0)); p.a(NECK, c === "creep" ? 0.45 : 0.05); p.a(HIPS, 0, a * 0.05); p.oy = -0.01 + sin(w * 2) * 0.008; return;
   }
   if (c === "fall" || c === "fallf") { const k = ease(u); p.a(HIPS, 0, 0, 1.45 * k); p.oy = -0.36 * k; return; }
+  if (c === "strike") { // springs up on the hind legs, snaps, and drops back
+    const k = bump(u, 0, 0.35, 1), q = bump(u, 0.2, 0.42, 0.7); p.a(HIPS, -0.6 * k); p.oz = 0.16 * k; p.oy = 0.05 * k; p.a(THIGHL, 0.75 * k); p.a(THIGHR, 0.7 * k); p.a(ARML, -0.75 * k); p.a(ARMR, -0.55 * k); p.a(FOREL, 0.7 * k); p.a(FORER, 0.5 * k); p.a(NECK, -0.25 * k + 0.9 * q); p.a(HEAD, -0.35 * k + 0.75 * q, 0, 0.35 * q); return;
+  }
   if (c === "sit" || c === "work" || c === "carry") { p.a(HIPS, -0.62); p.oy = -0.2; p.a(THIGHL, -0.95); p.a(THIGHR, -0.95); p.a(SHINL, 1.5); p.a(SHINR, 1.5); p.a(ARML, 0.62); p.a(ARMR, 0.62); p.a(NECK, 0.4); p.a(HEAD, 0.15 + a * 0.05, sin(w) * 0.2); return; }
   p.a(HEAD, a * 0.05, sin(w) * 0.25, 0); p.a(CHEST, b * 0.02); p.a(NECK, sin(w) * 0.05);
   if (c === "hurt" || c === "stagger") { const k = bump(u, 0, 0.3, 1); p.oy = -0.1 * k; p.a(NECK, 0.5 * k); p.a(HIPS, 0, 0.3 * k); }
@@ -376,7 +428,7 @@ function solve(J: number[][], p: Pose, out: Float32Array, at: number) {
 }
 
 /** clips where at least one foot is on the ground, with how high the body leaves it mid-stride */
-const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0 };
+const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, hip: 0, shield: 0, cradle: 0, shove: 0, swing: 0, swingb: 0, place: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0 };
 /** moves the whole body so its lowest foot rests on the ground */
 function plant(J: number[][], d: Float32Array, at: number, dog: boolean, air: number) {
   let low = 9;
@@ -401,11 +453,11 @@ const PALM = 0.06;
 /** how far ahead of the trigger hand the other one holds the gun, m. Every weapon model has something to hold there */
 export const FOREGRIP = 0.27;
 /** Aiming: bends the left arm so its palm really meets the underside of the gun. The gun is held level, pointing straight ahead from the right palm. */
-function support(J: number[][], d: Float32Array, at: number) {
+function support(J: number[][], d: Float32Array, at: number, to3: [number, number, number] = [0.015, -0.05, FOREGRIP]) {
   type V = [number, number, number];
   const pt = (b: number, v: V): V => { const o = at + b * 12; return [0, 4, 8].map((r) => d[o + r] * v[0] + d[o + r + 1] * v[1] + d[o + r + 2] * v[2] + d[o + r + 3]) as V; };
   const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a: V, b: V, k: number): V => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a: V) => Math.sqrt(dot(a, a)), norm = (a: V): V => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const j = (b: number) => J[b] as V, palm = pt(HANDR, add(j(HANDR), norm(sub(j(HANDR), j(FORER))), PALM)), S = pt(ARML, j(ARML)), goal: V = [palm[0] + 0.015, palm[1] - 0.05, palm[2] + FOREGRIP];
+  const j = (b: number) => J[b] as V, palm = pt(HANDR, add(j(HANDR), norm(sub(j(HANDR), j(FORER))), PALM)), S = pt(ARML, j(ARML)), goal: V = [palm[0] + to3[0], palm[1] + to3[1], palm[2] + to3[2]];
   const u0 = norm(sub(j(FOREL), j(ARML))), w0 = norm(sub(j(HANDL), j(FOREL))), a = len(sub(j(FOREL), j(ARML))), b = len(sub(j(HANDL), j(FOREL))) + PALM, to = sub(goal, S), D = Math.min(len(to), (a + b) * 0.985), dir = norm(to);
   // the elbow hangs down and a little out
   const k = (a * a - b * b + D * D) / (2 * D), h = Math.sqrt(Math.max(0, a * a - k * k)), down: V = [0.55, -1, 0], pole = norm(add(down, dir, -dot(down, dir))), E = add(add(S, dir, k), pole, h), W = add(S, dir, D), u = norm(sub(E, S)), w = norm(sub(W, E)), n = norm(cross(u, w));
@@ -413,6 +465,8 @@ function support(J: number[][], d: Float32Array, at: number) {
   turn(ARML, u0, u, S, j(ARML)); turn(FOREL, w0, w, E, j(FOREL)); turn(HANDL, w0, w, add(W, w, -PALM), j(HANDL));
 }
 
+/** where the left palm goes for each hold, from the right one: across, up, ahead */
+export const OTHER: Partial<Record<ClipName, [number, number, number]>> = { aim: [0.015, -0.05, FOREGRIP], hip: [0.02, -0.04, 0.27], shield: [0.34, -0.03, 0.07], shove: [0.34, -0.03, 0.07], cradle: [0.27, -0.12, 0.14] };
 export interface Track { start: number; n: number; fps: number; dur: number; loop: boolean }
 export interface Baked {
   tex: THREE.DataTexture; data: Float32Array; perRow: number; frames: number;
@@ -424,7 +478,7 @@ export const PER_ROW = 20;
 export function clipsFor(name: string): ClipName[] {
   const s = STYLES[name] ?? FALLBACK;
   if (s.kind === "human") return HUMAN;
-  if (s.kind === "dog") return ["idle", "creep", "run", "sit", "hurt", "fall"];
+  if (s.kind === "dog") return ["idle", "creep", "run", "sit", "hurt", "fall", ...(s.extra ?? [])];
   const base = s.kind === "crawl" ? FOE.filter((c) => c !== "walk") : FOE;
   return s.extra ? [...base, ...s.extra] : base;
 }
@@ -454,8 +508,8 @@ export function bake(meshes: Record<string, { joints: number[][]; lie?: number }
         else if (s.kind === "dog") dog(p, c as ClipName, u);
         else upright(p, c as ClipName, u, s, hip);
         const at = (t.start + f) * BONES * 12;
-        solve(J, p, data, at); if (c === "aim" && s.kind === "human") support(J, data, at);
-        const air = PLANT[c as ClipName] ?? (s.kind === "dog" && c === "sit" ? 0 : undefined);
+        solve(J, p, data, at); if (s.kind === "human" && OTHER[c as ClipName]) support(J, data, at, OTHER[c as ClipName]);
+        const air = (s.skate && c === "run" ? 0 : PLANT[c as ClipName]) ?? (s.kind === "dog" && c === "sit" ? 0 : undefined);
         if (s.kind === "crawl") rest(J, data, at);
         else if (air !== undefined && s.kind !== "choir") plant(J, data, at, s.kind === "dog", air * hip * sin(TAU * u) ** 2);
       }

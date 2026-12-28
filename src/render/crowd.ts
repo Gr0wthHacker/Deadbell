@@ -1,9 +1,11 @@
 /** Draws every character. One draw call per character mesh, skinned on the GPU from the bone texture. */
+import "./drain";
 import { bytes } from "./bytes";
 import * as THREE from "three";
 import { dressAs, wearKey, type Wear } from "./dress";
 import type { Pad } from "./padded";
-import { bake, BONES, CLIPS, frameAt, PER_ROW, type Baked, type ClipName } from "./anim";
+import { lordCloth, setOf, type LordSet } from "./lordmat";
+import { bake, BONES, CLIPS, frameAt, OTHER, PER_ROW, type Baked, type ClipName } from "./anim";
 
 export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer }
 export interface PeopleMesh { v: number; nv: number; i: number; ni: number; min: number[]; max: number[]; joints?: number[][]; h?: number; skin?: boolean }
@@ -195,8 +197,9 @@ export interface CrowdOptions {
   /** meshes that can only appear a few times (Ringers, bosses) */
   few?: string[];
 }
-const FEW = ["mara", "wren", "odell", "ash", "survivor_a", "survivor_b", "sexton", "haulback", "choir", "lamplighter", "marked", "dog"];
-const WARM = new Set(["mara", "wren", "odell", "ash", "survivor_a", "survivor_b", "dog"]);
+const RINGERS = ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass"];
+const FEW = [...RINGERS, "button", "survivor_a", "survivor_b", "sexton", "haulback", "choir", "lamplighter", "marked", "dog"];
+const WARM = new Set([...RINGERS, "button", "survivor_a", "survivor_b", "dog"]);
 
 export class Crowd {
   baked: Baked; private batches = new Map<string, Batch>(); private order: Batch[] = [];
@@ -223,17 +226,21 @@ export class Crowd {
     scene.add(this.group);
   }
 
-  private materials(warm: boolean, opts: CrowdOptions): THREE.Material[] {
-    const uniforms = { uBones: { value: this.baked.tex }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 } };
+  private lordMat = new Map<string, THREE.Material[]>(); private opts: CrowdOptions = {};
+  private materials(warm: boolean, opts: CrowdOptions, lord?: LordSet): THREE.Material[] {
+    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
     const low = !!opts.low, main: THREE.Material = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     main.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n#define HAS_SKIN_ROWS\nattribute vec4 aCol; varying vec3 vCol; flat varying int vKind; varying vec3 vTop; uniform vec3 uRim;\n" + VERT_PARS)
         .replace("#include <beginnormal_vertex>", VERT_NORMAL)
         .replace("#include <begin_vertex>", VERT_POS + VERT_LOOK);
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol;\n" + FRAG_PARS + (low ? "varying vec3 vTop;\n" : ""))
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol; uniform float uKeep;\n" + FRAG_PARS + (low ? "varying vec3 vTop;\n" : ""))
         .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND))
         .replace("#include <color_fragment>", `
+#ifdef TONE_MAPPING
+  tmKeep = uKeep;
+#endif
   ${low ? "float bn = vFx.z > 0.0 ? bNoise(vRest * 26.0) : 0.5;" : "float bn = bNoise(vRest * 26.0);"}
   if (vFx.z > 0.0 && bn * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;
   diffuseColor.rgb = vCol * mix(vec3(1.0), vTintC, vSurf.w);${low ? "" : "\n  if (vKind > 0) diffuseColor.rgb *= mix(kColor(bn), vec3(1.0), vSurf.z);"}
@@ -247,16 +254,16 @@ export class Crowd {
   totalEmissiveRadiance += vec3(1.0, 0.9, 0.74) * vFx.x * 0.16;
   if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 15.0, vRest.y * 7.0 - uTime * 6.0, vRest.z * 15.0)) * 0.75 + (1.0 - saturate(vRest.y * 0.55)) * 0.3; totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.6, 0.95, fl)) * smoothstep(0.42, 0.85, fl) * 1.4; }
   { vec3 rv = normalize(vViewPosition); float rf = 1.0 - saturate(dot(normal, rv)); totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
-      opts.onCompile?.(s);
+      if (lord) lordCloth(s, lord, low); opts.onCompile?.(s);
     };
-    main.customProgramCacheKey = () => "crowd" + (opts.low ? "L" : "S") + (opts.onCompile ? "x" : "");
+    main.customProgramCacheKey = () => "crowd" + (opts.low ? "L" : "S") + (opts.onCompile ? "x" : "") + (lord ? "lord" : "");
     const shadow = (m: THREE.Material) => {
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, uniforms);
         s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n" + VERT_PARS).replace("#include <begin_vertex>", VERT_POS);
-        s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\n" + FRAG_PARS).replace("#include <map_fragment>", "if (vFx.z > 0.0 && bNoise(vRest * 26.0) * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;");
+        s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\n" + FRAG_PARS).replace("#include <map_fragment>", "if (vFx.z > 0.0 && bNoise(vRest * 26.0) * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;"); if (lord) lordCloth(s, lord, low, true);
       };
-      m.customProgramCacheKey = () => "crowdshadow";
+      m.customProgramCacheKey = () => "crowdshadow" + (lord ? "lord" : "");
       return m;
     };
     return [main, shadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })), shadow(new THREE.MeshDistanceMaterial())];
@@ -273,7 +280,7 @@ export class Crowd {
     const k = wearKey(w); if (!k) return null; const id = w.wear?.startsWith(name + "_") ? k : name + k, hit = this.worn.get(id); if (hit !== undefined) return hit;
     const base = this.batches.get(name); if (!base) return null; let b: Batch | null = null;
     try {
-      const make = (lo: boolean, like: Batch) => { const d = dressAs(this.pack, name, w, lo); if (!d) return null; const m = like.mesh, q = new Batch(geometry(d.m, d.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
+      const set = w.wear?.startsWith("lord_") ? setOf(w.wear) : ""; if (set && !this.lordMat.has(set)) this.lordMat.set(set, this.materials(true, this.opts, set)); const make = (lo: boolean, like: Batch) => { const d = dressAs(this.pack, name, w, lo || (!!set && !!this.opts.low)); if (!d) return null; const m = like.mesh, L = set ? this.lordMat.get(set)! : [m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!], q = new Batch(geometry(d.m, d.bin), L[0], L[1], L[2], 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
       b = make(false, base); if (b && base.lo) b.lo = make(true, base.lo);
     } catch (e) { console.error("outfit", id, e); }
     this.worn.set(id, b); if (b) { b.used = this.turn; this.tidy(); } return b;
@@ -315,7 +322,7 @@ export class Crowd {
     const d = this.baked.data, o = (frameAt(t, time) * BONES + bone) * 12;
     out.set(d[o], d[o + 1], d[o + 2], d[o + 3], d[o + 4], d[o + 5], d[o + 6], d[o + 7], d[o + 8], d[o + 9], d[o + 10], d[o + 11], 0, 0, 0, 1);
     out.multiply(this.grip(name, bone));
-    if (clip === "aim") { const e = out.elements, x = e[12], y = e[13], z = e[14]; out.makeTranslation(x, y, z); } // held level, pointing dead ahead
+    if (OTHER[clip]) { const e = out.elements, x = e[12], y = e[13], z = e[14]; out.makeTranslation(x, y, z); } // held level, pointing dead ahead
     return twist ? out.premultiply(TW.makeRotationY(twist)) : out;
   }
   private grip(name: string, bone: number): THREE.Matrix4 {
@@ -324,7 +331,7 @@ export class Crowd {
     const z = h.clone().sub(e).normalize(), y = new THREE.Vector3(0, 0, 1).addScaledVector(z, -z.z).normalize(), x = y.clone().cross(z);
     return (g[bone] = new THREE.Matrix4().makeBasis(x, y, z).setPosition(h.addScaledVector(z, 0.06)));
   }
-  dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } this.baked.tex.dispose(); this.group.removeFromParent(); }
+  dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } for (const L of this.lordMat.values()) for (const m of L) m.dispose(); this.baked.tex.dispose(); this.group.removeFromParent(); }
 }
 /** a number above 0 and up to 1 that stays with one of the Hushed for as long as it is drawn */
 const seed = (o?: AddOpts) => { const n = o?.id ?? Math.round((o?.scale ?? 1) * 100), v = Math.sin(n * 12.9898) * 43758.5453; return 0.001 + 0.999 * (v - Math.floor(v)); };

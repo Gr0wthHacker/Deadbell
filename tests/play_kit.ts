@@ -8,7 +8,8 @@ import { Sim } from "../src/core/sim";
 import { B } from "../src/core/contract";
 
 export function setup(seed: number, job: JobId, rules: RuleId[], over: Partial<ZoneConfig> = {}, line = 1 + (seed % 14), biome?: BiomeId): ZoneConfig {
-  const g = new Rng(seed, "test"), w = g.shuffle([...WEAPON_IDS]);
+  // the first eight are shuffled as they always were, so each number still gives the same street; every other one then hands out later guns too
+  const g = new Rng(seed, "test"), w = g.shuffle(WEAPON_IDS.slice(0, 8)), late = new Rng(seed, "late").shuffle(WEAPON_IDS.slice(8)); if (seed % 2) w[0] = late[0]; if (seed % 3 === 0) w[1] = late[1];
   return {
     spec: { seed: g.u32(), biome: biome ?? g.pick(BIOMES).id, job, rules, line, mix: g.int(0, 7), time: g.int(0, 3) }, ringer: g.pick(RINGER_IDS), weapons: [w[0], w[1]], bell: g.pick(BELL_IDS), gadget: g.pick(GADGET_IDS),
     finds: [], level: 0, xp: 0, rerolls: 1, hp: 1, stats: { ...FLAT_STATS }, foeHp: 1, foeDmg: 1, ranked: false, pool: WEAPON_IDS, ...over,

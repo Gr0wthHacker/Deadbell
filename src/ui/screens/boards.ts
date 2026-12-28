@@ -8,6 +8,7 @@ import { pic } from "../pics";
 import { mark, why } from "../tips";
 import type { App } from "./app";
 import { art, h, ic, n, screen, trouble, until } from "./dom";
+import { EVEN_BOARD } from "../../core/ringers";
 import { banner, bare, clockChip, face, fightRaid, owedPanel, pips } from "./guild";
 import { rankedLabel, startsAt } from "./play";
 import { seasonCard } from "./season";
@@ -74,7 +75,7 @@ export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "da
   screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Contests")) },
     h("div.tabs.g-tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),
     h("div.g-picks", { role: "group", "aria-label": "Boards" }, BOARDS.filter((b) => b.kind === group).map((b) => h("button", { "aria-pressed": b.id === id, class: b.id === id ? "sel" : "", onclick: () => mountBoards(root, app, b.id) }, pic(MODE[b.id], 52), h("span", null, b.name.replace(/^Guild (.)/, (_, c: string) => c.toUpperCase()))))),
-    h("section.g-head.fr-plate", null, h("p", null, `${localWords(d.line)}. `, mark(`board:${id}`)), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && h("div.gorow", null, also, play)),
+    h("section.g-head.fr-plate", null, h("p", null, `${localWords(d.line)}. `, mark(`board:${id}`)), group === "equal" && h("p.small", null, EVEN_BOARD), h("div.g-chips", null, kit(group === "equal"), h("span.g-chip", null, `By ${d.by.toLowerCase()}`), mine), !guilds && !back && h("div.gorow", null, also, play)),
     past && h("div.g-blinds", { role: "group", "aria-label": "Which board" }, ([0, 1] as const).map((b) => h("button", { "aria-pressed": b === back, class: b === back ? "sel" : "", onclick: () => mountBoards(root, app, id, b) }, daily ? (b ? "Yesterday" : "Today") : b ? "Last week" : "This week"))),
     body, foot);
   let v: BoardView;

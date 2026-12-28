@@ -62,9 +62,11 @@ export const STAMP_NAME = ["Tin", "Bronze", "Gold"] as const;
 const WORTH = [1, 4, 10];
 /** which stamp a step gives: 0 tin, 1 bronze, 2 gold */
 export const metal = (e: Entry, step: number): 0 | 1 | 2 => (e.kind === "jobs" ? 1 : (step as 0 | 1 | 2));
-const FULL = ENTRIES.reduce((n, e) => n + e.steps.reduce((a, _, i) => a + WORTH[metal(e, i)], 0), 0);
+/** pairs of the later guns fill pages and pay, but add no Power: nobody's book is worth less for there being more to find */
+const FIRST = new Set(HYBRIDS.slice(0, 36).map((q) => `pair:${q.id}`)), extra = (e: Entry) => (e.kind === "pair" && !FIRST.has(e.key)) || (e.kind === "tool" && WEAPON_IDS.indexOf(e.id as WeaponId) > 7);
+const FULL = ENTRIES.reduce((n, e) => n + (extra(e) ? 0 : 1) * e.steps.reduce((a, _, i) => a + WORTH[metal(e, i)], 0), 0);
 /** Share of Power one stamp adds. */
-export const stampBonus = (e: Entry, step: number): number => (BOOK_BONUS * WORTH[metal(e, step)]) / FULL;
+export const stampBonus = (e: Entry, step: number): number => extra(e) ? 0 : (BOOK_BONUS * WORTH[metal(e, step)]) / FULL;
 
 // ------------------------------------------------------------------ words
 export interface Note { lore: string; weak: string; hint: string }
@@ -125,7 +127,7 @@ export function stampPay(e: Entry, step: number): StampPay {
 export function stampsDue(s: Save, page?: PageId): number { let n = 0; for (const e of ENTRIES) if (!page || e.page === page) { const t = standing(s, e); n += t.reached - t.paid; } return n; }
 export function stampsHeld(s: Save, page?: PageId): { have: number; of: number } { let have = 0, of = 0; for (const e of ENTRIES) if (!page || e.page === page) { have += standing(s, e).paid; of += e.steps.length; } return { have, of }; }
 /** Share added to damage and health. Counts collected stamps only, so the number moves when the player presses. */
-export function bookBonus(s: Save): number { const p = s.book?.paid; if (!p) return 0; let n = 0; for (const k in p) { const e = ENTRY[k]; if (e) for (let i = 0; i < p[k] && i < e.steps.length; i++) n += WORTH[metal(e, i)]; } return (BOOK_BONUS * n) / FULL; }
+export function bookBonus(s: Save): number { const p = s.book?.paid; if (!p) return 0; let n = 0; for (const k in p) { const e = ENTRY[k]; if (e && !extra(e)) for (let i = 0; i < p[k] && i < e.steps.length; i++) n += WORTH[metal(e, i)]; } return (BOOK_BONUS * n) / FULL; }
 /** Collects every waiting stamp, or one entry's. A full page earns its title. Null when nothing was waiting. */
 export function takeStamps(s: Save, only = ""): (StampPay & { stamps: number; titles: string[] }) | null {
   const got = { scrap: 0, bronze: 0, marks: 0, cores: 0, stamps: 0, titles: [] as string[] }, b = s.book; if (!b) return null;

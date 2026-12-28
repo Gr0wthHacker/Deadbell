@@ -1,6 +1,8 @@
 /** Bell skins: shapes for the player's own bells, built in code in the kit material's format. Each stands on its mouth like bell_hand, about 0.4 m tall.
  *  Every one carries a ribbon in white with full tint, so the kind of bell (siren, flare, music box) can still be read from its color. */
 import * as THREE from "three";
+import { lordBell } from "./lordkit";
+import { LORD_SETS, TONES } from "./lordmat";
 
 export type P3 = [number, number, number];
 interface Look { c: number; /** roughness */ r?: number; /** metal */ m?: number; glow?: number; /** 1: takes the color it is drawn with */ tint?: number; at?: P3; turn?: P3; size?: P3; /** darker toward the bottom by this much */ low?: number }
@@ -100,9 +102,9 @@ const MAKE: Record<string, (s: Shape) => void> = {
     s.add(lathe([[0.084, 0.262], [0.09, 0.266], [0.09, 0.296], [0.082, 0.304], [0, 0.306]], 24), { c: 0xb8442e, r: 0.4, m: 0.15 }).add(hoop(0.09, 0.004, 24, 5), { ...GOLD, at: [0, 0.268, 0] }).add(box(0.066, 0.004, 0.013), { c: 0x241410, at: [0, 0.306, 0] }); s.add(new THREE.CylinderGeometry(0.03, 0.03, 0.007, 14), { c: 0xffd05a, r: 0.3, m: 0.35, at: [0, 0.322, 0], turn: [Math.PI / 2, 0, 0] }); bow(s, [0, 0.252, 0.082], 1);
   },
 };
-export const BELL_SKINS = Object.keys(MAKE);
+export const BELL_SKINS = [...Object.keys(MAKE), ...LORD_SETS.map((s) => `bell_${s}`)];
 /** The color of the rings a plain hand bell sends out while it is worn. Kept clear of the reds and yellow greens that warn. */
-export const BELL_RING: Record<string, number> = { bell_ship: 0x5aa8f4, bell_glass: 0xd4f0ff, bell_cow: 0x7fd078, bell_gong: 0xe0486a, bell_lantern: 0xff9438, bell_cup: 0xff9cc4, bell_skull: 0x9c7cff, bell_jar: 0xffd23c };
+export const BELL_RING: Record<string, number> = { bell_ship: 0x5aa8f4, bell_glass: 0xd4f0ff, bell_cow: 0x7fd078, bell_gong: 0xe0486a, bell_lantern: 0xff9438, bell_cup: 0xff9cc4, bell_skull: 0x9c7cff, bell_jar: 0xffd23c, ...Object.fromEntries(LORD_SETS.map((s) => [`bell_${s}`, TONES[s].ring])) };
 export const RING = 0xffc46a;
 export const ringOf = (id: string | undefined): number => BELL_RING[id ?? ""] ?? RING;
 /** The ribbon tells the kinds of bell apart. */
@@ -110,6 +112,6 @@ export const RIBBON: Record<string, number> = { siren: 0xff4a34, flare: 0xff8a2a
 const made = new Map<string, THREE.BufferGeometry>();
 /** The shape for a bell skin, or null when there is none. Shared: do not change it. ribbon paints the bow for meshes that are not tinted when drawn. */
 export function bellSkin(id: string, ribbon?: number): THREE.BufferGeometry | null {
-  if (!MAKE[id]) return null; const k = `${id}|${ribbon ?? ""}`; let g = made.get(k); if (g) return g; const s = new Shape(); MAKE[id](s); g = s.build(); g.name = id;
+  if (!BELL_SKINS.includes(id)) return null; const k = `${id}|${ribbon ?? ""}`; let g = made.get(k); if (g) return g; if (MAKE[id]) { const s = new Shape(); MAKE[id](s); g = s.build(); } else g = lordBell(id)!; g.name = id;
   if (ribbon !== undefined) { const m = g.getAttribute("mat").array as Uint8Array, c = g.getAttribute("color").array as Uint8Array, R = [(ribbon >> 16) & 255, (ribbon >> 8) & 255, ribbon & 255]; for (let i = 0; i < m.length; i += 4) if (m[i + 3] > 200) for (let j = 0; j < 3; j++) c[i + j] = (c[i + j] * R[j]) / 255; } made.set(k, g); return g;
 }

@@ -43,6 +43,8 @@ export const RESTOCKS = 1;
 export interface Price { scrap: number; bronze: number }
 /** Scrap from one good line ride: about 40 a stop on line 1. Every price is a share of this, so the shop costs the same in rides on every line. */
 export const rideScrap = (line: number) => 160 * yieldAt(Math.min(30, line));
+/** What an ordinary line ride brings home in all, contracts and rides cut short counted in. Measured with tools/scrap.ts, to say how many rides something is away. */
+export const ridePay = (line: number) => 350 * yieldAt(line);
 const five = (n: number) => Math.max(5, Math.round(n / 5) * 5);
 /** Levels a little above what the line drops. */
 const shopLevel = (line: number) => (line <= 12 ? line + 2 : Math.floor(14 + (line - 12) * 0.75));

@@ -1,5 +1,5 @@
 /** The field book and the landmarks: what was met, and what is being rebuilt. */
-import { BELLS, BIOMES, FOES, GADGETS, JOBS, ROUTE_JOBS, WEAPONS, type BellId, type BiomeId, type FoeId, type GadgetId, type WeaponId } from "../../core/data";
+import { BELLS, BIOMES, FOES, GADGETS, JOBS, ROUTE_JOBS, WEAPON_IDS, WEAPONS, type BellId, type BiomeId, type FoeId, type GadgetId, type WeaponId } from "../../core/data";
 import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PLACE_JOBS, PAGES, stampPay, stampsDue, stampsHeld, STAMP_NAME, standing, STREET_HINT, type Entry, type PageId, type Standing } from "../../core/book";
 import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
@@ -56,6 +56,9 @@ const pct = (x: number) => `${x ? (x * 100).toFixed(x < 0.001 ? 2 : 1) : 0}%`;
 /** The bench page is long, so it shows one kind at a time. */
 type BenchTab = "pair" | "recipe" | "trick";
 const BENCH: [BenchTab, string, string, string][] = [["pair", "Guns", "word:bench", "Two guns in one"], ["recipe", "Recipes", "word:junk", "Two pieces of junk on one gun"], ["trick", "Tricks", "word:tricks", "Clever kills that have a name"]];
+/** the gun whose pairs are on show: 210 of them on one page is too many to look through */
+let gun: WeaponId | "" = "", gunAt = 0;
+const inPair = (e: Entry, w: string) => HYBRID[e.id].body === w || HYBRID[e.id].with === w;
 let bench: BenchTab = "pair", from: "profile" | "depot" = "profile";
 let open: PageId = "foes"; const chosen = new Map<PageId, string>(); let fresh = new Set<string>();
 /** The entry worth looking at first: a waiting stamp, else the one closest to its next. */
@@ -76,12 +79,18 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
       h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, look(e, 62)), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
   };
   const group = (kinds: Entry["kind"][], cls = "") => h("div.bgrid", { class: cls }, ENTRIES.filter((e) => e.page === open && kinds.includes(e.kind)).map(cell));
+  /** pick a gun, see its twenty pairs, the same gun twice first */
+  const pairs = (on: Entry) => {
+    const all = ENTRIES.filter((e) => e.kind === "pair"); if (!gun || (on.kind === "pair" && !inPair(on, gun))) gun = on.kind === "pair" ? HYBRID[on.id].body : "nailer"; const g = gun, mine = all.filter((e) => inPair(e, g)).sort((a, b) => +(HYBRID[b.id].body === HYBRID[b.id].with) - +(HYBRID[a.id].body === HYBRID[a.id].with));
+    const row = h("div.gunpick", { role: "group", "aria-label": "Pairs with" }, WEAPON_IDS.map((w) => { const l = all.filter((e) => inPair(e, w)), got = l.filter((e) => standing(s, e).known).length, wait = l.some((e) => { const t = standing(s, e); return t.reached > t.paid; }); return h("button", { "aria-pressed": String(w === g), "aria-label": `${WEAPONS[w].name}, ${got} of ${l.length} pairs made${wait ? ", a new stamp is ready" : ""}`, class: w === g ? "sel" : "", onclick: () => { gunAt = row.scrollLeft; gun = w; const first = l.find((e) => standing(s, e).known) ?? l[0]; chosen.set("bench", first.key); redo(); } }, art(w, 44), h("small", null, got), wait && h("span.dot")); }));
+    queueMicrotask(() => { row.scrollLeft = gunAt; }); return [row, h("h3.pairsof", null, `${WEAPONS[g].name} and another`), h("div.bgrid", null, mine.map(cell))];
+  };
   const pageBody = () => {
     if (open === "foes") return [group(["foe"]), h("h2", null, "At the end of the line"), group(["boss"])];
     if (open === "places") return [group(["place"], "wide"), h("h2", null, "Streets"), BIOMES.map((b) => streets(app, b.id))];
     if (open === "street") return group(["street"]);
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
-    if (open === "bench") { const mine = (k: BenchTab) => ENTRIES.filter((e) => e.kind === k), b = BENCH.find((x) => x[0] === bench)!; return [h("div.seg.benchseg", { role: "group", "aria-label": "Show" }, BENCH.map(([k, name]) => { const l = mine(k), got = l.filter((e) => standing(s, e).known).length; return h("button", { "aria-pressed": String(k === bench), class: k === bench ? "sel" : "", onclick: () => { bench = k; chosen.delete("bench"); redo(); } }, name, h("small", null, `${got} of ${l.length}`)); })), h("h2.withq", null, b[3], mark(b[2])), group([bench])]; }
+    if (open === "bench") { const mine = (k: BenchTab) => ENTRIES.filter((e) => e.kind === k), b = BENCH.find((x) => x[0] === bench)!; return [h("div.seg.benchseg", { role: "group", "aria-label": "Show" }, BENCH.map(([k, name]) => { const l = mine(k), got = l.filter((e) => standing(s, e).known).length; return h("button", { "aria-pressed": String(k === bench), class: k === bench ? "sel" : "", onclick: () => { bench = k; chosen.delete("bench"); redo(); } }, name, h("small", null, `${got} of ${l.length}`)); })), h("h2.withq", null, b[3], mark(b[2])), bench === "pair" ? pairs(sel) : group([bench])]; }
     return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2.withq", null, FAMILIES[f].name, mark(`chime:${f}`)), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
   };
   const held = stampsHeld(s, open), tip1 = nextStamp(app, open);

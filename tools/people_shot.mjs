@@ -1,8 +1,8 @@
 // Contact sheets of the cast, drawn by the game's own code.
 // Usage: xvfb-run -a -s "-ac -screen 0 1280x1024x24" node tools/people_shot.mjs OUT.png MODE [names|clips...]
-//   MODE close: big, front and back. game: camera height used in play. clip NAME clip...: frames through clips. crowd: a mixed crowd
+//   MODE close: big, front and back. row: side by side. game: camera height used in play. clip NAME clip...: frames through clips. crowd: a mixed crowd
 //   bench [150]: draw calls, triangles and milliseconds a frame for a crowd of that many, no picture. LOWQ=1 uses the material for slow phones, NEAR=8 the full models within 8 m
-//   TURN=0.6 turns the head in face mode, radians. NIGHT=1 lights the sheet like the darkest street. LO=1 forces the light meshes
+//   PAD=1 puts the padded clothes on in close and face mode. TURN=0.6 turns the head in face mode, radians. NIGHT=1 lights the sheet like the darkest street. LO=1 forces the light meshes
 import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module"; import { pathToFileURL } from "node:url";
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const T = createRequire("/home/user/tools/gl/package.json");
@@ -21,6 +21,7 @@ const all = Object.keys(json.meshes).filter((k) => !k.endsWith("_lo"));
 
 // a stand-in rifle to check the grip
 const rifle = new THREE.Group(); { const m = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.5, metalness: 0.4 }); const a = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.5), m); a.position.z = 0.15; const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 8), m); b.rotation.x = Math.PI / 2; b.position.set(0, 0.02, 0.55); rifle.add(a, b); rifle.traverse((o) => (o.castShadow = true)); rifle.matrixAutoUpdate = false; }
+const PAD = process.env.PAD ? { pad: { coat: true, boots: true } } : {};
 const gun = (c, n, clip, t, tw) => { rifle.visible = clip === "aim"; if (rifle.visible) { c.handMatrix(n, clip, t, 10, rifle.matrix, tw); rifle.matrixWorldNeedsUpdate = true; } };
 let W = 1500, H = 1000;
 let cells = []; // {draw(crowd), cam, x,y,w,h}
@@ -28,10 +29,13 @@ const persp = (d, h, look, fov = 26, yaw = 0) => (asp) => { const c = new THREE.
 if (mode === "close") {
   const n = rest.length ? rest : all, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = Math.floor(cw * 0.82);
   W = cw * cols; H = ch * rows;
-  n.forEach((k, i) => { const m = json.meshes[k], h = Math.max(m.max[1], (m.max[0] - m.min[0]) * 0.8), sp = Math.max(0.55, (m.max[0] - m.min[0]) * 0.55); cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(h * 2.75, h * 0.95, h * 0.47), draw: (c) => { c.add(k, -sp, 0, 0, 0.45, "idle", 0.4, { tint: 0x9aa7b0 }); c.add(k, sp, 0, 0, Math.PI + 0.45, "idle", 0.4, { tint: 0xb09a86 }); } }); });
+  n.forEach((k, i) => { const m = json.meshes[k], h = Math.max(m.max[1], (m.max[0] - m.min[0]) * 0.8), sp = Math.max(0.55, (m.max[0] - m.min[0]) * 0.55); cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(h * 2.75, h * 0.95, h * 0.47), draw: (c) => { c.add(k, -sp, 0, 0, 0.45, "idle", 0.4, { tint: 0x9aa7b0, ...PAD }); c.add(k, sp, 0, 0, Math.PI + 0.45, "idle", 0.4, { tint: 0xb09a86, ...PAD }); } }); });
 } else if (mode === "rest" || mode === "face") {
   const n = rest, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = cw; W = cw * cols; H = ch * rows;
-  n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, +(process.env.TURN ?? 0.35), "idle", 0, {}) }); });
+  n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, +(process.env.TURN ?? 0.35), "idle", 0, PAD) }); });
+} else if (mode === "row") {
+  const n = rest.length ? rest : ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass", "button"], w = 1.02; W = 1900; H = 500;
+  cells.push({ x: 0, y: 0, w: W, h: H, cam: persp(16, 2.4, 1.08, 10.4), draw: (c) => n.forEach((k, i) => c.add(k, (i - (n.length - 1) / 2) * w * 0.95 * (k === "button" ? 0.96 : 1), 0, 0, 0.3, "idle", 0.4 + i * 0.5, PAD)) });
 } else if (mode === "clip") {
   const [name, ...cl] = rest, F = 8, rows = cl.length, cw = 190, ch = 210; W = cw * F; H = ch * rows;
   const h = Math.max(1.1, json.meshes[name].max[1]);
@@ -40,7 +44,7 @@ if (mode === "close") {
   const cam = (asp) => { const c = new THREE.PerspectiveCamera(32, asp, 0.1, 100), a = 55 * Math.PI / 180; c.position.set(0, Math.sin(a) * 15, Math.cos(a) * 15); c.lookAt(0, 0.6, 0); return c; };
   W = mode === "game" ? 1500 : 1000; H = mode === "game" ? 900 : 1100;
   cells.push({ x: 0, y: 0, w: W, h: H, cam, draw: (c) => {
-    if (mode === "game") { const n = rest.length ? rest : all, cols = 8; n.forEach((k, i) => { const r = Math.floor(i / cols); c.add(k, (i % cols - 3.5) * 1.85, 0, (r - 1) * 2.5, 0.5, json.meshes[k].joints && k === "low" ? "crawl" : ["mara", "wren", "odell", "ash"].includes(k) ? "run" : "walk", 0.2 + i * 0.13, { tint: [0x8fa0a8, 0xa89a86, 0x7f8f7a, 0x9a8088][i % 4] }); }); }
+    if (mode === "game") { const n = rest.length ? rest : all, cols = 8; n.forEach((k, i) => { const r = Math.floor(i / cols); c.add(k, (i % cols - 3.5) * 1.85, 0, (r - 1) * 2.5, 0.5, json.meshes[k].joints && k === "low" ? "crawl" : ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass", "button"].includes(k) ? "run" : "walk", 0.2 + i * 0.13, { tint: [0x8fa0a8, 0xa89a86, 0x7f8f7a, 0x9a8088][i % 4] }); }); }
     else { let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; const pool = rest.length ? rest : ["drifter_a", "drifter_b", "drifter_c", "drifter_a", "drifter_b", "drifter_c", "skitter", "blister", "listener", "slab", "gob", "crier"].filter((k) => k in json.meshes);
       for (let i = 0; i < 70; i++) { const a = rnd() * 6.28, r = 1.7 + rnd() * 4.4, x = Math.cos(a) * r, z = Math.sin(a) * r; const k = pool[Math.floor(rnd() * pool.length)]; c.add(k, x, 0, z, Math.atan2(-x, -z), i % 9 === 0 ? "fall" : i % 5 === 0 ? "strike" : "walk", rnd() * 2, { tint: [0x8fa0a8, 0xa89a86, 0x7f8f7a, 0x9a8088, 0x76818c][i % 5], burn: i % 13 === 0 ? 1 : 0, flash: i % 17 === 0 ? 1 : 0, scale: 0.94 + rnd() * 0.14 }); }
       c.add("mara", 0, 0, 0, 0.6, "run", 0.2, { upper: "aim", timeU: 0, twist: 0.4 }); }

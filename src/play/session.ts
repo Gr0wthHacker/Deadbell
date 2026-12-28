@@ -1,4 +1,5 @@
 /** Plays one zone from the first step to the tram, and hands back the result and the input record. */
+import { AT_SPOT } from "../core/arms";
 import { ACT_NONE, hearers, target } from "./guide";
 import type { ZoneConfig, ZoneResult } from "../core/contract";
 import { twistOf } from "../core/levels";
@@ -15,6 +16,7 @@ import { Controls } from "./input";
 import { Hud } from "./hud";
 import { atRisk, pauseSheet, resultSheet, why } from "./sheets";
 import { Sounds } from "./sound";
+import { lordSound } from "../render/lordfx";
 import type { Choice } from "./marks";
 import { area, Picker, spots, type Spot } from "./targets";
 import { Reticle } from "./reticle";
@@ -35,8 +37,8 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     const closest = (r: number, a: number | null, wide: number) => { let best: number | null = null, bv = 1e9; sim.near(sim.x, sim.y, r, (f, d2) => { const t = Math.atan2(f.y - sim.y, f.x - sim.x); let o = 0; if (a !== null) { o = t - a; o = Math.abs(o - Math.PI * 2 * Math.round(o / (Math.PI * 2))); if (o > wide) return; } const v = Math.sqrt(d2) + o * 14 + (f.st === St.sleep ? 3 : 0); if (v < bv && sim.los(sim.x, sim.y, f.x, f.y)) { bv = v; best = t; } }); return best; };
     ctl.nearest = () => closest(ctl.range(), null, 0) ?? sim.face; ctl.help = (a) => closest(ctl.range(), a, 0.2) ?? a;
     // the switches in Settings, and the device's own wish for less motion
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; view.shakeOn = !set.shake ? 0 : calm ? 0.25 : 1; view.flashOn = set.flashes; view.resizeTo(); root.classList.toggle("soft", !set.flashes);
-    try { view.setZone(sim); } catch (e) { ctl.dispose(); hud.dispose(); throw e; } hud.start(sim); snd.start(sim); ctl.onFirst = () => audio.unlock();
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; view.shakeOn = !set.shake ? 0 : calm ? 0.25 : 1; view.flashOn = set.flashes; view.lord.calm = set.reduced || !set.motion || calm; view.resizeTo(); root.classList.toggle("soft", !set.flashes);
+    try { view.setZone(sim); } catch (e) { ctl.dispose(); hud.dispose(); throw e; } hud.start(sim); snd.start(sim); if (view.lord.arrived) lordSound(audio, view.lord.set); ctl.onFirst = () => audio.unlock();
     // watching: the record plays instead of the player
     let speed = 1, wait = 0, quit = false; const tape = d.watch ? readInputs(d.watch.inputs) : null, feed = tape ? (): import("../core/contract").Input => { const v = tape.next(); if (v.done) { quit = true; return NO_INPUT; } return v.value; } : d.auto;
     if (d.watch) { root.classList.add("watching"); ctl.enabled = false; const sp = h("button.wsp", { "aria-label": "Speed", onclick: () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; sp.textContent = `${speed}x`; } }, "1x"); root.append(h("div.watchbar", null, ic("replay", 20), h("b", null, d.watch.title), sp, h("button.wst", { onclick: () => { quit = true; } }, "Stop"))); }
@@ -84,7 +86,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
         case "kill": downs.push(now); while (downs[0] < now - 0.3) downs.shift(); ret.hit(e.r !== 1); if (e.r !== 1 && performance.now() - thud >= 100) { thud = performance.now(); buzz(8); } if (downs.length >= 8 && now - beatAt > 4 && !hud.still) { beatAt = now; slowFor = SLOW; downs = []; snd.drop(); view.punch(0.09); buzz([20, 50, 70]); } break;
         case "hit": if (e.k === "shot" || e.k === "volt") ret.hit(false); break;
         case "blast": case "crash": { const by = Math.hypot(e.x! - sim.x, e.y! - sim.y); hold(by < 11 ? 0.085 : 0.03); buzz(by < 6 ? 70 : by < 13 ? 45 : 20); break; }
-        case "fire": if (e.k === "scattergun" || e.k === "thumper") buzz(16); break; case "toll": hold(0.12); buzz([50, 40, 90]); break; case "trick": hold(0.045); buzz([15, 30, 25]); break; case "hordein": buzz([30, 30, 30, 30, 60]); break; case "kick": buzz(15); break;
+        case "fire": if (e.k === "scattergun" || e.k === "thumper" || e.k === "kegler" || e.k === "harpoon" || e.k === "tramdoor") buzz(16); else if (e.k === "spiker") buzz(34); break; case "toll": hold(0.12); buzz([50, 40, 90]); break; case "trick": hold(0.045); buzz([15, 30, 25]); break; case "hordein": buzz([30, 30, 30, 30, 60]); break; case "kick": buzz(15); break;
         case "hurt": if ((e.n ?? 0) > 12) hold(0.05); buzz(Math.min(90, Math.round(20 + 2 * (e.n ?? 5)))); break; case "dodge": hold(0.06); buzz(15); break; case "takedown": hold(0.075); buzz(26); break; case "stir": case "bossdown": buzz([30, 40, 30]); break; case "ring": buzz(20); break;
         case "dash": buzz(12); break; case "swap": case "took": case "putdown": buzz(18); break; case "scrapped": buzz([12, 25, 12]); break; case "throw": if (e.k === "bell") buzz(10); break; case "reloaded": buzz(12); break;
         case "shatter": hold(0.07); buzz(e.n ? [25, 25, 55] : 35); break; case "encore": if (!hud.still && slowFor <= 0) slowFor = SLOW * 0.6; buzz([15, 35, 15, 35, 40]); break;
@@ -132,7 +134,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
         if (!off) view.aim = { x: o.x, y: o.y, r: bell ? 0.9 : reach, reach, arc: true, faint: !ready, heard, bare: hot, bad: !!view.blast?.bad, max: R, still: a.by === "mouse" || (a.by === "keys" && ctl.mouse.used) }; aimed = { x: off ? sim.x : o.x, y: off ? sim.y - 1 : o.y, n: heard!.size, what: a.what, off, bad: view.blast?.bad ? bad : "" };
       } else { heard = null; spot = null; }
       // an explosive gun shows where it lands and all it covers: where you point, or whoever it shoots at on its own
-      if (!view.aim && !sim.over && !sim.held && !sim.carry && !d.watch) { const w = sim.weapon; if (w.kind === "lob" || w.pop) { const p = ctl.shot, hand = p && (p.held || !ctl.auto) ? p : null, f = hand ? null : ctl.auto ? sim.target() : null, R = ctl.range(), q = hand ? sim.lands(hand.a, (hand.d || 0.75) * R) : f ? sim.lands(Math.atan2(f.y - sim.y, f.x - sim.x), Math.hypot(f.x - sim.x, f.y - sim.y)) : null; if (q) view.blast = { x: q.x, y: q.y, r: q.r, kind: q.k, bad: !!q.bad, a: (sim.reload > 0 ? 0.4 : hand?.held ? 0.95 : 0.7) * (q.k === "pop" ? 0.7 : 1) }; } }
+      if (!view.aim && !sim.over && !sim.held && !sim.carry && !d.watch) { const w = sim.weapon; if (w.kind === "lob" || w.pop || AT_SPOT.has(w.kind)) { const p = ctl.shot, hand = p && (p.held || !ctl.auto) ? p : null, f = hand || AT_SPOT.has(w.kind) ? null : ctl.auto ? sim.target() : null, R = ctl.range(), q = hand ? sim.lands(hand.a, (hand.d || 0.75) * R) : f ? sim.lands(Math.atan2(f.y - sim.y, f.x - sim.x), Math.hypot(f.x - sim.x, f.y - sim.y)) : null; if (q) view.blast = { x: q.x, y: q.y, r: q.r, kind: q.k, bad: !!q.bad, a: (sim.reload > 0 ? 0.4 : hand?.held ? 0.95 : 0.7) * (q.k === "pop" ? 0.7 : 1) }; } }
       const go = setoff(dt); if (go?.cancel) aimed = { x: sim.x, y: sim.y - 1, n: 0, what: "set", off: true };
       view.render(sim, sim.held || sim.over ? 1 : acc / DT, dt); hud.frame(sim, now, dt, tgt, view, aimed, go); snd.frame(sim, dt); sight(dt);
       if (sim.over && !sheet) { over += dt; if (d.watch) { if (over > 1.6) { stopAll(); root.classList.remove("watching"); done({ result: sim.result(), inputs: "", left: false }); } } else if (sim.over === "left") finish(); else if (over > (sim.over === "cleared" ? 1.1 : 2)) results(); }
