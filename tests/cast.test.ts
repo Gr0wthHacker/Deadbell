@@ -15,10 +15,10 @@ const A = "public/assets/", buf = fs.readFileSync(A + "people.bin"), people: Peo
 const bank = JSON.parse(fs.readFileSync("public/assets/audio/sfx.json", "utf8")), real = new GameAudio(); real.setBank(bank);
 
 describe("the ten Ringers", () => {
-  it("each has a body of 17 bones under 10,000 triangles, its measures and its pictures", () => {
+  it("each has a body of 17 bones under 12,000 triangles, a fine mesh under 40,000 with the same bones, its measures and its pictures", () => {
     expect(Object.keys(BODIES).sort()).toEqual([...RINGER_IDS].sort());
     for (const id of RINGER_IDS) {
-      const m = meshes[id], b = BODIES[id]; expect(m.ni / 3, id).toBeLessThan(10000); expect(m.joints, id).toHaveLength(17); expect(Math.abs(m.max[1] - b.h), id).toBeLessThan(0.03); expect(b.chest[0], id).toBeGreaterThan(Math.abs(m.joints![5][0])); expect(b.head.y, id).toBeGreaterThan(m.joints![4][1]); expect(b.head.top, id).toBeLessThanOrEqual(b.h);
+      const m = meshes[id], b = BODIES[id]; expect(m.ni / 3, id).toBeLessThan(12000); expect(m.joints, id).toHaveLength(17); const f = JSON.parse(fs.readFileSync(`${A}hd/${id}.json`, "utf8")).meshes[id]; expect(f.ni / 3, id).toBeLessThan(40000); expect(f.nv, id).toBeLessThan(30000); expect(f.joints).toEqual(m.joints); expect(fs.statSync(`${A}hd/${id}.bin`).size, id).toBeLessThan(0.95e6); expect(Math.abs(m.max[1] - b.h), id).toBeLessThan(0.03); expect(b.chest[0], id).toBeGreaterThan(Math.abs(m.joints![5][0])); expect(b.head.y, id).toBeGreaterThan(m.joints![4][1]); expect(b.head.top, id).toBeLessThanOrEqual(b.h);
       for (const p of ["face_", "ringer_"]) { expect(hasPic(p + id), id).toBe(true); expect(fs.existsSync(`${A}pic/${p}${id}.webp`), id).toBe(true); }
     }
     expect(fs.statSync(A + "people.bin").size).toBeLessThan(10.3e6);

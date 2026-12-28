@@ -1,5 +1,6 @@
 """Six more Ringers: Juno, Bram, Tilda, Hollis, Vesper and Cass, and Button the tin dog."""
 from cast import *  # noqa
+import looks
 from cast import BUILD, person  # noqa
 
 TAU = 2 * math.pi
@@ -68,26 +69,7 @@ def juno():
     J = skel(1.6, sh=0.16, hip=0.095, neck=0.078); UP = 0.07; J[:, 1] += UP
     c = Figure("juno", J); PINK, YEL, k = "#e23f74", "#f4c33c", 1.18; pink, dark = cloth_tone(PINK, low=0.1, var=0.06), cloth_tone("#2b3550", low=0.3)
     ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#98674a", k, iris="#6a3f1a", lips="#89523f", hair="#20120e", brows="#1a0e0b", w=1.02, jaw=0.94, chin=0.94, nose=0.84, nlen=0.9, smile=0.45, smirk=0.7, full=1.0, cheek=1.18, lids=(0.0128, 0.0082), tilt=0.1, bshape=(0.0, 0.004, 0.002), bthick=1.1, fine=0.365, lift=1.0, blush=0.8, hairline=0.06, gaze=(-0.08, 0.05), proj=0.85, wing=1.12, bridge=0.95, tip=0.98, ew=1.14, uneven=0.0024, sunk=0.0, eye=0.0232, mw=0.0268)
-    h, P = f.c, f.P; H = "#2a1712"
-    # hair combed up from the brow and nape into two round puffs
-    B = [P(s * 0.066, 0.112, -0.022) for s in (1, -1)]
-    for i in range(17):
-        a = (i + 0.5) / 17 * TAU; s = 1 if math.sin(a) > 0 else -1; e = P(s * 0.05, 0.108, -0.022); fr = math.cos(a)
-        y0 = 0.062 + 0.012 * max(0, fr) if fr > 0.25 else 0.03 - 0.055 * max(0, -fr); p0 = P(math.sin(a) * 0.07, y0 - 0.004, math.cos(a) * 0.084 - 0.012); m = P(math.sin(a) * 0.083, y0 * 0.55 + 0.045, math.cos(a) * 0.095 - 0.012)
-        lock(c, [p0, m, e], 0.02 * k, 0.01, H, "head", n=5, out=P(0, 0.03, -0.012), k=1.0 + 0.3 * (i % 2), root=0.2, tip=0.7)
-    lock(c, [P(-0.002, 0.078, 0.086), P(-0.03, 0.05, 0.099), P(-0.05, 0.03, 0.086), P(-0.047, 0.012, 0.081)], 0.009, 0.006, H, "head", n=6, out=h, k=1.6, tip=0.1); lock(c, [P(0.006, 0.078, 0.086), P(0.035, 0.056, 0.096), P(0.056, 0.032, 0.08)], 0.008, 0.005, H, "head", n=5, out=h, k=1.5, tip=0.1)
-    for s, b in zip((1, -1), B):
-        o = b + V([s * 0.066, 0.05, -0.012]); fz = lambda p, o=o: 0.012 * np.sin(p[:, 0] * 105 + np.sin(p[:, 1] * 90) * 1.4) * np.sin(p[:, 1] * 100 + 1) * np.sin(p[:, 2] * 97 + 2) - 0.008 * vnoise(p, 46, 3)
-        q = len(c.parts); c.blob(disp(ell(o, (0.083, 0.079, 0.081)), fz), 205, "#2a1712", (4,), vox=0.0115, smooth=0, kind="fur", rough=0.8, crease=110)
-        p = c.parts[q]; r = np.linalg.norm(p["v"] - o, axis=1); p["c"] = np.clip(hexc("#3a2019") * (0.45 + 1.3 * ss(0.068, 0.086, r))[:, None] + hexc("#6a3b24") * (0.35 * ss(0.0, 0.08, p["v"][:, 1] - o[1]))[:, None], 0, 1)
-        d = (o - b) / np.linalg.norm(o - b); pipe(c, [b + d * -0.012, b + d * 0.004, b + d * 0.02], [0.03, 0.037, 0.031], YEL, "head", seg=9, caps=(False, False), kind="cloth", crease=60)
-        for q in (1, -1): ribbon(c, [b, b + V([s * 0.03 * (q > 0) - s * 0.004, -0.02, -0.034]), b + V([s * 0.02 + s * q * 0.012, -0.075, -0.045]), b + V([s * 0.026 + s * q * 0.022, -0.12, -0.052])], [0.006, 0.013, 0.013, 0.007], 0.003, YEL, (3, 4), n=6, ref=h, kind="cloth")
-    # headset: band, two cups, a thin arm to the lips
-    A = np.linspace(-1.5, 1.5, 10); ribbon(c, [P(math.sin(a) * 0.096, 0.008 + math.cos(a) * 0.122, 0.018) for a in A], 0.0095, 0.006, "#f3ead2", "head", ref=P(0, 0.0, 0.018), kind="plain", rough=0.35)
-    for s in (1, -1):
-        c.lathe([(0.001, 0.02), (0.015, 0.02), (0.018, 0.016), (0.028, 0.014), (0.031, 0.006), (0.029, -0.012)], lambda v: np.where((np.linalg.norm(v - P(s * 0.112, 0.002, 0.008), axis=1) < 0.021)[:, None], hexc("#5ed0c8"), hexc(YEL)), "head", P(s * 0.094, 0.002, 0.008), (0, 0, -90 * s), 9, rough=0.35, kind="plain", crease=40)
-    pipe(c, [P(-0.1, -0.012, 0.02), P(-0.092, -0.052, 0.06), P(-0.05, -0.073, 0.099)], [0.0028, 0.0024], "#3a3a44", "head", seg=4, n=6, metal=0.4, rough=0.4); c.blob(ell(P(-0.046, -0.073, 0.102), (0.011, 0.0085, 0.0085)), 30, "#22222a", "head", vox=0.005, kind="knit", crease=120)
+    f = looks.juno(c); h, P = f.c, f.P
     # shirt with stripes, then a short jacket
     w, d = 0.168, 0.118
     prof = [(ny + 0.01, 0.066, 0.064, 0), (sy + 0.03, w * 0.66, d * 0.74, -0.008), (sy - 0.02, w * 0.94, d * 0.95, 0), (cy, w * 0.93, d * 1.04, 0.008), (my + 0.02, 0.134, d * 0.94, 0.004), (hy + 0.03, 0.142, d * 1.0, 0), (hy - 0.05, 0.158, d * 1.1, -0.004), (hy - 0.1, 0.12, d * 0.85, 0)]
@@ -100,13 +82,6 @@ def juno():
     sheet(c, G, np.clip(C, 0, 1), "torso", closed=True, thick=0.008, inner="#8a1f45", back=(-4, -1), kind="cloth", crease=78, rough=0.6)
     for i in range(6): q, N = on_grid(G, T, None, 0.0, sy - 0.02 - i * 0.043, 0.002); c.box(q, [0.017, 0.012, 0.006], GOLD, "torso_noarm", bevel=0, metal=0.7, rough=0.3, kind="metal")
     fold_collar(c, ((0.092, 0.0, 0), (0.1, 0.045, 0), (0.11, 0.052, 0.1), (0.132, 0.022, 0.7), (0.138, 0.0, 1)), cloth_tone(YEL, low=0), gap=0.36, drop=0.04, n=13, edge=1.1)
-    # tram tickets sewn along the hem and cuffs
-    TC = ["#f7eed8", "#5ed0c8", "#f7eed8", YEL]
-    for i in range(14):
-        a = -math.pi + (i + 0.5) * TAU / 14
-        if abs(a) < 0.15: continue
-        q, N = on_grid(G, T, None, a, jh - 0.012, 0.006); ry = math.degrees(math.atan2(N[0], N[2])); c.box(q + V([0, -0.024, 0]), [0.034, 0.058, 0.0035], TC[i % 4], "torso_noarm", (0, ry, 7 * (-1) ** i), 0, kind="plain", rough=0.9)
-        if i % 4 != 3: c.box(q + V([N[0], 0, N[2]]) * 0.0024 + V([0, -0.03, 0]), [0.024, 0.009, 0.003], PINK, "torso_noarm", (0, ry, 7 * (-1) ** i), 0)
     # a winged letter on the back
     e = lambda x, y, o: on_grid(G, T, None, math.pi - x / 0.135 if x >= 0 else -math.pi - x / 0.135, cy + 0.045 + y, o)[0]
     R = [[e(x, y, 0.007) for x in np.linspace(-0.05, 0.05, 5)] for y in (0.033, 0.0, -0.033)]; sheet(c, R, "#fff6e0", "torso_noarm", thick=0.006, back=(0, -1), ref=[0, cy, 0], wear=0, kind="cloth", crease=50)
@@ -118,7 +93,6 @@ def juno():
         arms(c, s, (0.073, 0.064, 0.053), pink, to=0.84, gather=0.006, rough=0.6)
         for t, w_, col in ((0.52, 0.062, '#f7eed8'), (0.74, 0.026, YEL)): pipe(c, [a_ + ax * t - ax / np.linalg.norm(ax) * w_ * 0.5, a_ + ax * t - ax / np.linalg.norm(ax) * (w_ * 0.5 - 0.003), a_ + ax * t + ax / np.linalg.norm(ax) * (w_ * 0.5 - 0.003), a_ + ax * t + ax / np.linalg.norm(ax) * w_ * 0.5], [0.066, 0.0725, 0.0715, 0.065], col, o_ := (5 if s > 0 else 8), seg=11, caps=(False, False), kind='cloth', crease=50)
         cuffs(c, s, 0.05, cloth_tone(YEL, low=0), l=0.045, to=0.92, flare=1.02); m, dd, o = wrist(J, s, 0.86); x, z, _ = path_frames(np.array([m, m + dd]))
-        for i in range(5): q = -1.9 + i * 0.95; n = x[0] * math.sin(q) * s + z[0] * math.cos(q); M = frame_to(n, -dd); c.box(m + n * 0.06 + dd * 0.012, [0.024, 0.036, 0.003], lambda v, i=i: np.tile(hexc(TC[i % 4]), (len(v), 1)), o, (0, math.degrees(math.atan2(n[0], n[2])), s * 24), 0, kind="plain")
         Q = hands(c, s, "#98674a", 1.1, glove=False, nails="#d0a592"); pipe(c, [Q(-0.025, 0, 0), Q(0.0, 0, -0.002), Q(0.036, 0.001, -0.0125), Q(0.066, 0.0, -0.0225)], [(0.03, 0.034), (0.034, 0.038), (0.0225, 0.0495), (0.0215, 0.0525)], "#2b3550", o + 1, seg=9, caps=(False, False), kind="leather", crease=60)
         lg = 11 if s > 0 else 14; L = hexc("#2b3550"); ST = hexc(YEL)
         legs_(c, s, (0.088, 0.066, 0.05), dark, to=0.62, amp=0.7)
@@ -160,44 +134,21 @@ def bram():
 
     def coat(v):
         n = 0.65 * vnoise(v, 7, 1) + 0.35 * vnoise(v, 22, 3); q = hexc(MOSS) * (0.9 + 0.22 * n)[:, None]
-        t = ss(0.62, 0.36, v[:, 1] + 0.22 * (vnoise(v, 9, 5) - 0.5) + 0.07 * (vnoise(v, 38, 6) - 0.5)) * 0.88; return q * (1 - t[:, None]) + hexc("#5a432c") * (0.8 + 0.45 * vnoise(v, 28, 8))[:, None] * t[:, None]
-    f = face(c, "#d8a98c", k, iris="#4f7d8c", lips="#b47c6c", hair="#b98a4c", brows="#a87434", w=1.12, jaw=1.2, chin=1.1, cheek=1.22, nose=1.16, nlen=0.96, brow=1.05, smile=0.7, full=0.7, mw=0.026, lids=(0.0092, 0.0066), tilt=-0.16, bshape=(0.0075, 0.0035, -0.0055), bthick=1.75, blush=1.1, fine=0.33, age=0.35, lift=1.0, eye=0.0205, proj=0.8, wing=1.2, bridge=1.3, bend=-0.003, tip=1.1, square=1.0, uneven=0.002, scars=(((0.05, -0.012), (0.056, -0.024), (0.056, -0.036)),))
-    h, P = f.c, f.P; H = "#c08a48"; mid = h + V([0, 0, -0.02])
-    # hair to the collar
-    for i in range(11):
-        a = math.radians(84 + 192 * i / 10); q = lambda y, r: P(math.sin(a) * 0.096 * r, y, math.cos(a) * 0.106 * r - 0.012)
-        lock(c, [q(0.07, 0.98), q(0.02, 1.1), q(-0.045, 1.13), q(-0.09 - 0.012 * (i % 3), 1.04), q(-0.118 - 0.014 * (i % 2), 1.16)], 0.036, 0.015, H, "head", n=5, out=mid, k=0.86 + 0.14 * (i % 3), root=0.9, tip=0.1)
-    # a broad beard in three layers, two plaits down the middle
-    for ly, n, ln, wd in ((0, 7, 0.085, 0.042), (1, 10, 0.088, 0.0255), (2, 8, 0.078, 0.02)):
-        for i in range(n):
-            u = (i / (n - 1)) * 2 - 1; a = u * (1.42 - 0.25 * ly); q = abs(u); y0 = [-0.016 - 0.055 * (1 - q ** 2.2), -0.034 - 0.047 * (1 - q ** 2), -0.056 - 0.026 * (1 - q ** 2)][ly]
-            d = V([math.sin(a), 0, math.cos(a)]); p0 = (f.on(d[0], (y0 + 0.012) / 0.09, d[2], -0.002) - h) / k; L = ln * (0.72 + 0.7 * (1 - q)) * (1 + 0.14 * math.sin(i * 2.7 + ly)); ou = V([d[0] * 1.0, 0, 0.75 * d[2] + 0.2]); g = 0.009 + 0.009 * ly; w_ = 0.005 * math.sin(i * 1.9 + ly)
-            lock(c, [P(*x) for x in (p0, p0 + ou * (g + 0.01) + V([w_, -L * 0.35, 0]), p0 + ou * (g + 0.012) + V([-p0[0] * 0.05 + w_, -L * 0.8, 0.002]), p0 + ou * g * 0.7 + V([-p0[0] * 0.3 - w_, -L * 1.18, 0.0]))], wd * k, 0.0125 * k, "#c8924c", (3, 4), n=5, out=h + V([0, -0.06, 0.0]), k=[0.72, 0.95, 1.12][ly] + 0.08 * (i % 2), root=0.75, tip=0.1)
-    for s in (1, -1):
-        for j in range(4): y = -0.118 - j * 0.026; c.blob(ell(P(s * 0.021 + 0.003 * (-1) ** j, y, 0.112 - j * 0.001), V([0.017 - j * 0.0012, 0.0165, 0.0135]) * k, (0, 0, 28 * (-1) ** j)), 34, hexc("#d6a055") * (1.0 + 0.1 * (j % 2)), (3, 4), vox=0.0105, kind="hair", crease=120)
-        pipe(c, [P(s * 0.021, -0.208, 0.109), P(s * 0.021, -0.222, 0.109)], [0.013, 0.013], BRONZE, (3, 4), seg=7, kind="metal", metal=0.7, rough=0.3); lock(c, [P(s * 0.021, -0.22, 0.109), P(s * 0.022, -0.236, 0.111), P(s * 0.02, -0.256, 0.107)], 0.014, 0.011, "#d6a055", (3, 4), n=4, out=h)
-        lock(c, [P(s * 0.001, -0.041, 0.106), P(s * 0.022, -0.044, 0.108), P(s * 0.043, -0.058, 0.098), P(s * 0.058, -0.085, 0.088)], 0.0155, 0.0135, "#d6a055", "head", n=7, out=h, k=1.12, root=0.7, tip=0.1); lock(c, [P(s * 0.001, -0.038, 0.109), P(s * 0.02, -0.04, 0.112), P(s * 0.036, -0.05, 0.105)], 0.009, 0.007, "#d6a055", "head", n=4, out=h, k=1.3, tip=0.1)
-    # a wide felt hat, dented and drooping, with a daisy in the band
-    T = np.linspace(0, TAU, 17, endpoint=False); tl = rotm(-6, 0, -3).T; t0 = P(0, 0.074, -0.01); G = []; C = []
-    for y, r, m, w in ((-0.012, 0.98, 0.5, 0), (0.0, 1.03, 0.6, 0), (0.0, 1.5, 0.75, 0.6), (-0.004, 1.82, 0.9, 1), (0.005, 1.86, 1.35, 1), (0.012, 1.5, 0.95, 0.6), (0.014, 1.07, 0.7, 0), (0.05, 1.03, 0.95, 0), (0.09, 1.0, 1.0, 0), (0.118, 0.9, 1.15, 0.2), (0.122, 0.72, 1.1, 0.2), (0.106, 0.35, 0.8, 0)):
-        wv = w * (0.014 * np.sin(T * 2 + 0.7) + 0.008 * np.sin(T * 3 + 2) - 0.012 * (r > 1.4) * (r - 1)); G.append(np.stack([np.sin(T) * 0.098 * r * k, (y + wv) * k - (0.012 * np.exp(-((np.cos(T) - 0.6) / 0.4) ** 2) * (y > 0.1)), np.cos(T) * 0.112 * r * k], 1) @ tl + t0); C.append(hexc("#4d3a2a") * m * (0.86 + 0.28 * vnoise(G[-1], 14, 1))[:, None])
-    sheet(c, G, np.clip(C, 0, 1), "head", closed=True, caps=(False, True), kind="cloth", rough=0.9, crease=60, wear=0.4)
-    hb = lambda a, y, o=0.0: V([math.sin(a) * (0.098 * 1.05 * k + o), y * k, math.cos(a) * (0.112 * 1.05 * k + o)]) @ tl + t0
-    A = np.linspace(0, TAU, 18, endpoint=False); sheet(c, [[hb(a, y, o) for a in A] for y, o in ((0.014, 0), (0.017, 0.004), (0.04, 0.003), (0.043, -0.004))], np.repeat(np.array([0.6, 1.1, 1.0, 0.6])[:, None] * hexc("#a8552f"), 18, 0), "head", closed=True, wear=0, kind="cloth", crease=60)
-    q = hb(0.62, 0.044, 0.012); n = V([math.sin(0.62), 0.45, math.cos(0.62)]); star(c, q, n, 0.03, "#fff8ea", "head", k=0.5, h=0.1, pts=9, kind="plain", rough=0.9); star(c, q - n * 0.002, n, 0.034, "#e6dcc4", "head", k=0.5, h=0.1, pts=9, turn=0.35, kind="plain", rough=0.9); button(c, q + n * 0.002, n, 0.011, "head", "#f4b93a", 7); pipe(c, [q - n * 0.004, q + V([-0.012, -0.035, -0.002]), q + V([-0.008, -0.06, -0.006])], [0.0028] * 2, "#5f8a3c", "head", seg=4)
+        t = ss(0.62, 0.36, v[:, 1] + 0.22 * (vnoise(v, 9, 5) - 0.5) + 0.07 * (vnoise(v, 38, 6) - 0.5)) * 0.10; return q * (1 - t[:, None]) + hexc("#5a432c") * (0.8 + 0.45 * vnoise(v, 28, 8))[:, None] * t[:, None]
+    f = looks.bram(c); h, P = f.c, f.P
     # shirt, waistcoat, belly
     prof = [(ny + 0.02, 0.1, 0.095, 0), (sy + 0.03, 0.19, 0.135, -0.008), (sy - 0.03, 0.262, 0.18, 0), (cy, 0.27, 0.2, 0.016), (my, 0.27, 0.218, 0.03), (hy + 0.04, 0.268, 0.21, 0.026), (hy - 0.06, 0.262, 0.2, 0.012), (hy - 0.12, 0.22, 0.16, 0)]
     T = np.linspace(-math.pi, math.pi, 16, endpoint=False); G = shell(None, prof, T, [ny + 0.0, sy - 0.03, my + 0.05, my - 0.03, hy + 0.045, hy + 0.04, hy - 0.04, hy - 0.12]); BG, BT = G, T
     C = cloth_tone("#d8cba8", low=0)(G.reshape(-1, 3)).reshape(G.shape); C[5:] = hexc("#54463a"); sheet(c, G, C, "torso", closed=True, caps=(True, True), kind="cloth", crease=80)
     A = np.linspace(-1.1, 1.1, 11); ac = np.abs(A); top = np.interp(ac, [0, 0.12, 0.6, 1.1], [cy - 0.02, cy, sy, sy]); bot = hy + 0.0 - 0.05 * gauss(ac, 0.32, 0.25)
-    R = np.array([[on_grid(BG, BT, None, a, tp + (bt - tp) * u, 0.017 + 0.004 * math.sin(a * 8 + u * 11) * u)[0] for a, tp, bt in zip(A, top, bot)] for u in np.linspace(0, 1, 8)]); C = cloth_tone("#8a4f34", low=0, var=0.12)(R.reshape(-1, 3)).reshape(R.shape); C[0] *= 0.7; C[-1] *= 0.7; C[:, 5] *= 0.6; sheet(c, R, C, "torso_noarm", thick=0.008, back=(0, -1), kind="cloth", crease=70)
-    for i in range(4): q, N = on_grid(BG, BT, None, 0.075, cy - 0.05 - i * 0.075, 0.016); button(c, q, N, 0.0145, "torso_noarm", "#d8c294")
+    R = np.array([[on_grid(BG, BT, None, a, tp + (bt - tp) * u, 0.028 + 0.003 * math.sin(a * 8 + u * 11) * u)[0] for a, tp, bt in zip(A, top, bot)] for u in np.linspace(0, 1, 8)]); C = cloth_tone("#8a4f34", low=0, var=0.12)(R.reshape(-1, 3)).reshape(R.shape); C[0] *= 0.7; C[-1] *= 0.7; C[:, 5] *= 0.6; sheet(c, R, C, "torso_noarm", thick=0.008, back=(0, -1), kind="cloth", crease=70); c.parts[-1]["keep"] = True
+    for i in range(4): q, N = on_grid(BG, BT, None, 0.075, cy - 0.05 - i * 0.075, 0.029); button(c, q, N, 0.0145, "torso_noarm", "#d8c294")
     # the greatcoat: open in front, wide skirts, mud to the knee
     rr = curve([(ny + 0.01, 0.12, 0.12, -0.01, 0.6), (sy + 0.036, 0.215, 0.155, -0.012, 0.56), (sy - 0.02, 0.3, 0.2, -0.004, 0.58), (sy - 0.12, 0.312, 0.222, 0.004, 0.64), (cy - 0.04, 0.312, 0.236, 0.01, 0.7), (my, 0.31, 0.246, 0.014, 0.66), (hy + 0.03, 0.312, 0.244, 0.01, 0.6), (hy - 0.16, 0.352, 0.28, 0.0, 0.62), (hy - 0.42, 0.4, 0.322, -0.008, 0.68), (hem, 0.43, 0.352, -0.014, 0.74)], 12); n = 21; V_ = np.linspace(0, 1, n); G = []
     for i, (y, rx, rz, zo, g) in enumerate(rr):
         a = g + (TAU - 2 * g) * V_; u = ss(hy + 0.05, hem, y); q = np.sin(a * 7 + 0.4 + 0.7 * np.sin(a * 2)); r_ = 1 + 0.055 * u * np.sign(q) * np.abs(q) ** 0.8 + 0.018 * np.sin(np.abs(a - math.pi) * 6 + y * 40) * gauss(y, sy - 0.15, 0.13) + 0.014 * np.sin(a * 13 + y * 30) * gauss(y, hy + 0.09, 0.07)
         p_ = 2 / 2.3; s_, c_ = np.sin(a), np.cos(a); G.append(np.stack([np.sign(s_) * np.abs(s_) ** p_ * rx * r_, y + (0.02 * np.sin(a * 5) + 0.012 * np.sin(a * 11)) * (i == 11), np.sign(c_) * np.abs(c_) ** p_ * rz * r_ + zo], 1))
-    G = np.array(G); C = coat(G.reshape(-1, 3)).reshape(G.shape); C[:, 0] *= 1.25; C[:, -1] *= 1.25; C[:, 1] *= 0.75; C[:, -2] *= 0.75; C[-1] *= 1.15; sheet(c, G, C, "skirt0.7", thick=0.013, inner="#3b3a28", back=(0, 6, -1), kind="cloth", crease=75, rough=0.95); CG = G
+    G = np.array(G); C = coat(G.reshape(-1, 3)).reshape(G.shape); C[:, 0] *= 1.25; C[:, -1] *= 1.25; C[:, 1] *= 0.75; C[:, -2] *= 0.75; C[-1] = hexc("#7a5a38"); sheet(c, G, C, "skirt0.7", thick=0.013, inner="#3b3a28", back=(0, 6, -1), kind="cloth", crease=75, rough=0.95); CG = G
     A_ = np.linspace(-math.pi, math.pi, 18, endpoint=False); wrap = lambda yy, o: [on_grid(BG, BT, None, a, yy, o)[0] for a in A_]     # belt over it all
     bo = [(0.035, 0.0), (0.032, 0.012), (0, 0.014), (-0.032, 0.012), (-0.035, 0.0)]; R = [[np.array([math.copysign(abs(math.sin(a)) ** p_, math.sin(a)) * (0.318 + o), hy + 0.05 + dy, (1 if math.cos(a) > 0 else -1) * abs(math.cos(a)) ** p_ * (0.25 + o) + 0.012]) for a in A_] for dy, o in bo]; sheet(c, R, np.repeat(np.array([0.5, 0.85, 1.1, 0.85, 0.5])[:, None] * hexc("#5a3820"), 18, 0), "torso", closed=True, wear=0, kind="leather", rough=0.5, crease=45); buckle(c, [0, hy + 0.05, 0.278], (0, 0, 1), 0.085, 0.08, "torso", t=0.007)
     # a cape over the shoulders with a stitched edge, a high collar
@@ -239,38 +190,12 @@ def bram():
 def tilda():
     J = skel(1.4, sh=0.172, hip=0.112, leg=0.47, up=0.25, fo=0.225, neck=0.07)
     c = Figure("tilda", J); k = 1.2; PLUM, TEAL, CREAM, SIL = "#7c3a68", "#2c6f72", "#f0e4c8", "#d5d6dc"; ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#ebcab1", k, iris="#3f6a58", lips="#bd8578", hair="#c8c8cc", brows="#d8d6d6", w=1.06, jaw=0.9, chin=0.86, cheek=1.25, nose=0.94, nlen=0.86, smile=1.0, age=1.15, full=0.7, mw=0.0238, lids=(0.0116, 0.0074), tilt=-0.03, bshape=(0.004, 0.006, 0.001), bthick=1.1, blush=1.2, fine=0.335, hairline=0.07, lift=1.0, eye=0.0222, proj=0.75, wing=1.05, tip=1.1, tipup=0.0015, ew=1.05, uneven=0.0024, sunk=0.3)
-    h, P = f.c, f.P
-    # silver hair drawn up from a side part, a big coil on top
-    top = P(0, 0.118, -0.045)
-    for i in range(17):
-        a = (i + 0.5) / 17 * TAU; fr = math.cos(a); y0 = 0.066 if fr > 0.2 else 0.02 - 0.075 * max(0, -fr); sw = 0.012 * math.sin(i * 1.7)
-        lock(c, [P(math.sin(a) * 0.069, y0 - 0.002, math.cos(a) * 0.082 - 0.01), P(math.sin(a + 0.12) * 0.092, y0 + 0.018, math.cos(a + 0.12) * 0.106 - 0.012), P(math.sin(a + 0.25) * 0.076, 0.085 + sw * 0.4, math.cos(a + 0.25) * 0.078 - 0.022), top + V([math.sin(a + 0.4) * 0.03, 0.0, math.cos(a + 0.4) * 0.03])], 0.027, 0.0145, SIL, "head", n=5, out=P(0, 0.02, -0.015), k=0.82 + 0.13 * (i % 3), root=0.15, tip=0.6)
-    for j, (r, y, n, w) in enumerate(((0.05, 0.012, 7, 0.023), (0.034, 0.045, 5, 0.022))):
-        for i in range(n): a = i / n * TAU + j; q = lambda b, g: top + V([math.sin(b) * r * k * g, y + 0.012 * math.sin((b - a) * 2.2), math.cos(b) * r * k * g]); lock(c, [q(a, 0.7), q(a + 0.45, 1.08), q(a + 0.95, 1.1), q(a + 1.4, 0.72)], w, 0.018, SIL, "head", n=5, out=top + V([0, y - 0.012, 0]), k=0.86 + 0.15 * (i % 3), root=0.5, tip=0.4)
-    lock(c, [top + V([0.012, 0.058, 0.01]), top + V([0.0, 0.074, 0.0]), top + V([-0.02, 0.066, -0.01])], 0.022, 0.02, SIL, "head", n=4, out=top, root=0.5, tip=0.4)
-    for s in (1, -1):   # wisps
-        lock(c, [P(s * 0.076, 0.05, 0.05), P(s * 0.092, 0.014, 0.052), P(s * 0.086, -0.028, 0.05), P(s * 0.094, -0.052, 0.045)], 0.008, 0.006, SIL, "head", n=6, out=h, k=1.05, tip=0.05)
-    # clock hands through the coil: a long one and a short one with a heart
-    for a0, a1, big in ((V([-0.135, 0.005, -0.012]), V([0.155, 0.11, 0.024]), 1), (V([0.115, 0.0, 0.02]), V([-0.105, 0.125, 0.0]), 0)):
-        a, b = top + a0, top + a1; d = (b - a) / np.linalg.norm(b - a); x = np.cross(d, V([0, 0.2, 1.0])); x /= np.linalg.norm(x); pt = lambda u, w: a + (b - a) * u + x * w; pf = [(0, 0.004), (0.55, 0.0055), (0.68, 0.007), (0.78, 0.022 if big else 0.03), (0.86, 0.008), (1.0, 0.0015)] if big else [(0, 0.005), (0.5, 0.0065), (0.66, 0.009), (0.74, 0.034), (0.84, 0.028), (0.9, 0.008), (1.0, 0.0015)]
-        n = np.cross(x, d); n = n if n[2] > 0 else -n; sheet(c, [[pt(u, -w), pt(u, -w * 0.4) + n * 0.003, pt(u, 0) + n * 0.005, pt(u, w * 0.4) + n * 0.003, pt(u, w)] for u, w in pf], "#e8b24e", "head", thick=0.005, inner=0.8, ref=(a + b) / 2 - n, wear=0, kind="metal", metal=0.7, rough=0.28, crease=40); jingle(c, a - d * 0.004, 0.012, "head", col="#e8b24e", seg=6)
-    # spectacles: two round lenses, and three more on little arms
-    def lens(p, n, r, col, t=0.005, em=0.05):
-        M = frame_to(n); p = V(p, float); A = np.linspace(0, TAU, 11, endpoint=False); ring = lambda q, z: [p + M @ V([math.sin(a) * q, math.cos(a) * q, z]) for a in A]
-        sheet(c, [ring(r, -t), ring(r * 1.16, -t * 0.5), ring(r * 1.16, t * 0.6), ring(r, t), ring(r * 0.94, t * 0.3), ring(r * 0.94, -t * 0.5)], "#d89a3e", "head", closed=True, ref=p - M[:, 2] * 0.05, wear=0, kind="metal", metal=0.7, rough=0.28, crease=45)
-        return M
-    for s in (1, -1):
-        g = P(s * 0.0345, 0.003, 0.107); lens(g, (s * 0.16, -0.04, 1), 0.0262 * k, None); pipe(c, [P(s * 0.063, 0.007, 0.101), P(s * 0.087, 0.01, 0.06), P(s * 0.092, 0.006, 0.0)], [0.0028] * 2, "#d89a3e", "head", seg=4, n=5, kind="metal", metal=0.7, rough=0.3)
-    pipe(c, [P(-0.009, 0.007, 0.112), P(0, 0.0115, 0.115), P(0.009, 0.007, 0.112)], [0.0032] * 2, "#d89a3e", "head", seg=4, n=4, kind="metal", metal=0.7, rough=0.3)
-    for p, n, r, col, ho in (((0.064, 0.052, 0.107), (0.35, 0.5, 1), 0.0205, "#5ed8c8", (0.066, 0.012, 0.102)), ((0.098, 0.03, 0.08), (0.8, 0.2, 0.8), 0.0165, "#ffb03c", (0.07, 0.009, 0.098)), ((-0.062, 0.05, 0.105), (-0.3, 0.6, 1), 0.0175, "#e86a8a", (-0.065, 0.012, 0.101))):
-        p = P(*p); M = lens(p, n, r * k, None); A = np.linspace(0, TAU, 12, endpoint=False); cc = [[np.clip(hexc(col) * (0.7 + 0.45 * max(0, math.cos(a - 0.7)) + 0.12 * i), 0, 1) for a in A] for i in range(3)]
-        sheet(c, [[p + M @ V([math.sin(a) * q, math.cos(a) * q, z]) for a in A] for q, z in ((r * k * 0.97, 0.001), (r * k * 0.6, 0.006), (r * k * 0.2, 0.008))], np.array(cc), "head", closed=True, caps=(False, True), ref=p - M[:, 2] * 0.1, wear=0, kind="glass", rough=0.06, emis=0.2, crease=180); pipe(c, [P(*ho), p - M[:, 1] * r * k * 1.1], [0.003] * 2, "#b87a2c", "head", seg=4, kind="metal", metal=0.7)
+    f = looks.tilda(c); h, P = f.c, f.P
     # blouse with a high frilled neck
     w, d = 0.15, 0.114
     prof = [(ny + 0.015, 0.062, 0.06, 0), (sy + 0.03, w * 0.7, d * 0.76, -0.006), (sy - 0.02, w * 0.98, d * 0.98, 0.002), (cy, w * 1.0, d * 1.12, 0.008), (my, 0.15, d * 1.14, 0.01), (hy + 0.03, 0.156, d * 1.18, 0.006), (hy - 0.04, 0.17, 0.142, 0), (hy - 0.08, 0.15, 0.12, 0)]
     T = np.linspace(-math.pi, math.pi, 16, endpoint=False); G = shell(None, prof, T, 8); BG, BT = np.concatenate([G, G[:, :1]], 1), np.append(T, math.pi); sheet(c, G * V([0.985, 1, 0.985]), cloth_tone(CREAM, low=0), "torso", closed=True, caps=(True, True), kind="cloth", crease=80)
-    A = np.linspace(0, TAU, 28, endpoint=False); zg = np.where(np.arange(28) % 2, 1.0, -1.0); R = [[J[3] + V([math.sin(a) * r, y + 0.014 * z_ * g_, math.cos(a) * r * 0.96 + 0.008]) for a, g_ in zip(A, zg)] for r, y, z_ in ((0.058, -0.02, 0), (0.06, 0.018, 0.1), (0.082, 0.026, 0.8), (0.104, 0.024, 1.1))]; sheet(c, R, CREAM, (2, 3), closed=True, thick=0.004, inner=0.8, back=(1, -1), kind="cloth", crease=80, wear=0.8)
+    A = np.linspace(0, TAU, 60, endpoint=False); R = [[J[3] + V([math.sin(a) * r, y + 0.0075 * z_ * math.sin(a * 15), math.cos(a) * r * 0.96 + 0.008]) for a in A] for r, y, z_ in ((0.058, -0.02, 0), (0.0595, 0.016, 0.1), (0.066, 0.026, 0.4), (0.080, 0.030, 0.8), (0.093, 0.027, 1.0))]; sheet(c, R, CREAM, (2, 3), closed=True, thick=0.003, inner=0.85, back=(1, -1), kind="cloth", crease=80, wear=0.8, hd=1)
     cog(c, J[3] + V([0, -0.012, 0.083]), (0, 0.35, 1), 0.026, 0.008, 2, 9, "#e8b24e"); star(c, J[3] + V([0, -0.0095, 0.093]), (0, 0.35, 1), 0.012, "#5ed8c8", 2, k=0.8, h=0.4, pts=4, kind="glass", rough=0.1, emis=0.2)
     # pleated skirt, a petticoat below it
     hem = 0.235; T = np.linspace(-math.pi, math.pi, 32, endpoint=False); pl = np.where(np.arange(32) % 2, 1.0, -1.0)
@@ -283,16 +208,13 @@ def tilda():
     for i in range(4): q, N = on_grid(BG, BT, None, 0.09, cy - 0.035 - i * 0.045, 0.014); button(c, q, N, 0.0105, "torso_noarm", "#e8b24e")
     for s in (1, -1):   # loops of tools over each breast
         patch(c, BG, BT, *sorted((s * 0.34, s * 1.0)), cy - 0.062, cy - 0.022, "#5a2a4c", "torso_noarm", n=(3, 6), lift=0.016, thick=0.005, line=0.75)
-        for i, (col, L, r, hd) in enumerate((("#d84a3a", 0.05, 0.0075, 0), ("#aab2b6", 0.062, 0.005, 1), ("#e8b24e", 0.045, 0.0065, 0), ("#3f8f7a", 0.056, 0.007, 2))):
-            q, N = on_grid(BG, BT, None, s * (0.42 + i * 0.165), cy - 0.045, 0.02); u = V([N[0] * 0.2, 1, N[2] * 0.2]); pipe(c, [q, q + u * L * 0.7, q + u * L], [r, r * 1.1, r * 0.7], col, "torso_noarm", seg=5, kind="metal" if hd == 1 else "plain", metal=0.7 * (hd == 1), rough=0.35)
-            if hd: pipe(c, [q + u * L * 0.95, q + u * (L + 0.026)], [r * 0.55, r * 0.3], "#c6ccd0", "torso_noarm", seg=4, kind="metal", metal=0.8, rough=0.3)
     # pocket watches on chains
     def watch(p, n, r, bd, hands_=(0.6, 2.4)):
         M = frame_to(n); p = V(p, float); A = np.linspace(0, TAU, 12, endpoint=False); G = [[p + M @ V([math.sin(a) * r * q, math.cos(a) * r * q, z * r]) for a in A] for q, z in ((0.6, -0.3), (1.0, -0.12), (1.06, 0.1), (0.94, 0.26), (0.82, 0.24), (0.8, 0.18))]; sheet(c, G, "#e8b24e", bd, closed=True, caps=(True, False), ref=p - M[:, 2] * r * 0.1, wear=0, kind="metal", metal=0.75, rough=0.26, crease=50)
         c.add(np.vstack([p + M[:, 2] * r * 0.2, [p + M @ V([math.sin(a) * r * 0.82, math.cos(a) * r * 0.82, 0.2 * r]) for a in A]]), [(0, 1 + (i + 1) % 12, 1 + i) for i in range(12)], "#fff6e0", bd, rough=0.3, emis=0.25, crease=180)
         for a, L in zip(hands_, (0.62, 0.42)): e = p + M @ V([math.sin(a) * r * L, math.cos(a) * r * L, 0.24 * r]); o = p + M @ V([0, 0, 0.24 * r]); x = M @ V([math.cos(a), -math.sin(a), 0]) * r * 0.07; c.add([o - x, o + x, e], [(0, 1, 2), (0, 2, 1)], "#2a2030", bd, crease=20)
         pipe(c, [p + M[:, 1] * r * 1.0, p + M[:, 1] * r * 1.35], [r * 0.16, r * 0.2], "#e8b24e", bd, seg=5, kind="metal", metal=0.7, rough=0.3)
-    for s, a, y, r in ((1, 0.62, hy - 0.05, 0.036), (-1, 0.95, hy - 0.085, 0.029), (-1, 0.42, hy - 0.03, 0.024)):
+    for s, a, y, r in ((1, 0.62, hy - 0.05, 0.034),):
         N = V([math.sin(s * a), -0.05, math.cos(a)]); q = V([math.sin(s * a) * 0.226, y, math.cos(a) * 0.193]); watch(q, N, r, "skirt0.6", (0.6 + s, 2.4 * a))
         e, _ = on_grid(BG, BT, None, 0.1 * s, my + 0.03 - 0.03 * (r < 0.03), 0.02); m = (q + e) / 2 + V([0, -0.035, 0.028]); pipe(c, [e, m, q + V([0, r * 1.4, 0])], [0.0035] * 2, lambda v: np.clip(hexc("#e8b24e") * (0.7 + 0.45 * (np.arange(len(v)) // 4 % 2))[:, None], 0, 1), "torso_noarm", seg=4, n=9, kind="metal", metal=0.8, rough=0.3)
     # the key in the back: a stem, a collar and a double loop
@@ -312,23 +234,7 @@ def tilda():
 def hollis():
     J = skel(1.98, sh=0.188, hip=0.092, leg=0.54, neck=0.08)
     c = Figure("hollis", J); k = 1.2; SEA, YEL, REF = "#1a4562", "#f0b62e", "#e9f3f0"; oil = cloth_tone(SEA, low=0.0, var=0.12, f=5); ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#bb8c6a", k, iris="#8fb8c0", lips="#a57262", hair="#2b2a2c", brows="#3a3638", w=0.94, jaw=1.02, chin=1.12, cheek=0.94, nose=1.06, nlen=1.2, hump=1.0, brow=1.2, narrow=1.0, smile=0.25, full=0.6, age=0.7, bags=0.5, lids=(0.008, 0.006), tilt=-0.09, bshape=(0.001, 0.0, -0.004), bthick=1.6, blush=0.8, fine=0.4, lift=1.0, gaze=(0.05, 0.02), proj=1.15, wing=1.0, bridge=1.2, bend=0.002, drop=0.006, uneven=0.0028, square=0.5, smirk=0.5)
-    h, P = f.c, f.P; BK, WH = "#2f2d31", "#e4e0da"; mid = h + V([0, 0, -0.02])
-    for i in range(9):   # hair below the cap
-        a = math.radians(80 + 200 * i / 8); q = lambda y, r: P(math.sin(a) * 0.09 * r, y, math.cos(a) * 0.104 * r - 0.012); lock(c, [q(0.04, 0.98), q(-0.01, 1.08), q(-0.055, 1.05), q(-0.082 - 0.012 * (i % 2), 1.12)], 0.034, 0.012, BK, "head", n=5, out=mid, k=1.0 + 0.25 * (i % 2), root=0.9, tip=0.15)
-    # a pointed beard, black at the cheeks with white running down the middle
-    for ly, n, ln, wd in ((0, 8, 0.07, 0.032), (1, 11, 0.085, 0.019), (2, 6, 0.09, 0.016)):
-        for i in range(n):
-            u = (i / (n - 1)) * 2 - 1; a = u * (1.36 - 0.36 * ly); q = abs(u); y0 = [-0.018 - 0.056 * (1 - q ** 2.2), -0.034 - 0.047 * (1 - q ** 2), -0.056 - 0.026 * (1 - q ** 2)][ly]
-            d = V([math.sin(a), 0, math.cos(a)]); p0 = (f.on(d[0], (y0 + 0.012) / 0.09, d[2], -0.002) - h) / k; L = ln * (0.5 + 1.0 * (1 - q) ** 1.3); ou = V([d[0] * 0.55, 0, 0.8 * d[2] + 0.12]); g = 0.006 + 0.007 * ly; w_ = 0.003 * math.sin(i * 1.9 + ly); W_ = (ly == 1 and q < 0.25) or (ly == 2 and q < 0.4)
-            lock(c, [P(*x) for x in (p0, p0 + ou * (g + 0.007) + V([w_, -L * 0.35, 0]), p0 + ou * (g + 0.006) + V([-p0[0] * 0.3 + w_, -L * 0.8, 0.002]), p0 + ou * g * 0.5 + V([-p0[0] * 0.75, -L * 1.25, 0.004]))], wd * k, 0.0115 * k, WH if W_ else BK, (3, 4), n=5, out=h + V([0, -0.06, 0.0]), k=(0.95 if W_ else [0.8, 1.15, 1.5][ly]) + 0.08 * (i % 2), root=0.75, tip=0.06)
-    for s in (1, -1): lock(c, [P(s * 0.001, -0.0425, 0.105), P(s * 0.02, -0.0435, 0.107), P(s * 0.038, -0.056, 0.098), P(s * 0.047, -0.078, 0.09)], 0.0125, 0.0105, BK, "head", n=6, out=h, k=1.5, root=0.7, tip=0.08); lock(c, [P(s * 0.002, -0.04, 0.109), P(s * 0.018, -0.041, 0.111), P(s * 0.033, -0.052, 0.103)], 0.006, 0.0055, WH, "head", n=4, out=h, root=0.7, tip=0.08)
-    # a yellow knit cap with a deep turn-up, slouched back
-    T = np.linspace(0, TAU, 20, endpoint=False); rb = 1 + 0.025 * np.cos(T * 10); G = []; C = []
-    for y, r, m, z in ((0.03, 1.0, 0.5, 0), (0.028, 1.1, 0.9, 0), (0.05, 1.135, 1.05, 0), (0.074, 1.12, 1.1, 0), (0.08, 1.05, 0.55, 0), (0.088, 1.035, 0.9, -0.002), (0.118, 0.98, 1.0, -0.01), (0.146, 0.78, 1.05, -0.024), (0.158, 0.46, 1.1, -0.036), (0.16, 0.12, 1.0, -0.042)):
-        G.append([P(math.sin(t) * 0.093 * r * b, y + 0.013 * math.cos(t) * (y < 0.1) + 0.006, math.cos(t) * 0.109 * r * b - 0.01 + z) for t, b in zip(T, rb)]); C.append(np.outer(m * (0.86 + 0.2 * (np.arange(20) % 2)), hexc(YEL)))
-    sheet(c, G, np.clip(C, 0, 1), "head", closed=True, caps=(False, True), wear=0, kind="knit", rough=0.95, crease=80)
-    c.box(P(0.03, 0.074, 0.122), [0.036, 0.03, 0.005], SEA, "head", (-10, 14, 0), 0, kind="leather"); star(c, P(0.03, 0.074, 0.125), (0.24, 0.17, 1), 0.012, REF, "head", k=0.4, pts=4, kind="plain")
+    f = looks.hollis(c); h, P = f.c, f.P
     # thick sweater under the oilskin
     knit_scarf(c, 0.082, "#e8dcc0", 0.026, wraps=2, y=0.012, seg=12)
     prof = [(ny + 0.015, 0.078, 0.074, 0), (sy + 0.03, 0.135, 0.1, -0.006), (sy - 0.02, 0.18, 0.125, 0), (cy, 0.178, 0.138, 0.008), (my, 0.168, 0.13, 0.006), (hy + 0.03, 0.166, 0.13, 0.004), (hy - 0.05, 0.172, 0.138, 0), (hy - 0.09, 0.14, 0.11, 0)]
@@ -359,7 +265,6 @@ def hollis():
     for i in range(3): a = i * TAU / 3 + 0.9; e = V([math.sin(a), 0, math.cos(a)]); pipe(c, [lp + e * 0.052 + V([0, -0.075, 0]), lp + e * 0.085, lp + e * 0.06 + V([0, 0.072, 0])], [0.006] * 2, BZ, "torso_noarm", seg=4, n=5, kind="metal", metal=0.75, rough=0.3)
     # coil of line and a brass horn at the belt
     o = V([0.225, hy - 0.05, 0.07])
-    for j in range(3): pipe(c, [o + V([0.012 * j, 0.062 * math.cos(a) * (1 + 0.05 * j) - 0.035, 0.05 * math.sin(a)]) for a in np.linspace(0, TAU, 10)], [0.0095] * 2, hexc("#e8703a") * (0.9 + 0.1 * j), (0, 11), seg=4, n=12, kind="knit", caps=(False, False))
     o = V([-0.225, hy - 0.05, 0.075]); pipe(c, [o + V([0.01, 0.06, -0.01]), o + V([0, 0.0, 0]), o + V([-0.012, -0.055, 0.025]), o + V([-0.02, -0.1, 0.06]), o + V([-0.023, -0.118, 0.078])], [0.011, 0.012, 0.017, 0.031, 0.05], "#e0a850", (0, 14), seg=9, kind="metal", metal=0.75, rough=0.27, caps=(True, False), crease=60); jingle(c, o + V([0.02, 0.055, 0.03]), 0.03, (0, 14))
     for s in (1, -1):
         arms(c, s, (0.078, 0.07, 0.056), oil, to=0.84, kind="leather", rough=0.36); cf = cuffs(c, s, 0.057, cloth_tone("#7a5a2a", low=0), l=0.055, to=0.93, flare=1.16, seg=10); m, dd, o = wrist(J, s, 0.5); r_ = 0.066
@@ -373,37 +278,7 @@ def vesper():
     J = skel(1.84, sh=0.172, hip=0.088, leg=0.545, neck=0.088)
     c = Figure("vesper", J); k = 1.16; NIGHT, VIO, GLD, IVO = "#2b3272", "#7a3fb0", "#f0c25a", "#f4eefc"; ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
     nt = lambda v: hexc(NIGHT) * (0.88 + 0.24 * vnoise(v, 7, 1))[:, None]
-    f = face(c, "#a87a62", k, iris="#8a4fd0", lips="#74405a", hair="#1c1638", brows="#241a4a", w=0.9, jaw=0.84, chin=0.8, cheek=1.3, nose=0.88, nlen=1.05, narrow=0.9, smile=0.1, smirk=0.95, full=1.02, lids=(0.0102, 0.0066), tilt=0.16, bshape=(-0.003, 0.006, 0.0085), bthick=0.95, blush=0.5, fine=0.43, lift=1.0, gaze=(-0.1, 0.03), ears=True, lash="#1a1034", proj=0.8, wing=1.02, bridge=1.0, drop=0.006, ew=1.12, uneven=0.0035, sunk=0.6, eye=0.0226, mw=0.0262)
-    h, P = f.c, f.P; HR = "#2a2154"
-    q = c.parts[0]; x, y = q["v"][:, 0] - h[0], q["v"][:, 1] - h[1]; 
-    # one star over the right eye, painted on; a tear of gold under the other
-    def paint(cx, cy_, r, col, pts=5, kk=0.42, turn=0.0, hole=0.0, em=0.0, up=0.0018):
-        A = [turn + i * math.pi / pts for i in range(pts * 2)]; ro = [(math.sin(a) * r * (kk if i % 2 else 1), math.cos(a) * r * (kk if i % 2 else 1)) for i, a in enumerate(A)]; m = pts * 2; vs = []
-        lv = (hole, (1 + hole) / 2, 1.0) if hole else (0.0, 0.5, 1.0)
-        for l in lv:
-            for x_, y_ in ro: xx, yy = cx + (x_ * l if not hole or l == 1 else math.sin(math.atan2(x_, y_)) * hole * r * (1 if l == hole else 0) + (x_ * 0.5 + math.sin(math.atan2(x_, y_)) * hole * r * 0.5) * (l != hole)), cy_ + (y_ * l if not hole or l == 1 else math.cos(math.atan2(x_, y_)) * hole * r * (1 if l == hole else 0) + (y_ * 0.5 + math.cos(math.atan2(x_, y_)) * hole * r * 0.5) * (l != hole)); vs.append(f.at(xx, yy, up * k))
-        F = [t for i in range(2) for j in range(m) for t in ((i * m + j, (i + 1) * m + (j + 1) % m, (i + 1) * m + j), (i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m))]
-        c.add(vs, F, col, "head", rough=0.45, emis=em, crease=180, kind="plain"); c.parts[-1]["keep"] = True
-        p = c.parts[-1]; nn = np.cross(p["v"][p["f"][5][1]] - p["v"][p["f"][5][0]], p["v"][p["f"][5][2]] - p["v"][p["f"][5][0]])
-        if nn[2] < 0: p["f"] = p["f"][:, ::-1]
-    paint(-0.0335, 0.004, 0.047, "#3f55d8", hole=0.56, kk=0.62, up=0.0024); paint(0.034, -0.026, 0.009, GLD, pts=4, kk=0.35, em=0.2); paint(0.034, -0.042, 0.0045, GLD, pts=4, kk=0.35, em=0.2)
-    # hair: a sharp bob, longer on one side, violet at the tips
-    mid = h + V([0, 0, -0.03])
-    for i in range(15):
-        a = math.radians(62 + 236 * i / 14); s = 1 if math.sin(a) > 0 else -1; L = 0.1 + 0.055 * (s > 0) + 0.012 * (i % 2); q = lambda y, r: P(math.sin(a) * 0.086 * r, y, math.cos(a) * 0.104 * r - 0.01)
-        lock(c, [q(0.088, 0.93), q(0.045, 1.13), q(-0.02, 1.24), q(-L * 0.65, 1.2), q(-L, 0.98 + 0.12 * (i % 2))], 0.034, 0.013, HR, "head", n=6, out=mid, k=1.0 + 0.35 * (i % 2), root=0.5, tip=0.22); p = c.parts[-1]; t = ss(-0.05, -0.13, (p["v"][:, 1] - h[1]) / k)[:, None]; p["c"] = p["c"] * (1 - t) + hexc("#a45ae0") * (0.75 + 0.3 * (i % 2)) * t
-    for w, pts, kk in ((0.02, ((-0.02, 0.1, 0.07), (0.028, 0.078, 0.099), (0.066, 0.036, 0.084), (0.079, -0.024, 0.066), (0.066, -0.07, 0.07)), 1.5), (0.013, ((-0.01, 0.1, 0.074), (0.02, 0.074, 0.106), (0.052, 0.042, 0.098), (0.064, 0.008, 0.09)), 2.1), (0.014, ((0.01, 0.1, 0.074), (-0.035, 0.08, 0.096), (-0.068, 0.045, 0.078), (-0.079, 0.0, 0.062)), 1.6)): lock(c, [P(*q) for q in pts], w * k, 0.008 * k, HR, "head", n=8, out=mid, k=kk, root=0.4, tip=0.05)
-    # the hat: tall, bent to one side near the top, a band of stars
-    T = np.linspace(0, TAU, 20, endpoint=False); t0 = P(0.004, 0.088, -0.014); G = []; C = []; tl = rotm(-7, 0, -8).T; HT = "#262a63"
-    def spine(y): u = ss(0.13, 0.4, V([y]))[0]; return V([0.1 * u + 0.012 * math.sin(y * 26) * (y > 0.02), y - 0.04 * u * u, -0.045 * u]), -26 * u + 9 * math.sin(y * 22) * (0.03 < y < 0.3)
-    for y, r, m, br in ((-0.012, 1.0, 0.5, 0), (-0.004, 1.05, 0.6, 0), (0.0, 1.5, 0.8, 0.5), (0.0, 1.78, 0.95, 1), (0.008, 1.82, 1.8, 1), (0.012, 1.5, 1.0, 0.5), (0.014, 1.07, 0.7, 0), (0.07, 1.0, 1.0, 0), (0.13, 0.96, 1.05, 0), (0.175, 0.985, 0.95, 0), (0.22, 1.0, 1.1, 0), (0.275, 1.05, 1.05, 0), (0.33, 1.13, 1.1, 0), (0.352, 1.16, 1.5, 0), (0.36, 1.1, 1.1, 0), (0.352, 0.5, 0.75, 0)):
-        o, tw = spine(y); R_ = rotm(0, 0, tw).T; cr = 0.006 * np.sin(T * 3 + y * 40) * (0.05 < y < 0.34); w = br * (0.034 * np.abs(np.sin(T)) ** 2 - 0.012 * np.cos(T) + 0.01 * np.sin(T))
-        G.append((np.stack([np.sin(T) * (0.096 * r + cr), w, np.cos(T) * (0.11 * r + cr)], 1) @ R_ + o) * k @ tl + t0); C.append((hexc(GLD) * 0.85 if m >= 1.5 else hexc(HT) * m) * (0.88 + 0.26 * vnoise(G[-1], 14, 1) + (0.09 * np.cos(T * 2 + 1)))[:, None])
-    sheet(c, G, np.clip(C, 0, 1), "head", closed=True, caps=(False, True), kind="cloth", rough=0.5, crease=58, wear=0.4)
-    hb = lambda a, y, o=0.0: (lambda oo: (V([math.sin(a) * (0.0985 + o), 0, math.cos(a) * (0.1125 + o)]) @ rotm(0, 0, oo[1]).T + oo[0]) * k @ tl + t0)(spine(y)); A = np.linspace(0, TAU, 18, endpoint=False)
-    sheet(c, [[hb(a, y, o) for a in A] for y, o in ((0.014, 0.004), (0.017, 0.0085), (0.052, 0.006), (0.055, 0.0))], np.repeat(np.array([0.6, 1.1, 1.0, 0.6])[:, None] * hexc(VIO), 18, 0), "head", closed=True, wear=0, kind="cloth", rough=0.35, crease=60)
-    for i, a in enumerate((-0.95, -0.45, 0.05, 0.55, 1.05, 1.7, 2.5, 3.3, 4.1, 4.8)): star(c, hb(a, 0.035, 0.0105), V([math.sin(a), 0, math.cos(a)]) @ tl, 0.02 if i != 2 else 0.03, GLD, "head", turn=0.3 * i, kind="metal", metal=0.5, rough=0.3, emis=0.22)
-    for i, (a, y, r) in enumerate(((0.3, 0.13, 0.013), (-0.5, 0.2, 0.017), (0.75, 0.25, 0.012), (-0.1, 0.3, 0.014), (2.6, 0.16, 0.015), (3.4, 0.25, 0.018), (4.3, 0.18, 0.012), (1.5, 0.19, 0.013), (-1.2, 0.29, 0.012))): star(c, hb(a, y, 0.009 + 0.012 * ss(0.22, 0.34, V([y]))[0]), V([math.sin(a), 0, math.cos(a)]) @ tl, r, "#cdbcff", "head", k=0.32, pts=4, turn=0.2 * i, emis=0.4, kind="plain")
+    f = looks.vesper(c); h, P = f.c, f.P
     # waistcoat in ivory and violet stripes, a frilled front, a collar
     prof = [(ny + 0.015, 0.064, 0.062, 0), (sy + 0.03, 0.118, 0.088, -0.006), (sy - 0.02, 0.158, 0.108, 0), (cy, 0.152, 0.12, 0.008), (my + 0.03, 0.126, 0.106, 0.006), (hy + 0.05, 0.13, 0.108, 0.003), (hy - 0.03, 0.15, 0.122, 0), (hy - 0.08, 0.13, 0.105, 0)]
     T = np.linspace(-math.pi, math.pi, 28, endpoint=False); G = shell(None, prof, T, [ny + 0.01, sy, cy + 0.01, my + 0.03, hy + 0.045, hy + 0.0, hy - 0.004, hy - 0.08]); BG, BT = np.concatenate([G, G[:, :1]], 1), np.append(T, math.pi); C = np.tile(np.where((np.arange(28) % 2)[:, None], hexc("#8d5cc8"), hexc("#dccdf0"))[None], (8, 1, 1)) * (0.94 + 0.1 * vnoise(G.reshape(-1, 3), 20, 1)).reshape(8, 28, 1); C[6:] = hexc("#241f4a"); C[5] = hexc(GLD) * 0.9; sheet(c, G, C, "torso", closed=True, caps=(True, True), kind="cloth", crease=80, rough=0.55)
@@ -417,7 +292,7 @@ def vesper():
         if drop > 0: y_ = (hy + 0.02) - drop * (0.3 + 0.7 * lng)
         u = np.clip((hy + 0.05 - y_) / 0.85, 0, 1); q = np.sin(a * 7 + 0.4); r_ = 1 + 0.085 * u * np.sign(q) * np.abs(q) ** 0.8 + 0.012 * np.sin(np.abs(a - math.pi) * 6 + y * 42) * gauss(y, sy - 0.12, 0.1)
         k_ = np.interp(y_, rr[::-1, 0], rr[::-1, 1]), np.interp(y_, rr[::-1, 0], rr[::-1, 2]), np.interp(y_, rr[::-1, 0], rr[::-1, 3]); s_, c_ = np.sin(a), np.cos(a); p_ = 2 / 2.1; G.append(np.stack([np.sign(s_) * np.abs(s_) ** p_ * k_[0] * r_, y_ - 0.07 * u * gauss(V_, 0.12, 0.1), np.sign(c_) * np.abs(c_) ** p_ * k_[1] * r_ + k_[2]], 1))
-    G = np.array(G); G = np.concatenate([G[:-1], G[-2:-1] * 0.12 + G[-1:] * 0.88, G[-1:]]); C = nt(G.reshape(-1, 3)).reshape(G.shape); C[-2:] = hexc(GLD) * 0.9; C[:, 0] = C[:, -1] = hexc(GLD) * 0.9; C[-3] *= 0.8; C[:, 1] = C[:, -2] = hexc(GLD) * 0.9
+    G = np.array(G); G = np.concatenate([G[:-2], G[-2:-1] * 0.14 + G[-1:] * 0.86, G[-2:-1] * 0.10 + G[-1:] * 0.90, G[-1:]]); C = nt(G.reshape(-1, 3)).reshape(G.shape); C[-2:] = hexc(GLD) * 0.9; C[:, 0] = C[:, -1] = hexc(GLD) * 0.9; C[-3] *= 0.8; C[:, 1] *= 0.9; C[:, -2] *= 0.9
     for e in (8, 16): C[:8, e] *= 0.7
     sheet(c, G, np.clip(C, 0, 1), "skirt0.62", thick=0.01, inner=VIO, back=tuple(range(0, 7, 3)) + (7, 9, 11, 13, 15, 16), kind="cloth", crease=75, rough=0.5, wear=0.8); CG = G; NN = gnormals(G, False); mm = G.mean(1, keepdims=True); NN = NN if (NN * (G - mm)).sum() > 0 else -NN
     for i, j, r in ((9, 2, 0.02), (11, 4, 0.026), (13, 2, 0.022), (14, 6, 0.03), (10, 7, 0.018), (12, 9, 0.026), (14, 11, 0.02), (11, 13, 0.018), (13, 13, 0.024), (9, 11, 0.018), (12, 1, 0.014), (10, 21, 0.018), (13, 22, 0.018), (12, 19, 0.018)):    # stars in the lining
@@ -437,7 +312,7 @@ def vesper():
         if s > 0:     # one stiff shoulder, stepped and edged
             for t, r_ in ((0.0, 0.098), (0.045, 0.09)): q = a + V([0.018 + t * 0.55, 0.045 - t, 0]); M = rotm(0, 0, -34); A = np.linspace(0, TAU, 14, endpoint=False); sheet(c, [[q + M @ V([math.sin(b) * r_ * m, y, math.cos(b) * r_ * m * 1.02]) for b in A] for m, y in ((1.0, 0.0), (1.05, 0.003), (1.04, 0.01), (0.7, 0.034), (0.2, 0.042))], np.repeat(np.array([hexc(GLD) * 0.8, hexc(GLD), hexc(GLD), hexc(NIGHT) * 1.15, hexc(NIGHT) * 1.3]), 14, 0), (2, 5), closed=True, caps=(False, True), ref=q - V([0, 0.06, 0]), wear=0, kind="cloth", rough=0.45, crease=50)
         # long gloves past the elbow, with a pointed top
-        A = np.linspace(0, TAU, 12, endpoint=False); a0 = J[o - 1]; ad = e - a0; pp = np.array([a0 + ad * 0.7, a0 + ad * 0.71, a0 + ad * 0.86, e, e + dd * 0.18, e + dd * 0.5, e + dd * 0.8, e + dd * 1.02]); rad = np.array([0.07, 0.077, 0.069, 0.065, 0.058, 0.049, 0.0385, 0.0345]); x_, z_, _ = path_frames(pp); wr = 0.003 * np.sin(np.arange(8) * 2.2)[:, None]
+        A = np.linspace(0, TAU, 12, endpoint=False); a0 = J[o - 1]; ad = e - a0; pp = np.array([a0 + ad * 0.7, a0 + ad * 0.71, a0 + ad * 0.86, e, e + dd * 0.18, e + dd * 0.5, e + dd * 0.8, e + dd * 1.02]); rad = np.array([0.074, 0.082, 0.075, 0.071, 0.060, 0.049, 0.0385, 0.0345]); x_, z_, _ = path_frames(pp); wr = 0.003 * np.sin(np.arange(8) * 2.2)[:, None]
         R = pp[:, None] + x_[:, None] * (np.sin(A)[None] * (rad[:, None] + wr))[..., None] + z_[:, None] * (np.cos(A)[None] * (rad[:, None] + wr))[..., None]; R[:2] -= (ad * 0.13)[None, None] * (0.5 + 0.5 * np.sin(A) * s)[None, :, None] ** 2; C = np.tile(hexc(IVO), (8, 12, 1)); C[:2] = hexc(GLD); sheet(c, R, C, "armL" if s > 0 else "armR", closed=True, thick=0.006, inner=0.6, back=(0, 2), kind="cloth", rough=0.45, crease=70, wear=0.8)
         for i in range(4): u_ = 0.36 + i * 0.14; q = e + dd * u_; ou = V([s, 0, 0.5]); ou -= dd * (ou @ dd) / (dd @ dd); ou /= np.linalg.norm(ou); button(c, q + ou * np.interp(u_, [0.18, 0.5, 0.8], [0.059, 0.05, 0.039]), ou, 0.0065, o, GLD, 6)
         hands(c, s, IVO, 1.04, trim=GLD)
@@ -458,29 +333,7 @@ def vesper():
 def cass():
     J = skel(1.68, sh=0.192, hip=0.108, neck=0.076)
     c = Figure("cass", J); k = 1.2; MINT, ORG, WHT, YEL = "#3fae95", "#f0762c", "#f4eedd", "#f6c63e"; mint, wht = cloth_tone(MINT, low=0.3, var=0.09), cloth_tone(WHT, low=0); ny, sy, hy, cy, my = J[3][1], J[5][1], J[0][1], J[2][1], J[1][1]
-    f = face(c, "#cd9f7b", k, iris="#7a5a22", lips="#a56c5a", hair="#2a1a14", brows="#22150f", w=1.06, jaw=1.0, chin=0.94, cheek=1.24, nose=0.98, nlen=0.84, smile=1.1, full=0.8, mw=0.029, lids=(0.0114, 0.0074), tilt=0.02, bshape=(0.004, 0.007, 0.001), bthick=1.35, blush=1.0, fine=0.36, lift=1.0, soot=0.2, hairline=0.055, eye=0.0228, proj=0.6, wing=1.15, tip=1.0, tipup=0.002, ew=1.08, uneven=0.0045, freckles=0.0, sunk=0.0)
-    h, P = f.c, f.P
-    # a lopsided grin with a gap in it
-    xs = np.linspace(-1, 1, 13); ml = lambda x: -0.0625 + 1.1 * 0.006 * x * x + 0.0022 * x * np.abs(x) + 0.0008 * np.cos(x * 6.3); up_ = 0.0012 * (1 - np.abs(xs) ** 3); lo_ = -0.0088 * (1 - np.abs(xs) ** 2.4)
-    R = [[f.at(x * 0.0265, ml(x) + (a + (b - a) * t), 0.0012 + 0.0008 * (0 < t < 1)) for x, a, b in zip(xs, up_, lo_)] for t in (0, 0.12, 0.62, 0.68, 1)]; C = np.tile(hexc("#fffaf0"), (5, 13, 1)); C[0] = hexc("#5a1f1c"); C[3:] = hexc("#5a1a1c"); C[:, 0] = C[:, -1] = hexc("#5a1f1c"); C[1:3, 7] = hexc("#e6dcc8")
-    sheet(c, R, C, "head", wear=0, rough=0.3, crease=180, ref=h, kind="plain"); c.parts[-1]["keep"] = True
-    for x in (-0.45, 0.0, 0.45): a, b = f.at(x * 0.0265, ml(x) + 0.002, 0.0028), f.at(x * 0.0265, ml(x) - 0.0058 * (1 - abs(x) ** 2.4), 0.0028); w = V([0.0005 if x else 0.0011, 0, 0]) * k; c.add([a - w, a + w, b + w, b - w], [(0, 2, 1), (0, 3, 2)], "#4a1a1a" if x == 0 else "#b8a894", "head", crease=20)
-    lp = lambda t, y0: [f.at(x * 0.0272, ml(x) + (up_[i] if t else lo_[i]) + y0, 0.0012) for i, x in enumerate(xs)]; pipe(c, lp(1, 0.0018), [0.0008] + [0.0027] * 5 + [0.0008], "#a86f5d", "head", seg=4, n=11, kind="skin", rough=0.7); pipe(c, lp(0, -0.0022), [0.0008] + [0.0036] * 5 + [0.0008], "#9f6757", "head", seg=4, n=11, kind="skin", rough=0.7)
-    # a mop of curls under a checkered band
-    rng = np.random.RandomState(4); HR = "#33211a"
-    for i in range(34):
-        t = (i + 0.5) / 34; th = math.acos(1 - 1.12 * t); a = i * 2.39996; d = V([math.sin(th) * math.sin(a), math.cos(th), math.sin(th) * math.cos(a)])
-        if d[1] < 0.35 and d[2] > 0.2: continue
-        p0 = P(d[0] * 0.084, 0.028 + d[1] * 0.092, d[2] * 0.098 - 0.014); r = 0.017 + 0.006 * rng.rand(); u = np.cross(d, V([0.3, 1, 0.2])); u /= np.linalg.norm(u); w = np.cross(d, u); b = rng.rand() * 6; lf = 0.5 + 0.5 * d[1]; q = [p0 + d * (0.002 + 0.014 * j * (0.6 + lf * 0.6)) + (u * math.cos(b + j * 1.5) + w * math.sin(b + j * 1.5)) * r * (0.75 if j else 0.3) for j in range(4)]
-        lock(c, q, 0.0235, 0.0165, HR, "head", n=4, out=P(0, 0.02, -0.014), k=1.0 + 0.35 * (i % 3), root=0.9, tip=0.55)
-    A = np.linspace(0, TAU, 24, endpoint=False); G = np.array([[P(math.sin(a) * 0.0865 * r, y + 0.013 * math.cos(a), math.cos(a) * 0.105 * r - 0.008) for a in A] for y, r in ((0.034, 0.99), (0.036, 1.055), (0.05, 1.065), (0.0502, 1.065), (0.064, 1.05), (0.066, 0.97))]); C = np.zeros((6, 24, 3)); ck = np.arange(24) % 2
-    for i in range(6): C[i] = np.where(((ck + (i > 2)) % 2)[:, None], hexc(WHT), hexc("#26262c"))
-    v = [];  Fc = []; cc = []     # flat checks, so every square stays sharp
-    for i in (1, 3):
-        for j in range(24): b = len(v); q = (j + 1) % 24; v += [G[i, j], G[i, q], G[i + 1, q], G[i + 1, j]]; Fc += [(b, b + 1, b + 2), (b, b + 2, b + 3)]; cc += [hexc(WHT) if (j + i // 2) % 2 else hexc("#d8402c")] * 4
-    v = np.array(v); nn = np.cross(v[1] - v[0], v[2] - v[0]); Fc = Fc if nn @ (v[0] - h) > 0 else [t[::-1] for t in Fc]; c.add(v, Fc, lambda _: np.array(cc), "head", kind="cloth", rough=0.8, crease=30)
-    kb = P(0.05, 0.045, -0.095); [ribbon(c, [kb, kb + V([0.02, -0.02, -0.02]), kb + V([0.03 + 0.02 * q, -0.07, -0.028]), kb + V([0.04 + 0.03 * q, -0.115, -0.03])], [0.007, 0.017, 0.018, 0.012], 0.004, "#d8402c", (3, 4), ref=h, kind="cloth") for q in (0, 1)]
-    pipe(c, [P(-0.094, 0.022, 0.066), P(-0.099, 0.03, 0.0), P(-0.096, 0.036, -0.05)], [0.0058] * 2, YEL, "head", seg=6, kind="plain", rough=0.4); pipe(c, [P(-0.094, 0.022, 0.066), P(-0.0925, 0.02, 0.083)], [0.0058, 0.001], "#e8c9a0", "head", seg=6, kind="plain")
+    f = looks.cass(c); h, P = f.c, f.P
     # racing overalls: white yoke, orange and white rings, a number on the chest
     w, d = 0.196, 0.13; prof = [(ny + 0.015, 0.078, 0.074, 0), (sy + 0.035, w * 0.7, d * 0.76, -0.008), (sy - 0.01, w * 0.97, d * 0.95, -0.002), (sy - 0.09, w, d * 1.08, 0.006), (cy - 0.03, w * 0.98, d * 1.1, 0.01), (hy + 0.05, 0.178, d * 1.08, 0.008), (hy - 0.03, 0.19, d * 1.12, 0.002), (hy - 0.1, 0.17, d * 0.96, 0)]
     T = ring_t(16, (0.0,)); fo = lambda t, y, u: 0.007 * np.sin(t * 10 + 1.6 * np.sin(y * 34)) * gauss(y, hy + 0.09, 0.06) + 0.005 * np.sin(np.abs(t) * 7 - (y - cy) * 46) * gauss(np.abs(t), 1.2, 0.5) * gauss(y, sy - 0.12, 0.1)
@@ -496,16 +349,9 @@ def cass():
     for t, y, r in ((-0.52, cy - 0.055, 0.046), (math.pi - 1e-3, cy + 0.0, 0.082)):
         disc(t, y, r * 1.12, ORG, 0.006); disc(t, y, r, "#fffaf0", 0.009)
         for q, m in ((0.3, 0.27), (-0.28, 0.33)): pts = [on_grid(BG, BT, None, wa(t + math.sin(a) * r * m / 0.17), y + r * q + math.cos(a) * r * m, 0.013)[0] for a in np.linspace(0, TAU, 9)]; pipe(c, pts, [r * 0.085] * 2, "#26262c", "torso_noarm", seg=4, n=11, caps=(False, False), kind="cloth")
-    patch(c, BG, BT, 0.5, 0.95, cy - 0.03, cy + 0.03, "#d8b23c", "torso_noarm", n=(3, 4), lift=0.008, line=0.7); star(c, on_grid(BG, BT, None, 0.72, cy, 0.014)[0], on_grid(BG, BT, None, 0.72, cy)[1], 0.022, "#26262c", "torso_noarm", kind="cloth")
-    for t, y0, y1, col in ((-1.35, my - 0.0, my + 0.07, "#4a6fb0"), (2.2, my - 0.04, my + 0.04, ORG), (0.85, my - 0.03, my + 0.02, "#d8402c")):     # patches with big stitches
-        patch(c, BG, BT, t - 0.22, t + 0.22, y0, y1, col, "torso_noarm", n=(3, 4), lift=0.007, line=0.8)
-        for q in (-0.22, 0.22):
-            for y in (0.25, 0.75): a, b = (on_grid(BG, BT, None, t + q + o, y0 + (y1 - y0) * y, 0.013)[0] for o in (-0.045, 0.045)); pipe(c, [a, b], [0.0024] * 2, "#fffaf0", "torso_noarm", seg=3, kind="cloth")
     # belt of springs and wheels
     belts(c, G, T, hy + 0.035, "#4a2f22", h=0.026, seg=20, bw=0.06)
     bx = lambda t, y, o: V([math.sin(t) * (0.19 + o), y, math.cos(t) * (0.142 + o) + 0.006])
-    for i, (t, r, col, th) in enumerate(((0.5, 0.036, "#e0a850", 8), (0.92, 0.026, "#9aa4a8", 7), (-0.55, 0.03, "#b8622e", 7), (-1.0, 0.042, "#e0a850", 9), (-1.9, 0.034, "#9aa4a8", 7), (1.9, 0.034, "#b8622e", 7))): n_ = V([math.sin(t) / 0.19, 0, math.cos(t) / 0.142]); cog(c, bx(t, hy + 0.03 - 0.008 * (i % 2), 0.014), n_, r, 0.012, (0, 1) if abs(t) < 1.5 else 0, th, col, turn=i * 0.2)
-    for t, L, r in ((0.7, 0.13, 0.013), (-0.78, 0.15, 0.014), (-1.45, 0.11, 0.012), (1.4, 0.12, 0.013)): a = bx(t, hy + 0.0, 0.026); spring(c, a, a + V([math.sin(t) * 0.03, -L, math.cos(t) * 0.02]), r, 4, (0, 11) if t > 0 else (0, 14), n=17, seg=3); c.blob(ell(a + V([math.sin(t) * 0.032, -L - 0.012, math.cos(t) * 0.022]), 0.014), 26, "#e0a850", (0, 11) if t > 0 else (0, 14), vox=0.008, kind="metal", metal=0.7, rough=0.3)
     # a wrench in a loop
     a = bx(2.35, hy + 0.06, 0.03); b = a + V([0.02, -0.21, -0.012]); pipe(c, [a, b], [(0.011, 0.007)] * 2, "#9aa4a8", 0, seg=6, kind="metal", metal=0.75, rough=0.3)
     for p_, sg in ((a, 1), (b, -1)):
@@ -516,9 +362,6 @@ def cass():
         for t0, t1, col in ((0.3, 0.46, WHT), (0.47, 0.54, ORG)): pipe(c, [a0 + ad * t0, a0 + ad * (t0 + 0.012), a0 + ad * (t1 - 0.012), a0 + ad * t1], [0.076, 0.0855, 0.083, 0.074], col, o - 1, seg=11, caps=(False, False), kind="cloth", crease=50)
         lg = 11 if s > 0 else 14; a, kn, ft = J[lg], J[lg + 1], J[lg + 2]
         legs_(c, s, (0.112, 0.088, 0.078), mint, to=0.62, amp=1.6, seg=10); q = kn + V([0, 0.012, 0.0])
-        kp = [[q + V([math.sin(b) * 0.09, y, math.cos(b) * 0.094 + 0.006 * (abs(y) < 0.05)]) for b in np.linspace(-0.85, 0.85, 6)] for y in (0.068, 0.062, 0.0, -0.062, -0.068)]; sheet(c, kp, np.repeat(np.array([0.6, 1.1, 1.0, 0.95, 0.6])[:, None] * hexc(ORG if s > 0 else "#4a6fb0"), 6, 0), (lg, lg + 1), thick=0.005, back=(0, -1), ref=q, wear=0.3, kind="cloth", crease=60)
-        for b in (-0.5, 0.0, 0.5): pipe(c, [q + V([math.sin(b) * 0.0945, 0.082, math.cos(b) * 0.098]), q + V([math.sin(b) * 0.096, 0.05, math.cos(b) * 0.102])], [0.0028] * 2, "#fffaf0", lg, seg=3, kind="cloth")
-        ribbon(c, [kn + (a - kn) * t + V([s * r_, 0, 0.0]) for t, r_ in ((0.72, 0.121), (0.45, 0.112), (0.18, 0.1))], 0.02, 0.004, WHT, "legL" if s > 0 else "legR", ref=[[s, 0, 0]] * 3, kind="cloth")
         boots(c, s, "#7a3b28", 1.22, top=0.3, laces=YEL, cap="#c9ced0", cuff=ORG, welt=YEL, straps=(0.215,))
         if s < 0: cuffs(c, s, 0.057, cloth_tone(ORG, low=0), l=0.05, to=0.94, flare=1.14); hands(c, s, "#6a4630", 1.22, trim=YEL)
         else:     # the mechanical arm: plates, a dial, two pistons, brass fingers

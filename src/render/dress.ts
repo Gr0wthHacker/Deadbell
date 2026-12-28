@@ -11,6 +11,8 @@ import { lordTram } from "./lordkit";
 /** The outfits a save is wearing, as ids for dress(). */
 export const worn = (s: { cosmetics: { outfit: Partial<Record<string, string>> } }): string[] => Object.entries(s.cosmetics.outfit).filter(([r, id]) => id && (OUTFITS[id]?.ringer === r)).map(([, id]) => id!);
 
+/** combed hair counts as hair, and an eye as the skin round it, for whatever leaves parts of a head out */
+const like = (k: number) => (k === 12 ? 5 : k === 11 ? 1 : k);
 const rgb = (h: number): V3 => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 /** Repaints a color array in place. at(i) gives the point's height and bone. */
 export function dye(col: Uint8Array, n: number, dyes: Dye[], y: (i: number) => number, bone?: (i: number) => number, mat?: Uint8Array, kind?: (i: number) => number): void {
@@ -21,7 +23,7 @@ export function dye(col: Uint8Array, n: number, dyes: Dye[], y: (i: number) => n
       if (Math.abs(r / m - q.f[0]) > q.tol || Math.abs(g / m - q.f[1]) > q.tol || Math.abs(b / m - q.f[2]) > q.tol) continue;
       if (q.d.y && (h < q.d.y[0] || h > q.d.y[1])) continue; if (q.bones && !q.bones.has(bone!(i))) continue; if (q.d.kind !== undefined && kind && kind(i) !== q.d.kind) continue;
       const s = Math.min(1.12, m / q.m); for (let c = 0; c < 3; c++) col[k + c] = Math.min(255, q.to[c] * s);
-      if (mat) { if (q.d.rough !== undefined) mat[k] = q.d.rough * 255; if (q.d.metal !== undefined) mat[k + 1] = q.d.metal * 255; }
+      if (mat && !(kind && kind(i) > 10)) { if (q.d.rough !== undefined) mat[k] = q.d.rough * 255; if (q.d.metal !== undefined) mat[k + 1] = q.d.metal * 255; }
       break;
     }
   }
@@ -45,7 +47,7 @@ function dressMesh(m: PeopleMesh, bin: ArrayBuffer, o: Dressing, joints: number[
   nor.set(new Int8Array(bin, m.v + n0 * 8, n0 * 4)); col.set(part(1)); mat.set(part(2)); jo.set(part(3)); we.set(part(4));
   const main = (i: number) => { let b = 0; for (let k = 1; k < 3; k++) if (we[i * 4 + k] > we[i * 4 + b]) b = k; return jo[i * 4 + b]; };
   dye(col, n0, o.dyes, (i) => pos[i * 3 + 1], main, mat, (i) => jo[i * 4 + 3]);
-  if (o.cut) { const gone = new Uint8Array(n0); for (let i = 0; i < n0; i++) gone[i] = o.cut(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i), jo[i * 4 + 3]) ? 1 : 0; let k = 0; for (let i = 0; i < idx.length; i += 3) if (w ? !(gone[idx[i]] || gone[idx[i + 1]] || gone[idx[i + 2]]) : !(gone[idx[i]] && gone[idx[i + 1]] && gone[idx[i + 2]])) { idx[k] = idx[i]; idx[k + 1] = idx[i + 1]; idx[k + 2] = idx[i + 2]; k += 3; } idx.length = k; }
+  if (o.cut) { const gone = new Uint8Array(n0); for (let i = 0; i < n0; i++) gone[i] = o.cut(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i), like(jo[i * 4 + 3])) ? 1 : 0; let k = 0; for (let i = 0; i < idx.length; i += 3) if (w ? !(gone[idx[i]] || gone[idx[i + 1]] || gone[idx[i + 2]]) : !(gone[idx[i]] && gone[idx[i + 1]] && gone[idx[i + 2]])) { idx[k] = idx[i]; idx[k + 1] = idx[i + 1]; idx[k + 2] = idx[i + 2]; k += 3; } idx.length = k; }
   let at = n0;
   for (const { p, g, n: c, ix } of geos) {
     const P = g.getAttribute("position"), N = g.getAttribute("normal"), K = g.getAttribute("color"), C = rgb(p.color), kind = p.kind ?? ((p.metal ?? 0) >= 0.3 ? 6 : (p.glow ?? 0) > 0.1 || (p.rough ?? 0.6) < 0.5 ? 0 : (p.rough ?? 0.6) >= 0.8 ? 2 : 4), lit = p.glow ?? 0;

@@ -16,6 +16,16 @@ export async function loadPeople(base: string): Promise<PeoplePack> {
   return { json, bin };
 }
 
+/** The fine mesh of a Ringer: about four times the triangles, in a file of its own that is fetched when someone first sees them */
+export interface Fine { m: PeopleMesh; bin: ArrayBuffer }
+const fines = new Map<string, Fine>(), asked = new Map<string, Promise<void>>();
+export const FINE = new Set(["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass"]);
+/** Fetches it once, whoever asks. If it does not come, the light mesh stays, and it is asked for again after a while */
+export function loadFine(name: string, base = "assets/hd/"): Promise<void> {
+  if (!FINE.has(name) || fines.has(name)) return Promise.resolve(); const hit = asked.get(name); if (hit) return hit;
+  const p = loadPeople(base + name).then((q) => { const m = q.json.meshes?.[name]; if (m) fines.set(name, { m, bin: q.bin }); }).catch(() => { setTimeout(() => asked.delete(name), 20000); }); asked.set(name, p); return p;
+}
+
 export interface AddOpts {
   /** crossfade: blend 0 shows the main clip, 1 shows clipB */
   clipB?: ClipName; timeB?: number; blend?: number;
@@ -116,6 +126,21 @@ float bNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
   return mix(mix(mix(bHash(i), bHash(i + vec3(1,0,0)), f.x), mix(bHash(i + vec3(0,1,0)), bHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(bHash(i + vec3(0,0,1)), bHash(i + vec3(1,0,1)), f.x), mix(bHash(i + vec3(0,1,1)), bHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
 `;
+/** Kind 11, an eye. The first two numbers of the material say where on the ball a point sits, so the iris is as sharp as the screen, whatever the mesh */
+const FRAG_EYE = /* glsl */ `
+const float IR = 0.60;
+vec3 bEye(vec3 iris, out float wet) {
+  vec2 q = (vSurf.xy - 0.5) * 2.0; float r = length(q), a = atan(q.y, q.x), e = max(fwidth(r), 0.004), t = clamp(r / IR, 0.0, 1.0);
+  float ray = bNoise(vec3(cos(a) * 9.0, sin(a) * 9.0, r * 3.0)) * 0.6 + bNoise(vec3(cos(a) * 21.0, sin(a) * 21.0, r * 5.0 + 4.0)) * 0.4;
+  vec3 c = iris * (0.5 + 0.85 * ray) * mix(0.75, 1.5, smoothstep(0.5, -0.5, q.y / IR)) * (1.0 + 0.55 * smoothstep(0.62, 0.42, t) * step(0.3, t)); c = mix(c, iris * 0.16, smoothstep(0.74, 1.0, t));
+  c = mix(vec3(0.008, 0.006, 0.006), c, smoothstep(0.215 - e, 0.215 + e, r));
+  vec3 w = mix(vec3(0.80, 0.77, 0.74), vec3(0.62, 0.40, 0.35), smoothstep(0.72, 1.0, r) * 0.75);
+  c = mix(c, w, smoothstep(IR - 0.02 - e, IR + 0.02 + e, r)); wet = 1.0;
+  return c * mix(0.30, 1.0, smoothstep(0.60, 0.16, q.y)) * mix(0.72, 1.0, smoothstep(1.0, 0.7, abs(q.x))); // the lid shades the top
+}
+/** the two lights every living eye holds */
+float bGleam(vec3 N, vec3 V) { vec3 R = reflect(-V, N); return smoothstep(0.955, 0.972, dot(R, normalize(vec3(-0.36, 0.52, 0.78)))) + 0.14 * smoothstep(0.95, 0.99, dot(R, normalize(vec3(0.42, -0.34, 0.84)))); }
+`;
 /** Kind 10, the sheet the Hush wears. Seen, it is moth-eaten lace. Unseen (vFx.z), only its edge and a few slow ripples are left, in dots, as if the air were bent there */
 const FRAG_VEIL = /* glsl */ `
 float vGhost = 0.0;
@@ -136,6 +161,7 @@ bool bVeil(vec3 N, vec3 V, bool shade) {
 /** What a surface is made of, by number: KIND in art/peoplelib.py. All of it is drawn in rest space, and fades out before it gets finer than the pixels. */
 const FRAG_KIND = /* glsl */ `
 flat varying int vKind; varying vec3 vTop; uniform vec3 uFlesh;
+vec3 kAlong = vec3(0.0, 1.0, 0.0);
 float kH = 0.0, kFine = 0.0, kRough = 0.0, kSoft = 0.0; vec3 kGlow = vec3(0.0);
 float kSee(float per, float px) { return 1.0 - smoothstep(0.22, 0.5, px / per); }
 /** sets kH, the height of the surface in meters, and returns what the color is multiplied by */
@@ -143,7 +169,7 @@ vec3 kColor(float bn) {
   vec3 p = vRest; float px = max(length(dFdx(p)), length(dFdy(p))), m = bn - 0.5; vec3 c = vec3(1.0);
   if (vKind == 2) { // rumples, then a felted nap. No woven grid: the threads of any grid beat against the pixels
     float s = kSee(0.0075, px), g = s > 0.0 ? bNoise(p * 270.0) - 0.5 : 0.0, v = bNoise(p * vec3(9.0, 5.0, 9.0) + 3.0) - 0.5;
-    c *= 1.0 + m * 0.1 + v * 0.1 + g * 0.1 * s; kH = bn * 0.003 * kSee(0.03, px) + g * 0.0002 * s; kSoft = 0.34;
+    c *= 1.0 + m * 0.05 + v * 0.06 + g * 0.07 * s; kH = bn * 0.0010 * kSee(0.03, px) + g * 0.00008 * s; kSoft = 0.34;
   } else if (vKind == 3) { // ribs, each one a soft roll
     float s = kSee(0.017, px), y = p.y * 58.8 + m * 0.5, w = 0.5 - 0.5 * cos(6.2832 * y), g = px < 0.0016 ? bNoise(p * 240.0) - 0.5 : 0.0;
     c *= 1.0 + m * 0.12 + g * 0.1; if (s > 0.0) { kH = (w * 0.0009 + g * 0.0003) * s; c *= 1.0 + (w - 0.5) * 0.11 * s; } kSoft = 0.5;
@@ -153,11 +179,15 @@ vec3 kColor(float bn) {
   } else if (vKind == 5) { // strands. The locks carry their own light and dark
     float s = kSee(0.009, px), g = s > 0.0 ? bNoise(vec3(p.x * 210.0, p.y * 11.0, p.z * 210.0)) - 0.5 : 0.0;
     kFine = g * s; kH = g * 0.0006 * s; c *= 1.0 + g * 0.26 * s; kSoft = 0.12; kRough = -0.06;
+  } else if (vKind == 12) { // combed hair: vSurf.x runs 0, 1, 0, 1 from one column of the mesh to the next, vSurf.y from root to tip
+    float q = vSurf.x * 6.0 + p.y * 9.0 + (p.x - p.z) * 7.0, fw = fwidth(q), s = 1.0 - smoothstep(0.35, 1.1, fw), g = bNoise(vec3(q, vSurf.y * 2.4, 3.0)) - 0.5, f = bNoise(vec3(q * 3.1, vSurf.y * 3.0, 9.0)) - 0.5, t = 1.0 - smoothstep(0.12, 0.4, fw);
+    kFine = g * s + f * 0.6 * t; kH = g * 0.0005 * s + f * 0.00016 * t; c *= 1.0 + g * 0.42 * s + f * 0.26 * t; kSoft = 0.10;
+    vec3 V = -vViewPosition, sx = dFdx(V), sy = dFdy(V), N = normalize(vNormal), G = dFdx(vSurf.x) * cross(sy, N) + dFdy(vSurf.x) * cross(N, sx); kAlong = dot(G, G) > 1e-18 ? normalize(cross(N, G)) : normalize(viewMatrix[1].xyz);
   } else if (vKind == 7) {
     float s = kSee(0.012, px), g = s > 0.0 ? bNoise(vec3(p.x * 130.0, p.y * 34.0, p.z * 130.0) + m * 3.0) - 0.5 : 0.0, b = bNoise(vec3(p.x * 46.0, p.y * 7.0, p.z * 46.0)) - 0.5;
     kFine = g * s + b * 0.5; kH = g * 0.0018 * s; c *= 1.0 + kFine * 0.55; kSoft = 0.7; kRough = -0.12;
   } else if (vKind == 1) {
-    float s = kSee(0.011, px); c *= mix(vec3(1.0), vec3(1.09, 0.95, 0.92), m * 1.1 + 0.1); if (s > 0.0) { float g = bNoise(p * 185.0); kH = (g - 0.5) * 0.00028 * s; kRough = (g - 0.5) * 0.14 * s; } kRough -= 0.1;
+    float s = kSee(0.005, px); c *= mix(vec3(1.0), vec3(1.05, 0.98, 0.96), m * 0.5); if (s > 0.0) { float g = bNoise(p * 520.0) - 0.5; kH = g * 0.000025 * s; kRough = g * 0.10 * s; }
   } else if (vKind == 8) {
     float g = bNoise(p * 62.0); kH = (g + bn * 1.6) * 0.0032 * kSee(0.02, px); kRough = -2.0; c *= mix(vec3(0.72, 0.6, 0.66), vec3(1.2, 1.02, 0.96), g * 0.6 + bn * 0.4);
   } else if (vKind == 6) { c *= 1.0 + m * 0.22; kRough = m * 0.2; }
@@ -186,6 +216,9 @@ vec3 kLight(vec3 N, vec3 V, vec3 col, float rim) {
   } else if (vKind == 5) {
     vec3 T = normalize(viewMatrix[1].xyz + N * (kFine * 0.14 - 0.1)); float h = dot(T, normalize(L + V)), k = sqrt(max(0.0, 1.0 - h * h)); k *= k; k *= k; k *= k; k *= k;
     o += (col * 1.6 + 0.02) * sun * k * k * saturate(dot(N, L) * 0.7 + 0.4) * 0.26;
+  } else if (vKind == 12) { // two bands of light across the strands: a pale one, and a deeper one in the hair's own color a little lower
+    vec3 H = normalize(L + V), H2 = normalize(normalize(viewMatrix[1].xyz * 0.8 + vec3(0.25, 0.0, 0.75)) + V); float a = dot(normalize(kAlong + N * (kFine * 0.30 - 0.10)), H), b = dot(normalize(kAlong + N * (kFine * 0.40 + 0.16)), H), e = dot(normalize(kAlong + N * (kFine * 0.34)), H2), w = saturate(dot(N, L) * 0.7 + 0.35);
+    o += sun * w * (pow(max(0.0, 1.0 - a * a), 60.0) * (0.045 + col * 0.35) + pow(max(0.0, 1.0 - b * b), 18.0) * col * 0.42) * 0.55 + sky * pow(max(0.0, 1.0 - e * e), 34.0) * (0.03 + col * 0.45) * 0.35;
   } else if (vKind == 1 || vKind == 8) {
     float d = dot(N, L), w = saturate((d + 0.42) / 1.42) - saturate(d); o += col * sun * uFlesh * w * 0.24 + col * sky * uFlesh * rim * rim * 0.16;
   }
@@ -214,6 +247,8 @@ class Batch {
 export interface CrowdOptions {
   /** cheaper lighting for slow phones */
   low?: boolean; half?: boolean;
+  /** Ringers near by are drawn from their fine mesh as soon as it has come */
+  fine?: boolean;
   /** the lighter meshes cast no shadow */
   flatFar?: boolean;
   /** extra shader work added by the scene, such as fog of war */
@@ -248,7 +283,7 @@ export class Crowd {
       const l = pack.json.meshes[k + "_lo"];
       if (l) { b.lo = new Batch(geometry(l, pack.bin), mats[0], mats[1], mats[2], max); b.lo.mesh.name = k + "_lo"; if (opts.flatFar) b.lo.mesh.castShadow = false; this.order.push(b.lo); this.group.add(b.lo.mesh); }
     }
-    if (opts.low) this.lodDist = 0;
+    if (opts.low) this.lodDist = opts.fine ? 2.5 : 0;
     scene.add(this.group);
   }
 
@@ -261,7 +296,7 @@ export class Crowd {
 
   private lordMat = new Map<string, THREE.Material[]>(); private opts: CrowdOptions = {};
   private materials(warm: boolean, opts: CrowdOptions, lord?: LordSet): THREE.Material[] {
-    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uPosed: { value: this.posed }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
+    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uPosed: { value: this.posed }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffd2a0 : 0x82aab8).multiplyScalar(warm ? 0.26 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xffa088 : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
     const low = !!opts.low, main: THREE.Material = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     main.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
@@ -269,24 +304,24 @@ export class Crowd {
         .replace("#include <beginnormal_vertex>", VERT_NORMAL)
         .replace("#include <begin_vertex>", VERT_POS + VERT_LOOK);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol; uniform float uKeep;\n" + FRAG_PARS + (low ? "varying vec3 vTop; flat varying int vKind;\n" : ""))
-        .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND) + FRAG_VEIL)
+        .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND) + FRAG_VEIL + FRAG_EYE)
         .replace("#include <color_fragment>", `
 #ifdef TONE_MAPPING
   tmKeep = uKeep;
 #endif
   ${low ? "float bn = vFx.z > 0.0 ? bNoise(vRest * 26.0) : 0.5;" : "float bn = bNoise(vRest * 26.0);"}
   if (vKind == 10) { if (bVeil(normalize(vNormal), normalize(vViewPosition), false)) discard; } else if (vFx.z > 0.0 && bn * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;
-  diffuseColor.rgb = vCol * mix(vec3(1.0), vTintC, vSurf.w);${low ? "" : "\n  if (vKind > 0) diffuseColor.rgb *= mix(kColor(bn), vec3(1.0), vSurf.z);"}
+  float wet = 0.0; diffuseColor.rgb = vKind == 11 ? bEye(vCol, wet) : vCol * mix(vec3(1.0), vTintC, vSurf.w);${low ? "" : "\n  if (vKind > 0) diffuseColor.rgb *= mix(kColor(bn), vec3(1.0), vSurf.z);"}
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.22, vFx.y * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.94, 0.86), vFx.x * 0.75);`)
-        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = kRough < -1.0 ? 0.16 : clamp(vSurf.x + kRough, 0.12, 1.0);")
-        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vKind == 11 ? 0.12 : vKind == 12 ? 0.62 : kRough < -1.0 ? 0.16 : clamp(vSurf.x + kRough, 0.12, 1.0);")
+        .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vKind > 10 ? 0.0 : vSurf.y;")
         .replace("#include <normal_fragment_maps>", low ? "" : "if (vKind > 0) normal = kBump(normal, -vViewPosition, faceDirection);")
         .replace("#include <emissivemap_fragment>", `
   totalEmissiveRadiance += vCol * mix(vec3(1.0), vTintC * vTintC, vSurf.w) * vSurf.z * uGlow * (1.0 - vFx.z); if (vGhost > 0.0) { diffuseColor.rgb *= 1.0 - 0.6 * vGhost; totalEmissiveRadiance += vec3(0.32, 0.5, 0.62) * vGhost * 0.55; }
   totalEmissiveRadiance += vec3(1.0, 0.9, 0.74) * vFx.x * 0.16;
   if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 15.0, vRest.y * 7.0 - uTime * 6.0, vRest.z * 15.0)) * 0.75 + (1.0 - saturate(vRest.y * 0.55)) * 0.3; totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.6, 0.95, fl)) * smoothstep(0.42, 0.85, fl) * 1.4; }
-  { vec3 rv = normalize(vViewPosition); float rf = 1.0 - min(1.0, abs(dot(normal, rv))); /* cloth folded inside out by a stride must not shine */ totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
+  { vec3 rv = normalize(vViewPosition); if (wet > 0.0 && vFx.x > -0.5) totalEmissiveRadiance += diffuseColor.rgb * 0.16 + bGleam(normal, rv) * 0.9; float rf = wet > 0.0 ? 0.0 : 1.0 - min(1.0, abs(dot(normal, rv))); /* cloth folded inside out by a stride must not shine */ totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
       if (lord) lordCloth(s, lord, low); opts.onCompile?.(s);
     };
     main.customProgramCacheKey = () => "crowd" + (opts.low ? "L" : "S") + (opts.onCompile ? "x" : "") + (lord ? "lord" : "");
@@ -302,6 +337,15 @@ export class Crowd {
     return [main, shadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })), shadow(new THREE.MeshDistanceMaterial())];
   }
 
+  private sharp = new Set<string>();
+  /** puts the fine mesh of a Ringer in place of the light one, which stays for when they are far away. What they wear is cut again from the new mesh */
+  private sharpen(name: string) {
+    const f = fines.get(name), b = this.batches.get(name); if (!f || !b) { void loadFine(name); return; } this.sharp.add(name);
+    const m = b.mesh, q = new Batch(geometry(f.m, f.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, b.cap); q.mesh.name = name; m.name = name + "_lo"; q.lo = b; this.batches.set(name, q); this.order.push(q); this.group.add(q.mesh);
+    for (const [id, w] of [...this.worn]) if (id.startsWith(name)) { if (w) this.letGo(w); this.worn.delete(id); }
+  }
+  private letGo(b: Batch) { for (const q of [b, b.lo]) if (q) { q.mesh.removeFromParent(); q.geo.dispose(); this.order.splice(this.order.indexOf(q), 1); } }
+
   names() { return [...this.batches.keys()]; }
   has(name: string) { return this.batches.has(name); }
   height(name: string) { return this.joints[name]?.[4][1] ?? 1.6; }
@@ -313,12 +357,12 @@ export class Crowd {
     const k = wearKey(w); if (!k) return null; const id = w.wear?.startsWith(name + "_") ? k : name + k, hit = this.worn.get(id); if (hit !== undefined) return hit;
     const base = this.batches.get(name); if (!base) return null; let b: Batch | null = null;
     try {
-      const set = w.wear?.startsWith("lord_") ? setOf(w.wear) : ""; if (set && !this.lordMat.has(set)) this.lordMat.set(set, this.materials(true, this.opts, set)); const make = (lo: boolean, like: Batch) => { const d = dressAs(this.pack, name, w, lo || (!!set && !!this.opts.low)); if (!d) return null; const m = like.mesh, L = set ? this.lordMat.get(set)! : [m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!], q = new Batch(geometry(d.m, d.bin), L[0], L[1], L[2], 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
+      const set = w.wear?.startsWith("lord_") ? setOf(w.wear) : ""; if (set && !this.lordMat.has(set)) this.lordMat.set(set, this.materials(true, this.opts, set)); const f = this.sharp.has(name) ? fines.get(name) : undefined, make = (lo: boolean, like: Batch) => { const d = f && !lo ? dressAs({ json: { meshes: { [name]: f.m } }, bin: f.bin }, name, w) : dressAs(this.pack, name, w, (lo && !f) || (!!set && !!this.opts.low)); if (!d) return null; const m = like.mesh, L = set ? this.lordMat.get(set)! : [m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!], q = new Batch(geometry(d.m, d.bin), L[0], L[1], L[2], 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
       b = make(false, base); if (b && base.lo) b.lo = make(true, base.lo);
     } catch (e) { console.error("outfit", id, e); }
     this.worn.set(id, b); if (b) { b.used = this.turn; this.tidy(); } return b;
   }
-  private tidy() { const L = [...this.worn].filter(([, b]) => b && b.used < this.turn - 120).sort((a, b) => a[1]!.used - b[1]!.used); let n = [...this.worn.values()].filter(Boolean).length; for (const [id, b] of L) { if (n-- <= KEEP) break; for (const q of [b!, b!.lo]) if (q) { q.mesh.removeFromParent(); q.geo.dispose(); this.order.splice(this.order.indexOf(q), 1); } this.worn.delete(id); } }
+  private tidy() { const L = [...this.worn].filter(([, b]) => b && b.used < this.turn - 120).sort((a, b) => a[1]!.used - b[1]!.used); let n = [...this.worn.values()].filter(Boolean).length; for (const [id, b] of L) { if (n-- <= KEEP) break; this.letGo(b!); this.worn.delete(id); } }
   /** makes an outfit's mesh ahead of time. True when this Ringer can wear it */
   ready(name: string, id: string | undefined, pad?: Pad, trade?: string): boolean { return !!this.outfit(name, { wear: id, pad, trade }); }
   /** how many outfits are held in memory */
@@ -326,6 +370,7 @@ export class Crowd {
 
   begin(time = 0) { this.uTime.value = time; this.turn++; for (const b of this.order) b.n = 0; }
   add(name: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, o?: AddOpts) {
+    if (this.opts.fine && FINE.has(name) && !this.sharp.has(name) && !o?.far && (x - this.focusX) ** 2 + (z - this.focusZ) ** 2 < this.lodDist * this.lodDist) this.sharpen(name);
     let b = this.batches.get(name); if (!b) return; if (o && (o.wear || o.pad || o.trade)) { const w = this.outfit(name, o); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;

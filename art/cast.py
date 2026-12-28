@@ -398,12 +398,13 @@ class Figure(Char):
         self.parts = [p for p in self.parts if len(p["f"])]
         for p in self.parts:
             u = np.unique(p["f"]); mp = -np.ones(len(p["v"]), int); mp[u] = np.arange(len(u)); p["f"] = mp[p["f"]]
-            for a in "vcmW": p[a] = p[a][u]
+            for a in "vcmWn":
+                if p.get(a) is not None: p[a] = p[a][u]
         return int((~keep).sum())
 
     def finish(self, **kw):
         self.unseen()
-        for k, v in dict(ao_min=0.56, dirt=0.12, rays=56, ao_dist=0.32).items(): kw.setdefault(k, v)
+        for k, v in dict(ao_min=0.70 if HD[0] > 1 else 0.6, dirt=0.03, rays=40, ao_dist=0.26).items(): kw.setdefault(k, v)
         return super().finish(**kw)
 
 
@@ -430,6 +431,54 @@ def gnormals(G, closed):
     return n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
 
 
+HD = [1]     # how many times finer the grids of cloth, hair and leather are laid than they are written down
+
+
+BEND = 0.0007     # m. A grid gets more rows or columns only where they move its surface at least this far
+
+
+def finer(G, C, k, closed):
+    """k times as many rows and columns on smooth curves through the old ones. Rows laid close together, for a sharp edge, stay sharp"""
+    def go(X, S, k, wrap):   # along axis 0. S: where the points are, for the lengths between them
+        if wrap: X = np.concatenate([X[-2:], X, X[:3]]); S = np.concatenate([S[-2:], S, S[:3]])
+        m = len(X); h = np.maximum(np.linalg.norm(np.diff(S, axis=0), axis=2), 1e-6)[..., None]; d = np.diff(X, axis=0) / h; T = np.zeros_like(X)
+        w = np.minimum(h[1:], h[:-1]) / np.maximum(h[1:], h[:-1]); mid = (d[:-1] * h[1:] + d[1:] * h[:-1]) / (h[1:] + h[:-1]); T[1:-1] = mid; T[0], T[-1] = d[0], d[-1]
+        a = np.linalg.norm(d[:-1], axis=2, keepdims=True); b = np.linalg.norm(d[1:], axis=2, keepdims=True); cs = (d[:-1] * d[1:]).sum(2, keepdims=True) / np.maximum(a * b, 1e-12); soft = np.clip((cs - 0.45) / 0.35, 0, 1) * np.clip((w - 0.10) / 0.22, 0, 1)     # a sharp turn or a sudden step in spacing marks an edge
+        out = []
+        lo, hi = (2, m - 3) if wrap else (0, m - 1)
+        for i in range(lo, hi):
+            t0 = T[i] if 0 < i < m - 1 else d[i]; t1 = T[i + 1] if i + 1 < m - 1 else d[i]
+            if 0 < i: t0 = t0 * soft[i - 1] + d[i] * (1 - soft[i - 1])
+            if i + 1 < m - 1: t1 = t1 * soft[i] + d[i] * (1 - soft[i])
+            for q in range(k): t = q / k; t2, t3 = t * t, t * t * t; out.append((2 * t3 - 3 * t2 + 1) * X[i] + (t3 - 2 * t2 + t) * h[i] * t0 + (3 * t2 - 2 * t3) * X[i + 1] + (t3 - t2) * h[i] * t1)
+        if not wrap: out.append(X[-1])
+        return np.array(out)
+    def lin(X, k, wrap):
+        if wrap: X = np.concatenate([X, X[:1]])
+        out = [X[i] * (1 - q / k) + X[i + 1] * q / k for i in range(len(X) - 1) for q in range(k)]
+        if not wrap: out.append(X[-1])
+        return np.array(out)
+    tr = lambda X: X.transpose(1, 0, 2); ka = kb = 1
+    if len(G) > 2:
+        A, B = go(G, G, k, False), lin(G, k, False)
+        if np.quantile(np.linalg.norm(A - B, axis=2).max(1), 0.9) > BEND: G, C, ka = A, lin(C, k, False), k
+    Gt = tr(G); A, B = go(Gt, Gt, k, closed), lin(Gt, k, closed)
+    if np.quantile(np.linalg.norm(A - B, axis=2).max(1), 0.9) > BEND: G, C, kb = tr(A), tr(lin(tr(C), k, closed)), k
+    return G, C, ka, kb
+
+
+def crisp(G, C, C0, k, w=0.0012):
+    """Where one color ends and another begins from row to row, two rows close together mark the line, so a hem or a stripe has a clean edge and does not fade. C0: the colors before the rows were made finer, k: how many fine rows to one of those. Also gives back where each fine row went"""
+    hue = C0 / np.maximum(np.linalg.norm(C0, axis=2, keepdims=True), 1e-3)     # a change of color, not of light
+    st = {i for i in range(len(C0) - 1) if np.median(np.abs(C0[i + 1] - C0[i]).max(1)) > 0.05 and np.median(np.linalg.norm(hue[i + 1] - hue[i], axis=1)) > 0.17 and np.median(np.linalg.norm(G[(i + 1) * k] - G[i * k], axis=1)) > 0.012}; g, c, at = [], [], []
+    for r in range(len(G)):
+        i, q = divmod(r, k); at.append(len(g)); on = i in st
+        if on and 2 * q == k: d = (G[r + 1] - G[r - 1]); d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6); g += [G[r] - d * w, G[r] + d * w]; c += [C0[i], C0[i + 1]]; continue
+        g.append(G[r]); c.append(C[r] if not on else C0[i] if 2 * q < k else C0[i + 1])
+        if on and 2 * q < k < 2 * (q + 1): d = G[r + 1] - G[r]; m = (G[r + 1] + G[r]) / 2; d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6); g += [m - d * w, m + d * w]; c += [C0[i], C0[i + 1]]
+    return np.array(g), np.array(c), at
+
+
 def sheet(ch, G, col, bind, closed=False, thick=0.0, inner=0.45, ref=None, wear=1.0, caps=(False, False), back=None, **kw):
     """cloth laid on a grid of points G[row][column]. thick gives it a back and an edge (back: which rows the back keeps). Hollows go darker and ridges lighter by themselves"""
     G = np.array(G, float); m, n = G.shape[:2]
@@ -451,7 +500,18 @@ def sheet(ch, G, col, bind, closed=False, thick=0.0, inner=0.45, ref=None, wear=
         if m > 2:
             up = np.zeros((m, n)); q = (G[:-2] + G[2:]) / 2 - G[1:-1]
             up[1:-1] = (q * N[1:-1]).sum(2) / np.maximum(np.linalg.norm(G[:-2] - G[2:], axis=2), 1e-4); L = L + up * 0.8
-        C = C * np.clip(1 - 4.2 * wear * L, 0.5, 1.25).reshape(-1, 1)
+        C = C * np.clip(1 - (2.4 if HD[0] > 1 else 4.2) * wear * L, 0.62, 1.22).reshape(-1, 1)
+    k_ = kw.pop("hd", HD[0]); again = kw.pop("repaint", False)
+    if k_ > 1 and m > 1 and n > 2 and kw.get("kind") != "strand":
+        G, C, ka_, kb_ = finer(G, C.reshape(m, n, 3), k_, closed)
+        if back is not None: back = [(i % m) * ka_ for i in back]
+        if kw.get("kind", "plain") in ("cloth", "leather", "plain"):
+            G, C, at_ = crisp(G, C, C[::ka_], ka_)
+            if back is not None: back = [at_[i] for i in back]
+            if not closed: a_, b_, _ = crisp(G.transpose(1, 0, 2), C.transpose(1, 0, 2), C[:, ::kb_].transpose(1, 0, 2), kb_); G, C = a_.transpose(1, 0, 2), b_.transpose(1, 0, 2)
+        C = C.reshape(-1, 3)
+        if again: C = col(G.reshape(-1, 3))
+        m, n = G.shape[:2]; N = gnormals(G, closed); N = -N if flip else N; v = G.reshape(-1, 3)
     F = []
     for i in range(m - 1):
         for j in range(n if closed else n - 1):
@@ -798,7 +858,7 @@ GRIP_DEEP = 0.028     # m from the line of the forearm to the middle of what any
 
 def hands(ch, side, col, s=1.0, glove=True, trim=None, hold=None, nails=None):
     """a hand closed round a grip 3 to 4 cm thick that runs across the palm at GRIP_AT, from the little finger up past the thumb. hold: 1 shut, 0 slack. Returns P(along, toward the thumb, out of the palm)"""
-    o = 7 if side > 0 else 10; hold = (1.0 if side < 0 else 0.72) if hold is None else hold
+    s = s * (0.45 + 0.55 * getattr(ch, "slim", 1.0)); o = 7 if side > 0 else 10; hold = (1.0 if side < 0 else 0.72) if hold is None else hold
     w, e = ch.J[o], ch.J[o - 1]
     d = (w - e) / np.linalg.norm(w - e)
     f = V([0, 0, 1.0]) - d * d[2]; f /= np.linalg.norm(f)
@@ -876,7 +936,7 @@ def ring_t(n, extra=(), gap=0.024):
 
 def arms(ch, side, r=(0.075, 0.062, 0.05), col="#888", seg=10, rows=10, to=0.9, amp=1.45, kind="cloth", drop=False, gather=0.0, **kw):
     """a sleeve with a shoulder, creases at the elbow and slack above the cuff"""
-    o = 5 if side > 0 else 8
+    o = 5 if side > 0 else 8; q_ = getattr(ch, "slim", 1.0); r = tuple(x * q_ for x in r); amp = amp * (0.8 if q_ < 1 else 1)
     a, e, w = ch.J[o], ch.J[o + 1], ch.J[o + 2]; k_ = r[0] / 0.075; en = e + (w - e) * to
     K = [a + V([-side * 0.085, 0.012, 0]) * k_, a + V([-side * 0.045, 0.012, 0]) * k_, a + V([-side * 0.004, 0.002, 0]) * k_ + (e - a) * 0.02, a + (e - a) * 0.3, a + (e - a) * 0.65, e - (e - a) * 0.12, e + (w - e) * 0.1, e + (w - e) * 0.42, e + (w - e) * 0.72 * to, en]
     rr = [r[0] * 0.78, r[0] * 1.0, r[0] * 1.03, r[0] * 0.95, r[1] * 1.03, r[1] * 1.0, r[1] * 1.02, r[1] * 1.0, r[2] * 1.12, r[2] * 1.0]
@@ -897,7 +957,7 @@ def arms(ch, side, r=(0.075, 0.062, 0.05), col="#888", seg=10, rows=10, to=0.9, 
 
 def cuffs(ch, side, r, col, l=0.065, to=0.95, flare=1.18, seg=9, line=None, bind=None, kind="cloth", thick=0.006, out=0.004, **kw):
     """a turned back cuff with real thickness"""
-    o = 5 if side > 0 else 8; e, w = ch.J[o + 1], ch.J[o + 2]; d = (w - e) / np.linalg.norm(w - e); en = e + (w - e) * to
+    r = r * (0.5 + 0.5 * getattr(ch, "slim", 1.0)); o = 5 if side > 0 else 8; e, w = ch.J[o + 1], ch.J[o + 2]; d = (w - e) / np.linalg.norm(w - e); en = e + (w - e) * to
     P = np.array([en - d * l, en - d * (l - 0.004), en - d * (l * 0.55), en - d * 0.012, en - d * 0.007, en]); R = r * np.array([1.02, 1.1, 1.0 + (flare - 1) * 0.55, flare, flare, flare]) + out
     x, z, _ = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
     G = P[:, None] + x[:, None] * (np.sin(T)[None] * R[:, None])[..., None] + z[:, None] * (np.cos(T)[None] * R[:, None])[..., None]
@@ -923,7 +983,7 @@ def legs_(ch, side, r=(0.1, 0.072, 0.06), col="#555", seg=9, rows=8, to=0.86, am
 
 def boots(ch, side, col, s=1.0, top=0.28, sole="#2a211b", w=1.0, laces="#d8c49a", cap=None, cuff=None, straps=(), seg=10, shaft=1.0, welt=None):
     """boot with a sole and heel, a toe cap, laces and a turned top"""
-    o = 13 if side > 0 else 16; a, k = ch.J[o], ch.J[o - 1]; x0 = a[0]; bind = (o - 1, o)
+    w = w * getattr(ch, "slim", 1.0); shaft = shaft * getattr(ch, "slim", 1.0); o = 13 if side > 0 else 16; a, k = ch.J[o], ch.J[o - 1]; x0 = a[0]; bind = (o - 1, o)
     ax = lambda y: x0 + (k[0] - a[0]) * max(0, (y - a[1]) / (k[1] - a[1])); az = lambda y: a[2] + (k[2] - a[2]) * max(0, (y - a[1]) / (k[1] - a[1]))
     # rows: height, front, back, half width
     R = [(0.02, 0.186, -0.062, 0.05), (0.044, 0.185, -0.064, 0.0512), (0.064, 0.16, -0.06, 0.0468), (0.082, 0.122, -0.057, 0.043), (0.1, 0.088, -0.055, 0.041), (0.122, 0.066, -0.055, 0.041), (0.15, 0.058, -0.058, 0.044)]
@@ -934,22 +994,28 @@ def boots(ch, side, col, s=1.0, top=0.28, sole="#2a211b", w=1.0, laces="#d8c49a"
 
     def ring(y, zf, zb, hw, g=0.0):
         zc = zb + 0.055; c_, s_ = np.cos(T), np.sin(T); fr = c_ > 0; lf = zf - zc
-        z = np.where(fr, zc + lf * np.abs(c_) ** (0.78 if lf > 0.09 else 1.0) , zc + (zb - zc) * np.abs(c_)); hw_ = np.where(fr, hw * (1 + 0.1 * np.sin(math.pi * np.abs(c_)) * (lf > 0.1)), hw)
-        x = s_ * hw_ * w
+        z = np.where(fr, zc + lf * np.abs(c_) ** (0.64 if lf > 0.09 else 1.0) , zc + (zb - zc) * np.abs(c_)); hw_ = np.where(fr, hw * (1 + 0.1 * np.sin(math.pi * np.abs(c_)) * (lf > 0.1)), hw)
+        x = np.where(fr & (lf > 0.09), np.sign(s_) * np.abs(s_) ** 0.78, s_) * hw_ * w
         x = x + np.where(fr, -0.008 * np.abs(c_) ** 2 * (lf > 0.1), 0) + (0.004 if lf > 0.1 else 0)
         Y = np.full(seg, y)
         return np.stack([ax(y * s) + side * x * s * (1 + g / hw), Y * s, (np.where(z > zc, z + g * np.abs(c_), z - g * np.abs(c_))) * s + (az(y * s) if y > 0.1 else a[2])], 1)
-    base = hexc(col); cp = hexc(cap) if cap else base * 0.82
+    base = hexc(col); own = bool(cap) and HD[0] > 1; cp = hexc(cap) if cap and not own else base * 0.82
 
     def paint(v):
         z = (v[:, 2] - a[2]) / s; y = v[:, 1] / s
         c = base * (0.9 + 0.2 * vnoise(v, 24, 8))[:, None]
-        t = ss(0.112, 0.122, z) * ss(0.1, 0.08, y); c = c * (1 - t[:, None]) + cp * (1.05 + 0.35 * gauss(z, 0.165, 0.02) * gauss(y, 0.056, 0.015))[:, None] * t[:, None]
+        t = ss(0.112, 0.116 if HD[0] > 1 else 0.122, z) * ss(0.1, 0.08, y); c = c * (1 - t[:, None]) + cp * (1.05 + 0.35 * gauss(z, 0.165, 0.02) * gauss(y, 0.056, 0.015))[:, None] * t[:, None]
         c = c * (1 - 0.35 * gauss(z, 0.115, 0.006) * ss(0.1, 0.08, y))[:, None]
         hl = ss(-0.03, -0.045, z) * ss(0.12, 0.1, y); c = c * (1 - 0.18 * hl)[:, None]
-        t = 0.38 * ss(0.075, 0.03, y + 0.04 * (vnoise(v, 30, 4) - 0.5)); return c * (1 - t[:, None]) + hexc("#8a7a62") * t[:, None]
+        t = (0.14 if HD[0] > 1 or hasattr(ch, "slim") else 0.38) * ss(0.075, 0.03, y + 0.04 * (vnoise(v, 30, 4) - 0.5)); return c * (1 - t[:, None]) + hexc("#8a7a62") * t[:, None]
     G = np.array([ring(*r) for r in R])
     sheet(ch, G, paint, bind, closed=True, kind="leather", rough=0.5, crease=70, wear=0.8, caps=(False, False))
+    if own:     # a cap of its own, with a clean edge
+        ry = [r[0] for r in R]; g = []
+        for y in (0.018, 0.026, 0.036, 0.046, 0.056, 0.066, 0.074, 0.0805):
+            zf, zb, hw = (float(np.interp(y, ry, [r[i] for r in R])) for i in (1, 2, 3)); zc = zb + 0.055; lf = zf - zc; q = np.arccos(np.clip((0.1185 - zc) / lf, 0, 1) ** (1 / 0.64)); t_ = np.linspace(-q, q, 13); c_, s_ = np.cos(t_), np.sin(t_); o = 0.0022
+            z = zc + (lf + o) * c_ ** 0.64; x = np.sign(s_) * np.abs(s_) ** 0.78 * (hw + o) * (1 + 0.1 * np.sin(math.pi * c_)) * w - 0.008 * c_ ** 2 + 0.004; g.append(np.stack([ax(y * s) + side * x * s, np.full(13, y * s + 0.001), z * s + a[2]], 1))
+        sheet(ch, np.array(g), hexc(cap), bind, thick=0.002, kind="leather", rough=0.35, crease=80, wear=0, ref=V([x0, 0.03 * s, a[2] + 0.06 * s]), hd=1)
     S = [ring(0.0, 0.188, -0.065, 0.052), ring(0.02, 0.195, -0.067, 0.056), ring(0.025, 0.188, -0.063, 0.0515)]
     for q, y in ((S[0], 0.013),):
         zz = (q[:, 2] - a[2]) / s; q[:, 1] = np.where((zz > -0.012) & (zz < 0.06), y * s, q[:, 1] + 0.012 * s * ss(0.13, 0.19, zz))

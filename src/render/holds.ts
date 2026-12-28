@@ -85,7 +85,7 @@ export const OWN: Record<string, Own> = {
 /** What the body is told each frame. Times are seconds since, far above 1 when it is not going on */
 export interface RigIn {
   t: number; dt: number; /** where it stands and the way the hips face, turned as the crowd turns it */ x: number; z: number; yaw: number; vx: number; vz: number;
-  gun: WeaponId | ""; aiming: boolean; /** from the hips to the target, to the left above 0 */ twist: number; /** how many shots there have been */ shots: number; rate: number; /** how far through a reload, or -1 */ reload: number;
+  gun: WeaponId | ""; aiming: boolean; /** standing to be looked at, in the menus: the muzzle is down across the body and never before the face */ show?: boolean; /** from the hips to the target, to the left above 0 */ twist: number; /** how many shots there have been */ shots: number; rate: number; /** how far through a reload, or -1 */ reload: number;
   stroke: "" | "swing" | "swingb" | "shove" | "place"; strokeT: number; throwT: number; /** the arm is back, ready to throw */ cock: boolean; toll: boolean; downT: number; hurtT: number; /** a power cell in both arms */ carry: boolean; /** what the gun has built up, 0 to 1 */ wound: number; dash: number; sneak: boolean; /** stands for a picture: no breath, no steps */ still?: boolean;
 }
 export const rigIn = (): RigIn => ({ t: 0, dt: 0, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, gun: "", aiming: false, twist: 0, shots: 0, rate: 1, reload: -1, stroke: "", strokeT: 9, throwT: 9, cock: false, toll: false, downT: 9, hurtT: 9, carry: false, wound: 0, dash: -1, sneak: false });
@@ -205,7 +205,8 @@ export class Rig {
     set(C, (G[ARML * 12 + 3] + G[ARMR * 12 + 3]) / 2, (G[ARML * 12 + 7] + G[ARMR * 12 + 7]) / 2, (G[ARML * 12 + 11] + G[ARMR * 12 + 11]) / 2);
     this.facing = Math.atan2(G[CHEST * 12 + 2], G[CHEST * 12 + 10]); this.tall = C[1] / 1.36; const gs = h.s * k ** 0.85, low = this.place, wrS = wR * (1 - aim), wl = wL, breathe = i.still ? 0 : sin(T * 2.1) * 0.006 * rest;
     for (let q = 0; q < 6; q++) { let v = mixN(h.low[q], h.run[q], wR); if (i.sneak) v = mixN(v, h.aim[q], 0.55 * wS); v = mixN(v, h.aim[q], aim); PL[q] = mixN(v, h.load[q], wl); low[q] = v; }
-    if (h.heavy < 0.45) { const q = (1 - aim) * (1 - wR) * (1 - wl) * (1 - 0.6 * wS) * (h.one ? 0.2 : 1), e = o.rest; PL[0] += e[0] * q; PL[1] += e[1] * q; PL[3] += e[2] * q; PL[4] = min(max(PL[4], 0.8), PL[4] + e[3] * q); }
+    if (i.show && !h.one && PL[4] > 0.12) { const q = (1 - aim) * (1 - wl); PL[3] = mixN(PL[3], 0.92, q); PL[4] = mixN(PL[4], -0.46, q); PL[1] += 0.045 * q; PL[2] += 0.02 * q; }
+    else if (h.heavy < 0.45) { const q = (1 - aim) * (1 - wR) * (1 - wl) * (1 - 0.6 * wS) * (h.one ? 0.2 : 1), e = o.rest; PL[0] += e[0] * q; PL[1] += e[1] * q; PL[3] += e[2] * q; PL[4] = min(max(PL[4], 0.8), PL[4] + e[3] * q); }
     PL[1] += (o.dy * (1 - aim * 0.6)) + breathe; PL[5] += o.roll * (stock || i.gun === "tramdoor" ? 0.25 : 1) * (1 - wl); PL[0] += -0.02 * heavy * wrS;
     { const w = TAU * u, b = (wR * 0.016 + wS * 0.007) * o.loose * (1 - 0.5 * aim) * (1 - h.heavy * 0.3); PL[1] += b * cos(2 * w + 0.7); PL[0] += b * sin(w - 0.5) * 1.3; PL[4] += b * 1.8 * sin(2 * w + 0.4); PL[3] += b * 1.6 * sin(w - 0.4); }
     PL[2] += this.clear / k - back - 0.0 + 0.28 * bash; PL[4] += up - 0.5 * hy; PL[3] += hr * 0.35 * o.loose - tb * 0.4; PL[1] += hy * o.loose - 0.25 * (1 - this.raise) * 1.2; PL[4] -= (1 - this.raise) * 0.7; PL[0] += hx;

@@ -15,7 +15,7 @@ const g = vi.hoisted(() => ({ zone: null as null | ((cfg: any, d: any) => Promis
 vi.mock("three", async (real) => ({ ...(await real<object>()), WebGLRenderer: class { domElement = document.createElement("canvas"); } }));
 vi.mock("../src/render/stage", () => ({ Stage: class { onPick = null; lord = {}; motion = true; column = false; set() {} view() {} spin() {} pick() {} render() {} setLeft() {} setFree() {} play() {} at() { return null; } } }));
 vi.mock("../src/render/view", () => ({ QUALITY: { low: {}, medium: {}, high: {} }, View: class { resizeTo() {} leave() {} wear() {} } }));
-vi.mock("../src/render/pack", () => ({ loadPack: async () => ({}) })); vi.mock("../src/render/crowd", () => ({ loadPeople: async () => ({}) }));
+vi.mock("../src/render/pack", () => ({ loadPack: async () => ({}) })); vi.mock("../src/render/crowd", () => ({ loadPeople: async () => ({}), loadFine: async () => {} }));
 vi.mock("../src/audio/audio", () => ({ GameAudio: class { volumes = {}; load() { return Promise.resolve(); } play() {} music() {} tune() {} ambience() {} suspend() {} resume() {} unlock() {} sting() {} } }));
 vi.mock("../src/play/session", () => ({ playZone: (cfg: any, d: any) => { g.zones++; return g.zone!(cfg, d); } }));
 

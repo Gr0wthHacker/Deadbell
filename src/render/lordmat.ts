@@ -18,7 +18,7 @@ export const TONES: Record<LordSet, Tone> = {
 };
 export const setOf = (id: string | undefined): LordSet | "" => { const s = /^(?:lord|gun|bell|tram)_(\w+)$/.exec(id ?? "")?.[1] as LordSet | undefined; return s && LORD_SETS.includes(s) ? s : ""; };
 /** What a surface is, beside the KINDs of art/peoplelib.py: the set's own plate, cape, runes, steady light, fire */
-export const PLATE = 10, CAPE = 11, RUNE = 12, LIGHT = 13, FIRE = 14, SIDE = 15;
+export const PLATE = 20, CAPE = 21, RUNE = 22, LIGHT = 23, FIRE = 24, SIDE = 25;
 
 /** Numbers every Lord material reads. still: reduced effects, nothing pulses, runs or flickers. lit: 1, less when many foes are near. cape: how far the hem is pushed back and aside, how hard the wind pulls, how fast the person turns */
 export const lordU = { uLive: { value: 1 }, uLit: { value: 1 }, uSway: { value: new THREE.Vector4() }, uNow: { value: 0 }, /** 0 to 1 while someone arrives: light climbs from the feet */ uRise: { value: 1 } };
@@ -76,13 +76,13 @@ vec2 lRune(vec2 uv) { float x = uv.x * 0.0625, y = clamp(uv.y, 0.02, 0.98); retu
 const LOOK = /* glsl */ `
 {
   float hd = length(vRest - vec3(0.0, 1.25, 0.1));
-  if (vLk == 10) lPlate(diffuseColor.rgb, vRest, 0.0);
-  else if (vLk == 15) { lPlate(diffuseColor.rgb, vRest, 0.0); if (vLuv.y > 0.0 && vLuv.y < 1.0) { vec2 r = lRune(vLuv); lGlow = lGlow * 0.3 + (r.x * 1.5 + r.y * 0.4) * lWave(hd * 3.0); lHot += r.x * 0.35; } }
-  else if (vLk == 12) { vec2 r = lRune(vLuv); float run = mix(0.0, smoothstep(0.86, 1.0, sin(uNow * 1.6 - hd * 3.4 + vLuv.x * 0.25)), uLive); diffuseColor.rgb *= 0.55 - 0.35 * r.x; lGlow += (r.x * 1.5 + r.y * 0.34) * (lWave(hd) + run * 0.9); lHot += r.x * (0.28 + run * 0.7); }
-  else if (vLk == 13) { float fc = saturate(dot(normalize(vRest - vec3(0.0, vRest.y, 0.0)), vec3(0.0, 0.0, 1.0)) * 0.2 + 0.8), n = LN(vRest * 60.0); lGlow += (0.62 + 0.4 * n) * lWave(hd) * fc; lHot += 0.12 + 0.3 * n; diffuseColor.rgb *= 0.5; }
-  else if (vLk == 14) { // fire that climbs and tears away at the top
+  if (vLk == 20) lPlate(diffuseColor.rgb, vRest, 0.0);
+  else if (vLk == 25) { lPlate(diffuseColor.rgb, vRest, 0.0); if (vLuv.y > 0.0 && vLuv.y < 1.0) { vec2 r = lRune(vLuv); lGlow = lGlow * 0.3 + (r.x * 1.5 + r.y * 0.4) * lWave(hd * 3.0); lHot += r.x * 0.35; } }
+  else if (vLk == 22) { vec2 r = lRune(vLuv); float run = mix(0.0, smoothstep(0.86, 1.0, sin(uNow * 1.6 - hd * 3.4 + vLuv.x * 0.25)), uLive); diffuseColor.rgb *= 0.55 - 0.35 * r.x; lGlow += (r.x * 1.5 + r.y * 0.34) * (lWave(hd) + run * 0.9); lHot += r.x * (0.28 + run * 0.7); }
+  else if (vLk == 23) { float fc = saturate(dot(normalize(vRest - vec3(0.0, vRest.y, 0.0)), vec3(0.0, 0.0, 1.0)) * 0.2 + 0.8), n = LN(vRest * 60.0); lGlow += (0.62 + 0.4 * n) * lWave(hd) * fc; lHot += 0.12 + 0.3 * n; diffuseColor.rgb *= 0.5; }
+  else if (vLk == 24) { // fire that climbs and tears away at the top
     float t = uNow * 2.6 * mix(0.25, 1.0, uLive), h = vLuv.y, n = LN(vec3(vRest.x * 26.0, vRest.y * 13.0 - t * 1.7, vRest.z * 26.0)) * 0.65 + LN(vec3(vRest.x * 52.0, vRest.y * 25.0 - t * 3.0, vRest.z * 52.0)) * 0.35; if (n < h * 0.92 - 0.12) discard; float e = smoothstep(0.0, 0.34, n - h * 0.92 + 0.12); diffuseColor.rgb = vec3(0.0); float I = smoothstep(0.22, 0.8, n + 0.02); lGlow += (0.1 + 0.72 * I * I) * (0.4 + 0.6 * e); lHot += I * I * I * e * 0.75; }
-  else if (vLk == 11) {
+  else if (vLk == 21) {
     float u = vLuv.x, v = vLuv.y, side = min(u, 1.0 - u), n = LN(vec3(u * 13.0, v * 5.0, 2.0)), rag = LN(vec3(u * 21.0, v * 2.0, 5.0)) * 0.7 + LN(vec3(u * 60.0, v * 9.0, 1.0)) * 0.3; vec3 c = diffuseColor.rgb; c *= 0.72 + 0.5 * n;
     if (uSet == 0) { float e = v - (0.80 + 0.3 * rag); if (e > 0.0) discard; float burn = smoothstep(-0.16, 0.0, e); c = mix(c, vec3(0.012), smoothstep(-0.4, -0.08, e)); lGlow += burn * burn * (1.0 + 0.7 * sin(uNow * 4.0 * uLive + u * 30.0)) * 1.1 + smoothstep(0.66, 0.8, LN(vec3(u * 50.0, v * 60.0 - uNow * 0.7 * uLive, 3.0))) * 0.5 * v; lHot += burn * burn * burn * 0.7; }
     else if (uSet == 1) { if (v > 0.93 + 0.07 * sin(u * 25.0)) discard; float t = uNow * 0.55 * uLive, w = 1.0 - smoothstep(0.0, 0.07, abs(LN(vec3(u * 7.0 + t * 0.3, v * 9.0 - t, t * 0.6)) - 0.5)); c = mix(c, c * vec3(0.5, 1.5, 1.6), v); lGlow += w * (0.12 + 0.5 * v) + smoothstep(0.86, 0.95, v) * 0.5; }
@@ -115,7 +115,7 @@ export function lordCloth(s: THREE.WebGLProgramParametersWithUniforms, set: Lord
   Object.assign(s.uniforms, setU(set));
   s.vertexShader = s.vertexShader.replace("vec4 gR0, gR1, gR2;", "vec4 gR0, gR1, gR2;" + CLOTH).replace("vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp))", "lMove(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)))").replace("normalize(vec3(dot(gR0.xyz, normal), dot(gR1.xyz, normal), dot(gR2.xyz, normal)))", "lNor(normalize(vec3(dot(gR0.xyz, normal), dot(gR1.xyz, normal), dot(gR2.xyz, normal))))");
   if (depth) return;
-  s.vertexShader = s.vertexShader.replace("vKind = int(aJoint.w + 0.5);", "vLk = int(aJoint.w + 0.5); vKind = vLk == 10 || vLk == 12 ? 6 : vLk == 11 ? 2 : vLk > 12 ? 0 : vLk; vLuv = vec2(aWeight.w * (vLk == 11 ? 1.0 : 16.0), aMat.w); vSurf.w = 0.0;");
+  s.vertexShader = s.vertexShader.replace("vKind = int(aJoint.w + 0.5);", "vLk = int(aJoint.w + 0.5); vKind = vLk == 20 || vLk == 22 ? 6 : vLk == 21 ? 2 : vLk > 22 ? 0 : vLk; vLuv = vec2(aWeight.w * (vLk == 21 ? 1.0 : 16.0), aMat.w); vSurf.w = 0.0;");
   const at = s.fragmentShader.lastIndexOf("diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.22"); s.fragmentShader = (s.fragmentShader.slice(0, at) + LOOK.replaceAll("LN(", "bNoise(") + s.fragmentShader.slice(at)).replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + PARS.replaceAll("LN(", "bNoise(")).replace("totalEmissiveRadiance += vCol * vSurf.z * uGlow * (1.0 - vFx.z);", "totalEmissiveRadiance += vCol * vSurf.z * uGlow * (1.0 - vFx.z);" + LIGHTUP + " { float lr = 1.0 - saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uHue * lr * lr * lr * 0.4; }"); void low;
 }
 

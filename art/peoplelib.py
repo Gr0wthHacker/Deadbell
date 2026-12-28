@@ -209,10 +209,11 @@ def reduce_mesh(v, f, tris, smooth=1):
 
 # ------------------------------------------------------------------ character
 # what a part is made of: src/render/crowd.ts gives each its own weave, grain or shine
-KIND = dict(plain=0, skin=1, cloth=2, knit=3, leather=4, hair=5, metal=6, fur=7, flesh=8, glass=9, veil=10)
+KIND = dict(plain=0, skin=1, cloth=2, knit=3, leather=4, hair=5, metal=6, fur=7, flesh=8, glass=9, veil=10, eye=11, strand=12)
 
 
 class Char:
+    fine_ = 1     # 2 while the finer mesh is built: round things get twice the sides
     def __init__(self, name, joints):
         self.name = name
         self.J = np.array(joints, float)
@@ -415,6 +416,7 @@ class Char:
 
     def lathe(self, prof, col, bind, c=(0, 0, 0), rot=(0, 0, 0), seg=12, **kw):
         """profile of (radius, height) pairs turned about Y"""
+        if getattr(self, "slim", 1.0) < 1 and self.fine_ > 1: seg = max(seg * 2, 14); crease = kw.get("crease", 0); kw["crease"] = max(35, min(crease or 45, 50))
         T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
         vs = np.concatenate([np.stack([np.sin(T) * r, np.full(seg, y), np.cos(T) * r], 1) for r, y in prof])
         F = []
@@ -446,13 +448,15 @@ class Char:
         for p in self.parts:
             ext = p["v"].max(0) - p["v"].min(0)
             glow = p["m"][:, 2].max() > 0.3
-            if np.sort(ext)[1] < 0.03 and not glow: continue
+            brow = p.get("fine") and abs(p["m"][0, 4] * 255 - KIND["hair"]) < 0.5     # brows and lashes: a face is nothing without them
+            if np.sort(ext)[1] < (0.006 if brow else 0.03) and not glow: continue
             ps.append(p); total += len(p["f"])
         out = Char(self.name + "_lo", self.J)
         for p in ps:
             n = len(p["f"])
             glow = p["m"][:, 2].max() > 0.3
-            want = int(max(8, n * target / total * (0.8 if n > 60 else 1.6)))
+            two = np.abs(p["c"][p["f"][:, 0]] - p["c"][p["f"][:, 1]]).max() > 0.22 and abs(p["m"][0, 4] * 255 - KIND["strand"]) > 0.5     # bands and edges in two colors smear when the mesh is thinned
+            want = int(max(8, n * target / total * (0.8 if n > 60 else 1.6) * (1.9 if two and n > 60 else 1))); want = n if two and n < 1100 else want
             if want >= n or n < 14 or (n < 70 and p["cr"] <= 22):
                 q = dict(p)
             else:
@@ -461,6 +465,7 @@ class Char:
                 else:
                     near = np.array([np.argmin(((p["v"] - x) ** 2).sum(1)) for x in v])
                     q = dict(v=v, f=f, c=p["c"][near], m=p["m"][near], W=p["W"][near], cr=max(p["cr"], 65))
+            if abs(q["m"][0, 4] * 255 - KIND["strand"]) < 0.5: q["m"] = q["m"].copy(); q["m"][:, 0] = 0.55; q["m"][:, 1] = 0; q["m"][:, 4] = KIND["hair"] / 255     # thinned, it has no even columns left to comb
             out.parts.append(q)
         return out
 
@@ -477,6 +482,7 @@ class Char:
         out = []
         for pi, p in enumerate(self.parts):
             nv, nn, src, nf = smooth_normals(p["v"], p["f"], p["cr"])
+            if p.get("n") is not None: nn = np.asarray(p["n"], float)[src]  # the maker of the part knows its form better than its triangles do
             c = p["c"][src].copy()
             # a tangent frame that never flips from one vertex to the next
             sg = np.where(nn[:, 2] >= 0, 1.0, -1.0); a = -1 / (sg + nn[:, 2]); b = nn[:, 0] * nn[:, 1] * a
@@ -490,14 +496,17 @@ class Char:
                     q = cast(o, d, ao_dist)
                     if q[0] is not None and (q[3] > 0.016 or own[q[2]] != pi): h += 1 - (q[3] / ao_dist) ** 0.7 * 0.75  # a part's own facets do not shade it
                 ao[i] = 1 - h / rays
+            if (np.abs(p["m"][0, 4] * 255 - KIND["eye"]) < 0.5): ao[:] = 1
+            for _ in range(4 if p.get("fine") else 0): ao = smooth_over(nf, nv, ao)
             ao = ao_min + (1 - ao_min) * smooth_over(nf, nv, ao) ** 1.1
             em = p["m"][src][:, 2]
-            skin = np.abs(p["m"][src][:, 4] * 255 - KIND["skin"]) < 0.5; ao = np.where(skin, 1 - (1 - ao) * 0.62, ao)  # light gets into skin: no face goes black under a hood or a hat
+            skin = np.abs(p["m"][src][:, 4] * 255 - KIND["skin"]) < 0.5; ao = np.where(skin, 1 - (1 - ao) * (0.34 if p.get("fine") and p.get("n") is None or not p.get("fine") and False else 0.50 if p.get("fine") else 0.62), ao)  # light gets into skin: no face goes black under a hood or a hat
             top = 0.84 + 0.2 * nn[:, 1]
             k = (ao * top) * (1 - em) + em
             dn = vnoise(nv, 7, 2) * 0.6 + np.where(skin, 0.5, vnoise(nv, 19, 5)) * 0.4  # fine mottling reads as blotches on a face
             low = ss(0.7, 0.0, nv[:, 1])
             dk = np.clip(dirt * np.where(skin, 0.55, 1) * (dn * 1.2 - 0.35) * (0.5 + 1.2 * low), 0, 0.8) * (1 - em)
+            if p.get("fine"): dk = dk * 0; k = np.clip((1 - (1 - ao) * 1.0) * (0.94 + 0.06 * nn[:, 1]), 0, 1)  # a face is painted clean: nothing is laid over it but a little shade
             c = c * (1 - dk[:, None]) + hexc(dirt_col) * dk[:, None]
             c = np.clip(c * k[:, None], 0, 1)
             W = p["W"][src]
