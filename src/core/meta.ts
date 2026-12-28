@@ -5,6 +5,7 @@ import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEA
 import { ipow } from "./dmath";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
+import { tidyLooks, type SeasonState, type Spend } from "./looks";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { buyGood, newShop, openShop, readShop, restock, type ShopState } from "./shop";
@@ -101,7 +102,7 @@ export const HELPERS: { id: string; name: string; line: string; at: number }[] =
 // ------------------------------------------------------------------ save
 export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number; layout?: string; mood?: import("./levels").MoodId }[]; seen: Record<string, number> }
 export interface Contract { id: string; n: number }
-export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string }
+export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string; trail?: string; plate?: string; /** guild hall rooms dressed */ decor?: string[]; season?: SeasonState; spend?: Spend }
 export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
 export interface Save {
   v: number; id: string; name: string; created: number;
@@ -135,7 +136,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
-    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "" }, settings: defaultSettings(), tutorial: 0, told: [],
+    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] } }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
   };
   fillContracts(s);
@@ -163,7 +164,7 @@ export function loadSave(text: string): Save | null {
   s.helpers = Array.isArray(s.helpers) ? s.helpers.filter((h) => HELPERS.some((x) => x.id === h)) : [];
   s.ringersOwned = RINGER_IDS.filter((r) => r === "mara" || (Array.isArray(s.ringersOwned) && s.ringersOwned.includes(r)) || s.lineOpen >= RINGER_AT[r]);
   s.director = { last: (Array.isArray(s.director.last) ? s.director.last : []).filter((z) => z && Array.isArray(z.rules)).slice(-8), seen: nums(s.director.seen) };
-  s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : [];
+  s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : []; tidyLooks(s);
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
   s.nextItem = Math.max(num(s.nextItem, 1), ...s.items.map((i) => i.id + 1), 1);

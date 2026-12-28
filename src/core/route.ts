@@ -6,6 +6,7 @@ import type { ZoneSpec } from "./gen/zone";
 import { noteZone, stampsDue } from "./book";
 import { FIRST, layoutsAt, MOOD_IDS, MOODS, type MoodId } from "./levels";
 import { payRanks, type PowerRank } from "./ranks";
+import { addPoints, ridePoints } from "./looks";
 import { Rng, hashStr } from "./rng";
 import { itemName, makeDrop, SLOT_IDS, slotName, type Item, type SlotId } from "./gear";
 import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, RINGER_AT, routeCards, stopHeal, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
@@ -226,13 +227,13 @@ export interface Haul {
   scrap: number; bronze: number; meds: number; cores: number; marks: number; rescued: number;
   items: { item: Item; name: string; slot: string; lucky: boolean }[]; pity: number;
   /** Power ranks reached and paid by this run */ ranks: PowerRank[]; /** new stamps waiting in the field book after this run */ stamps: number;
-  contracts: ContractDef[]; opened: string[]; score: number; best: boolean;
+  contracts: ContractDef[]; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
 /** Pays a finished run into the save. Call once. */
 export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (!run.over) throw new Error("the run is still going");
   const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[run.equal ? save.ringer : run.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
-  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false };
+  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false, season: addPoints(save, ridePoints(run.played.filter((p) => p.result.cleared).length, run.stops, run.over === "cleared")) };
   // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
   const f = run.equal ? 1 : payFactor(run.power, recommendedPower(run.level));

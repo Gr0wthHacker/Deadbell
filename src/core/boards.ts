@@ -4,6 +4,7 @@ import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
 import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
+import { collectStep, setLimit, wear } from "./looks";
 import { payRanks } from "./ranks";
 import { award, collect, hasTitle, isSolo, prizeSteps, titleOf, type Prize } from "./events";
 import { parScores } from "./par";
@@ -38,7 +39,7 @@ export type GuildAct =
   | { a: "signal"; s: number } | { a: "target"; stop: number | null } | { a: "role"; id: string; role: Role } | { a: "remove"; id: string } | { a: "accept"; id: string } | { a: "decline"; id: string }
   | { a: "rename"; name: string } | ({ a: "settings" } & GuildPatch) | { a: "newCode" } | { a: "claim" } | { a: "warTry"; stop: number } | { a: "raidTry" };
 /** Changes to gear, depot and looks. The names are the ones in Act, plus breaking down several items and picking a title. */
-export type Change = keyof typeof Act | "salvageAll" | "title" | "outfit" | "rank";
+export type Change = keyof typeof Act | "salvageAll" | "title" | "look" | "step" | "limit" | "rank";
 export type ChangeArg = number | string;
 export interface Playback { configs: ZoneConfig[]; inputs: string[] }
 export interface Provider {
@@ -81,7 +82,9 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "shopBuy": return Act.shopBuy(s, String(x ?? ""), dayKey(now));
     case "shopRestock": return Act.shopRestock(s, String(x ?? ""), dayKey(now));
     case "title": if (x !== "" && !hasTitle(s, String(x))) return "You have not earned that title"; s.cosmetics.title = String(x); return "";
-    case "outfit": { const r = String(x) as keyof Save["ringerXp"], w = String(y ?? ""); if (!(r in s.ringerXp)) return "No such Ringer"; if (w && !(w.startsWith(`${r}_`) && (s.cosmetics.owned.includes(w) || s.cosmetics.owned.includes("supporter")))) return "That outfit isn't yours yet"; s.cosmetics.outfit = { ...s.cosmetics.outfit, [r]: w || undefined }; return ""; }
+    case "look": return wear(s, String(x ?? ""), y === undefined || Number(y) !== 0);
+    case "step": return collectStep(s, x === "paid" ? "paid" : "free", Math.floor(Number(y)));
+    case "limit": return setLimit(s, x === "" || x === undefined ? null : Number(x));
     case "rank": return payRanks(s, power(s, hall)).length ? "" : "Nothing to collect";
     default: return "No such change";
   }

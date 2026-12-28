@@ -3,9 +3,10 @@ import type { Save } from "./meta";
 import { BRACKETS, guildBracket, RAID_PAY, RAID_TRIES, seasonAt, SEASON_PAY, warTally, WAR_PAY, WAR_TRIES, type Guild } from "./guild";
 import { PAGES } from "./book";
 import { LANDMARKS } from "./landmarks";
+import { LOOKS } from "./looks";
 import { dayKey, msToNextDay, weekday } from "./route";
 
-export const TITLES: Record<string, { name: string; how: string }> = {
+export const TITLES: Record<string, { name: string; how: string; look?: boolean }> = {
   daily: { name: "Full Pealer", how: "Beat the top target on a Daily Bell" },
   weekly: { name: "Line Keeper", how: "Beat the top target on a Weekly Line" },
   night: { name: "Night Watch", how: "Beat the top target in a Long Night" },
@@ -15,6 +16,7 @@ export const TITLES: Record<string, { name: string; how: string }> = {
   winner: { name: "Season Bell", how: "Win a guild season" },
   ...Object.fromEntries(PAGES.map((p) => [p.title, { name: p.titleName, how: `Every stamp on the ${p.name} page of the field book` }])),
   ...Object.fromEntries(LANDMARKS.map((l) => [l.title, { name: l.titleName, how: `Finish ${l.name.replace("The", "the")}` }])),
+  ...Object.fromEntries(LOOKS.filter((l) => l.kind === "title").map((l) => [l.id.slice(6), { name: l.name, how: l.line, look: true }])), // shown on the profile only once they are owned
 };
 export const hasTitle = (s: Save, id: string) => s.cosmetics.owned.includes(`title:${id}`);
 /** The title a player shows, or "". */
