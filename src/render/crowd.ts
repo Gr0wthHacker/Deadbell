@@ -17,6 +17,8 @@ export interface AddOpts {
   clipB?: ClipName; timeB?: number; blend?: number;
   /** upper body plays this clip while the legs keep the main one. twist turns the torso against the legs, radians */
   upper?: ClipName; timeU?: number; upperW?: number; twist?: number;
+  /** whose body this is, any whole number from 1 up. It sets build, skin tone, dirt and pace. Without it they come from scale, which play gives each foe for life */
+  id?: number;
   scale?: number; tint?: number; flash?: number; burn?: number;
   /** always the lighter mesh */
   far?: boolean;
@@ -33,8 +35,10 @@ export interface AddOpts {
 const VERT_PARS = /* glsl */ `
 uniform highp sampler2D uBones;
 attribute vec4 aMat; attribute vec4 aJoint; attribute vec4 aWeight;
-attribute vec4 iPos; attribute vec4 iAnim; attribute vec4 iUpper; attribute vec4 iFx; attribute vec3 iTint;
+attribute vec4 iPos; attribute vec4 iAnim; attribute vec4 iUpper; attribute vec4 iFx; attribute vec4 iTint;
 varying vec4 vSurf; varying vec3 vFx; varying vec3 vTintC; varying vec3 vRest;
+/** every one of the Hushed is a little taller, thinner or wider. iTint.w is its own number, 0 for everyone else */
+vec3 bBuild() { float s = iTint.w; if (s <= 0.0) return vec3(1.0); float w = 0.93 + 0.15 * fract(s * 7.31); return vec3(w, 0.96 + 0.085 * fract(s * 3.77), w); }
 void bRows(float fr, float b, out vec4 a, out vec4 c, out vec4 d) {
   int f = int(fr + 0.5); int y = f / ${PER_ROW}; int x = (f - y * ${PER_ROW}) * ${BONES * 3} + int(b + 0.5) * 3;
   a = texelFetch(uBones, ivec2(x, y), 0); c = texelFetch(uBones, ivec2(x + 1, y), 0); d = texelFetch(uBones, ivec2(x + 2, y), 0);
@@ -68,8 +72,27 @@ const VERT_POS = /* glsl */ `
 bSkin(gR0, gR1, gR2);
 #endif
 vec4 bp = vec4(position, 1.0);
-vec3 transformed = bTurn(bPitch(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)) * iAnim.w * vec3(1.0 + iFx.w * 0.6, 1.0 - iFx.w, 1.0 + iFx.w * 0.6))) + iPos.xyz;
-vSurf = aMat; vFx = iFx.xyz; vTintC = iTint; vRest = position;
+vec3 transformed = bTurn(bPitch(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)) * iAnim.w * bBuild() * vec3(1.0 + iFx.w * 0.6, 1.0 - iFx.w, 1.0 + iFx.w * 0.6))) + iPos.xyz;
+vSurf = aMat; vFx = iFx.xyz; vTintC = iTint.rgb; vRest = position;
+`;
+/** color per body, worked out once a vertex: shade by the ground, skin tone, cloth hue and dirt of the Hushed, light on heads and shoulders */
+const VERT_LOOK = /* glsl */ `
+vKind = int(aJoint.w + 0.5);
+vCol = pow(aCol.rgb, vec3(2.2));
+{
+  float bh = max(0.0, transformed.y - iPos.y), s = iTint.w, dull = 1.0 - aMat.z;
+  if (s > 0.0) {
+    vec3 hue = 0.5 + 0.5 * cos(6.2832 * (fract(s * 5.13) + vec3(0.0, 0.33, 0.67)));
+    if (vKind == 1 || vKind == 8) { float t = fract(s * 2.39); vCol *= mix(vec3(1.0), (t < 0.34 ? vec3(1.12, 1.1, 1.12) : t < 0.67 ? vec3(0.8, 0.98, 1.3) : vec3(0.92, 1.18, 0.82)) * (0.76 + 0.34 * fract(s * 9.7)), dull); }
+    else if (vKind == 2 || vKind == 3) vCol *= mix(vec3(1.0), (0.62 + 0.76 * hue) * (0.8 + 0.5 * fract(s * 4.57)), 0.74 * dull);
+    float d = (0.12 + 0.5 * fract(s * 6.91)) * smoothstep(0.95, 0.05, position.y) * dull;
+    vCol = mix(vCol, vec3(0.055, 0.045, 0.034), d);
+  }
+  vCol *= mix(1.0, 0.62 + 0.38 * smoothstep(-0.03, 0.42, bh), dull);
+  // a faint flash lights only the edges, so people stay readable without turning gray
+  if (iFx.x > 0.0) { float e = 1.0 - max(0.0, dot(objectNormal, normalize(cameraPosition - transformed))); vFx.x = iFx.x * mix(0.05 + 1.2 * e * e * e, 1.0, smoothstep(0.18, 0.32, iFx.x)); }
+  vTop = uRim * smoothstep(0.35, 1.0, objectNormal.y) * smoothstep(0.35, 1.25, bh) * dull * step(-0.5, iFx.x); // below that the stage draws a dark shape
+}
 `;
 const FRAG_PARS = /* glsl */ `
 uniform float uTime; uniform vec3 uRim; uniform float uGlow;
@@ -79,6 +102,62 @@ float bNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 *
   return mix(mix(mix(bHash(i), bHash(i + vec3(1,0,0)), f.x), mix(bHash(i + vec3(0,1,0)), bHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(bHash(i + vec3(0,0,1)), bHash(i + vec3(1,0,1)), f.x), mix(bHash(i + vec3(0,1,1)), bHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
 `;
+/** What a surface is made of, by number: KIND in art/peoplelib.py. All of it is drawn in rest space, and fades out before it gets finer than the pixels. */
+const FRAG_KIND = /* glsl */ `
+flat varying int vKind; varying vec3 vTop; uniform vec3 uFlesh;
+float kH = 0.0, kFine = 0.0, kRough = 0.0, kSoft = 0.0; vec3 kGlow = vec3(0.0);
+float kSee(float per, float px) { return 1.0 - smoothstep(0.22, 0.5, px / per); }
+/** sets kH, the height of the surface in meters, and returns what the color is multiplied by */
+vec3 kColor(float bn) {
+  vec3 p = vRest; float px = max(length(dFdx(p)), length(dFdy(p))), m = bn - 0.5; vec3 c = vec3(1.0);
+  if (vKind == 2) {
+    float s = kSee(0.0062, px) * (0.55 + 0.9 * bn), w = sin(520.0 * (p.x + p.z + p.y)) * sin(520.0 * (p.x - p.z - p.y));
+    c *= 1.0 + m * 0.2; kH = bn * 0.0042 * kSee(0.03, px); if (s > 0.0) { kH += w * 0.00015 * s; c *= 1.0 + w * 0.034 * s; } kSoft = 0.34; // rumples, then threads
+  } else if (vKind == 3) {
+    float s = kSee(0.013, px), y = p.y * 58.8, r = fract(y), st = sin(330.0 * (p.x + p.z) + (r - 0.5) * 3.4), w = sin(3.1416 * r) * (0.62 + 0.38 * st);
+    c *= 1.0 + m * 0.16; if (s > 0.0) { kH = w * 0.0019 * s; c *= 1.0 + (w - 0.5) * 0.42 * s; } kSoft = 0.5;
+  } else if (vKind == 4) {
+    float s = kSee(0.012, px), g = s > 0.0 ? bNoise(p * 150.0) : 0.5, wear = smoothstep(0.62, 0.86, bn);
+    kH = (g - 0.5) * 0.0011 * s; kRough = (g - 0.5) * 0.25 * s - 0.14 - wear * 0.1; c *= 1.0 + m * 0.18 + wear * 0.32 + (g - 0.5) * 0.2 * s;
+  } else if (vKind == 5 || vKind == 7) {
+    float s = kSee(0.012, px), f = vKind == 7 ? 34.0 : 15.0, g = s > 0.0 ? bNoise(vec3(p.x * 130.0, p.y * f, p.z * 130.0) + m * 3.0) : 0.5, b = bNoise(vec3(p.x * 46.0, p.y * 7.0, p.z * 46.0));
+    kFine = (g - 0.5) * s + (b - 0.5) * 0.8; kH = (g - 0.5) * 0.0022 * s; c *= 1.0 + kFine * 0.62; kSoft = vKind == 7 ? 0.7 : 0.12; kRough = -0.12;
+  } else if (vKind == 1) {
+    float s = kSee(0.011, px); c *= mix(vec3(1.0), vec3(1.09, 0.95, 0.92), m * 1.1 + 0.1); if (s > 0.0) { float g = bNoise(p * 185.0); kH = (g - 0.5) * 0.00028 * s; kRough = (g - 0.5) * 0.14 * s; } kRough -= 0.1;
+  } else if (vKind == 8) {
+    float g = bNoise(p * 62.0); kH = (g + bn * 1.6) * 0.0032 * kSee(0.02, px); kRough = -2.0; c *= mix(vec3(0.72, 0.6, 0.66), vec3(1.2, 1.02, 0.96), g * 0.6 + bn * 0.4);
+  } else if (vKind == 6) { c *= 1.0 + m * 0.22; kRough = m * 0.2; }
+  else if (vKind == 9) kRough = -2.0;
+  return c;
+}
+/** tilts the normal by the slope of kH on the screen */
+vec3 kBump(vec3 N, vec3 V, float face) {
+  vec3 sx = dFdx(V), sy = dFdy(V), r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1) * face;
+  return normalize(abs(det) * N - sign(det) * (dFdx(kH) * r1 + dFdy(kH) * r2));
+}
+/** light that the plain material has no word for: fuzz, hair shine, warm shadow edges, a made up room in metal and glass */
+vec3 kLight(vec3 N, vec3 V, vec3 col, float rim) {
+  vec3 o = vec3(0.0), sky = vec3(0.6), sun = vec3(0.0), L = vec3(0.0, 1.0, 0.0);
+#if NUM_HEMI_LIGHTS > 0
+  sky = hemisphereLights[0].skyColor;
+#endif
+#if NUM_DIR_LIGHTS > 0
+  sun = directionalLights[0].color; L = directionalLights[0].direction;
+#endif
+  if (vKind == 6 || vKind == 9) {
+    vec3 R = inverseTransformDirection(reflect(-V, N), viewMatrix); float u = R.y + (vRest.x + vRest.z) * 0.1;
+    float e = 0.08 + 0.36 * smoothstep(-0.12, 0.16, u) + 1.1 * smoothstep(0.42, 0.52, u) * smoothstep(0.86, 0.74, u) - 0.28 * smoothstep(0.1, 0.0, abs(u + 0.05));
+    if (vKind == 6) o += mix(col * 1.15, vec3(1.0), 0.03 + rim * rim * rim * 0.4) * e * (sky * 0.42 + sun * 0.1);
+    else o += (0.06 + 0.8 * rim * rim * rim) * e * (sky + sun * 0.2);
+  } else if (vKind == 5) {
+    vec3 T = normalize(viewMatrix[1].xyz + N * (kFine * 0.7 - 0.1)); float h = dot(T, normalize(L + V)), k = sqrt(max(0.0, 1.0 - h * h)); k *= k; k *= k; k *= k; k *= k;
+    o += (col * 1.6 + 0.02) * sun * k * k * saturate(dot(N, L) * 0.7 + 0.4) * 0.34;
+  } else if (vKind == 1 || vKind == 8) {
+    float d = dot(N, L), w = saturate((d + 0.42) / 1.42) - saturate(d); o += col * sun * uFlesh * w * 0.24 + col * sky * uFlesh * rim * rim * 0.16;
+  }
+  return o + col * sky * kSoft * rim * rim * rim;
+}
+`;
 
 /** wraps one mesh's instance buffers */
 class Batch {
@@ -87,8 +166,8 @@ class Batch {
   attrs: THREE.InstancedBufferAttribute[];
   constructor(geo: THREE.InstancedBufferGeometry, mat: THREE.Material, depth: THREE.Material, dist: THREE.Material, cap: number) {
     this.geo = geo; this.cap = cap;
-    this.pos = new Float32Array(cap * 4); this.anim = new Float32Array(cap * 4); this.upper = new Float32Array(cap * 4); this.fx = new Float32Array(cap * 4); this.tint = new Float32Array(cap * 3);
-    this.attrs = [["iPos", this.pos, 4], ["iAnim", this.anim, 4], ["iUpper", this.upper, 4], ["iFx", this.fx, 4], ["iTint", this.tint, 3]].map(([k, a, s]) => {
+    this.pos = new Float32Array(cap * 4); this.anim = new Float32Array(cap * 4); this.upper = new Float32Array(cap * 4); this.fx = new Float32Array(cap * 4); this.tint = new Float32Array(cap * 4);
+    this.attrs = [["iPos", this.pos, 4], ["iAnim", this.anim, 4], ["iUpper", this.upper, 4], ["iFx", this.fx, 4], ["iTint", this.tint, 4]].map(([k, a, s]) => {
       const at = new THREE.InstancedBufferAttribute(a as Float32Array, s as number); at.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k as string, at); return at;
     });
     geo.instanceCount = 0;
@@ -117,7 +196,7 @@ export class Crowd {
   group = new THREE.Group();
   /** common foes further than this from the focus point use their lighter mesh. 0 = always lighter */
   lodDist = 8; focusX = 0; focusZ = 0;
-  private c = new THREE.Color(); private turn = 0; /** meshes of worn outfits, by id. null: there is no such outfit */ private worn = new Map<string, Batch | null>(); private flatFar = false;
+  private c = new THREE.Color(); private turn = 0; /** meshes of worn outfits, by id. null: there is no such outfit */ private worn = new Map<string, Batch | null>(); private flatFar = false; /** kinds that come in numbers: each one of them is a little different */ private many = new Set<string>();
 
   constructor(scene: THREE.Object3D, private pack: PeoplePack, max = 220, opts: CrowdOptions = {}) {
     const defs: Record<string, { joints: number[][]; lie: number }> = {};
@@ -125,7 +204,7 @@ export class Crowd {
     this.baked = bake(defs, opts.half ?? true);
     this.flatFar = !!opts.flatFar; const few = new Set(opts.few ?? FEW);
     for (const k in defs) {
-      const m = pack.json.meshes[k], warm = WARM.has(k);
+      const m = pack.json.meshes[k], warm = WARM.has(k); if (!warm && !few.has(k)) this.many.add(k);
       const mats = this.materials(warm, opts);
       const b = new Batch(geometry(m, pack.bin), mats[0], mats[1], mats[2], few.has(k) ? 12 : max);
       b.mesh.name = k; this.batches.set(k, b); this.order.push(b); this.group.add(b.mesh);
@@ -137,27 +216,29 @@ export class Crowd {
   }
 
   private materials(warm: boolean, opts: CrowdOptions): THREE.Material[] {
-    const uniforms = { uBones: { value: this.baked.tex }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x4f7d86).multiplyScalar(warm ? 0.55 : 0.5) }, uGlow: { value: 1.15 } };
-    const main = opts.low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+    const uniforms = { uBones: { value: this.baked.tex }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffb066 : 0x82aab8).multiplyScalar(warm ? 0.5 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xff8a5c : 0x8fc4b0) }, uGlow: { value: 1.15 } };
+    const low = !!opts.low, main: THREE.Material = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     main.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n#define HAS_SKIN_ROWS\nattribute vec4 aCol; varying vec3 vCol;\n" + VERT_PARS)
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n#define HAS_SKIN_ROWS\nattribute vec4 aCol; varying vec3 vCol; flat varying int vKind; varying vec3 vTop; uniform vec3 uRim;\n" + VERT_PARS)
         .replace("#include <beginnormal_vertex>", VERT_NORMAL)
-        .replace("#include <begin_vertex>", VERT_POS + "\nvCol = pow(aCol.rgb, vec3(2.2));");
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol;\n" + FRAG_PARS)
+        .replace("#include <begin_vertex>", VERT_POS + VERT_LOOK);
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol;\n" + FRAG_PARS + (low ? "varying vec3 vTop;\n" : ""))
+        .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND))
         .replace("#include <color_fragment>", `
-  float bn = bNoise(vRest * 26.0);
+  ${low ? "float bn = vFx.z > 0.0 ? bNoise(vRest * 26.0) : 0.5;" : "float bn = bNoise(vRest * 26.0);"}
   if (vFx.z > 0.0 && bn * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;
-  diffuseColor.rgb = vCol * mix(vec3(1.0), vTintC, vSurf.w);
+  diffuseColor.rgb = vCol * mix(vec3(1.0), vTintC, vSurf.w);${low ? "" : "\n  if (vKind > 0) diffuseColor.rgb *= mix(kColor(bn), vec3(1.0), vSurf.z);"}
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.22, vFx.y * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.94, 0.86), vFx.x * 0.75);`)
-        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = vSurf.x;")
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = kRough < -1.0 ? 0.16 : clamp(vSurf.x + kRough, 0.12, 1.0);")
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
+        .replace("#include <normal_fragment_maps>", low ? "" : "if (vKind > 0) normal = kBump(normal, -vViewPosition, faceDirection);")
         .replace("#include <emissivemap_fragment>", `
   totalEmissiveRadiance += vCol * vSurf.z * uGlow * (1.0 - vFx.z);
   totalEmissiveRadiance += vec3(1.0, 0.9, 0.74) * vFx.x * 0.16;
   if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 15.0, vRest.y * 7.0 - uTime * 6.0, vRest.z * 15.0)) * 0.75 + (1.0 - saturate(vRest.y * 0.55)) * 0.3; totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.6, 0.95, fl)) * smoothstep(0.42, 0.85, fl) * 1.4; }
-  { float rf = 1.0 - saturate(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)); }`);
+  { vec3 rv = normalize(vViewPosition); float rf = 1.0 - saturate(dot(normal, rv)); totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
       opts.onCompile?.(s);
     };
     main.customProgramCacheKey = () => "crowd" + (opts.low ? "L" : "S") + (opts.onCompile ? "x" : "");
@@ -200,16 +281,16 @@ export class Crowd {
     let b = this.batches.get(name); if (!b) return; if (o?.wear) { const w = this.outfit(name, o.wear); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
-    const t = this.baked.tracks[name], i = b.n++, k = i * 4;
+    const t = this.baked.tracks[name], k = b.n++ * 4, own = this.many.has(name) ? seed(o) : 0;
     b.pos[k] = x; b.pos[k + 1] = y; b.pos[k + 2] = z; b.pos[k + 3] = yaw;
-    b.anim[k] = frameAt(t[clip]!, time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
-    b.upper[k + 1] = b.upper[k + 3] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = b.fx[k + 3] = 0; b.tint[i * 3] = b.tint[i * 3 + 1] = b.tint[i * 3 + 2] = 1;
+    b.anim[k] = frameAt(t[clip]!, own && t[clip]!.loop ? time * (0.92 + 0.16 * own) + own * 7 : time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
+    b.upper[k + 1] = b.upper[k + 3] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = b.fx[k + 3] = 0; b.tint[k] = b.tint[k + 1] = b.tint[k + 2] = 1; b.tint[k + 3] = own;
     if (!o) return;
     if (o.clipB && o.blend) { b.anim[k + 1] = frameAt(t[o.clipB]!, o.timeB ?? 0); b.anim[k + 2] = o.blend; }
     if (o.scale) b.anim[k + 3] = o.scale;
     if (o.upper) { b.upper[k] = frameAt(t[o.upper]!, o.timeU ?? 0); b.upper[k + 1] = o.upperW ?? 1; b.upper[k + 2] = o.twist ?? 0; }
     if (o.flash) b.fx[k] = o.flash; if (o.burn) b.fx[k + 1] = o.burn; if (o.fade) b.fx[k + 2] = o.fade; if (o.pitch) b.upper[k + 3] = o.pitch; if (o.squash) b.fx[k + 3] = o.squash;
-    if (o.tint !== undefined) { const c = this.c.setHex(o.tint); b.tint[i * 3] = c.r; b.tint[i * 3 + 1] = c.g; b.tint[i * 3 + 2] = c.b; }
+    if (o.tint !== undefined) { const c = this.c.setHex(o.tint); b.tint[k] = c.r; b.tint[k + 1] = c.g; b.tint[k + 2] = c.b; }
   }
   end() {
     for (const b of this.order) {
@@ -237,6 +318,8 @@ export class Crowd {
   }
   dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } this.baked.tex.dispose(); this.group.removeFromParent(); }
 }
+/** a number above 0 and up to 1 that stays with one of the Hushed for as long as it is drawn */
+const seed = (o?: AddOpts) => { const n = o?.id ?? Math.round((o?.scale ?? 1) * 100), v = Math.sin(n * 12.9898) * 43758.5453; return 0.001 + 0.999 * (v - Math.floor(v)); };
 const TW = new THREE.Matrix4(), /** outfits kept at once by one crowd */ KEEP = 6;
 
 function geometry(m: PeopleMesh, bin: ArrayBuffer): THREE.InstancedBufferGeometry {

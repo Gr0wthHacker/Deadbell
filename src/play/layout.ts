@@ -12,9 +12,10 @@ export const fit = (W: number, H: number) => (W >= H ? (H <= 460 ? 0.86 : 1) : H
 export function button(k: string, W: number, H: number, b: number, left: boolean): Box {
   const [r, up, w, h] = (W >= H ? SIDEWAYS : UPRIGHT)[k], s = b * fit(W, H), x1 = W - EDGE - r * s, y1 = H - FOOT - up * s, x0 = x1 - w * s; return left ? { x0: W - x1, x1: W - x0, y0: y1 - h * s, y1 } : { x0, x1, y0: y1 - h * s, y1 };
 }
-/** the strip for a gun on the ground. tight: with large buttons it lies over the Set off button, which then makes room */
-export function strip(W: number, H: number, b: number, left: boolean): Box & { tight: boolean } {
-  const s = b * fit(W, H); if (W >= H) { const i = EDGE + 204 * s; return { x0: left ? i : 160, x1: left ? W - 160 : W - i, y0: H - 70, y1: H - 8, tight: false }; }
+/** The card for a gun on the ground. In a fight a strip. tight: with large buttons it lies over the Set off button, which then makes room. calm: nobody near, so it takes the place of the big move and Set off, and stands clear of the player */
+export function strip(W: number, H: number, b: number, left: boolean, calm = false): Box & { tight: boolean } {
+  const s = b * fit(W, H); if (W >= H) { const i = EDGE + 204 * s; return { x0: left ? i : 160, x1: left ? W - 160 : W - i, y0: H - (calm ? 136 : 70), y1: H - 8, tight: false }; }
+  if (calm) { const up = Math.min(FOOT + 212 * s + 10, H * 0.44); return { x0: 6, x1: W - 6, y0: H - up - 168, y1: H - up, tight: false }; }
   const want = FOOT + 300 * s, most = H * 0.52 - 64, up = Math.min(want, most), tight = want > most + 4, i = tight ? EDGE + 80 * s : 6; return { x0: left ? i : 6, x1: left ? W - 6 : W - i, y0: H - up - 64, y1: H - up, tight };
 }
 /** the resting walking stick */

@@ -367,3 +367,724 @@ def decal(ch, part, inside, box_, col, res=0.012, lift=0.006, bind=None, **kw):
 def big_boot(c, s, k, col="#3f3530", top=0.3, tris=150): boot(c, s, tone(col, 0.15), k, top=top, tris=tris)
 
 
+# ------------------------------------------------------------------ fine parts for the Ringers
+class Figure(Char):
+    """a Char that is looked at up close: softer baked shade and very little dirt on faces"""
+    def unseen(self, near=0.11, rays=40):
+        """drops faces that lie snug under something that moves with them, where no one can see them"""
+        vs, fs, w, own, base = [], [], [], [], 0
+        for i, p in enumerate(self.parts):
+            vs.append(p["v"]); fs.append(p["f"] + base); base += len(p["v"]); w.append(p["W"][p["f"]].mean(1)); own += [(i, t) for t in range(len(p["f"]))]
+        v, f, w = np.concatenate(vs), np.concatenate(fs), np.concatenate(w)
+        bvh = BVHTree.FromPolygons([tuple(x) for x in v], [tuple(int(i) for i in t) for t in f], epsilon=0.0)
+        g = (np.arange(rays) + 0.5) / rays; a = np.arange(rays) * 2.39996; z = 1 - 0.93 * g; q = np.stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z], 1)
+        n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); L = np.linalg.norm(n, axis=1, keepdims=True); n = n / np.maximum(L, 1e-12); c = v[f].mean(1)
+        keep = np.ones(len(f), bool)
+        for t in range(len(f)):
+            if L[t, 0] < 1e-10: keep[t] = False; continue
+            M = frame_to(n[t], (0, 1, 0) if abs(n[t][1]) < 0.9 else (1, 0, 0)); D = q @ M.T; seen = False
+            for o in (c[t], *(c[t] * 0.06 + v[f[t]] * 0.94), *(c[t] * 0.1 + (v[f[t]] + v[np.roll(f[t], 1)]) * 0.45)):
+                o = Vector(o + n[t] * 0.0012)
+                for d in D:
+                    h = bvh.ray_cast(o, Vector(d), near)
+                    if h[0] is None or np.abs(w[h[2]] - w[t]).sum() > 0.6: seen = True; break
+                if seen: break
+            keep[t] = seen
+        k = 0
+        for p in self.parts:
+            m = len(p["f"])
+            if not p.get("keep"): p["f"] = p["f"][keep[k:k + m]]
+            k += m
+        self.parts = [p for p in self.parts if len(p["f"])]
+        for p in self.parts:
+            u = np.unique(p["f"]); mp = -np.ones(len(p["v"]), int); mp[u] = np.arange(len(u)); p["f"] = mp[p["f"]]
+            for a in "vcmW": p[a] = p[a][u]
+        return int((~keep).sum())
+
+    def finish(self, **kw):
+        self.unseen()
+        for k, v in dict(ao_min=0.56, dirt=0.12, rays=56, ao_dist=0.32).items(): kw.setdefault(k, v)
+        return super().finish(**kw)
+
+
+def gauss(x, c, w): return np.exp(-(((x - c) / w) ** 2))
+
+
+def curve(pts, n):
+    """n points on a smooth path through pts (any width)"""
+    p = np.array(pts, float); m = len(p)
+    if m == 2: return p[0] + (p[1] - p[0]) * np.linspace(0, 1, n)[:, None]
+    q = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for u in np.linspace(0, m - 1, n):
+        i = min(int(u), m - 2); t = u - i
+        a, b, c, d = q[i], q[i + 1], q[i + 2], q[i + 3]
+        out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return np.array(out)
+
+
+def gnormals(G, closed):
+    a = np.roll(G, -1, 1) - np.roll(G, 1, 1) if closed else np.gradient(G, axis=1)
+    b = np.gradient(G, axis=0)
+    n = np.cross(a, b)
+    return n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
+
+
+def sheet(ch, G, col, bind, closed=False, thick=0.0, inner=0.45, ref=None, wear=1.0, caps=(False, False), back=None, **kw):
+    """cloth laid on a grid of points G[row][column]. thick gives it a back and an edge (back: which rows the back keeps). Hollows go darker and ridges lighter by themselves"""
+    G = np.array(G, float); m, n = G.shape[:2]
+    N = gnormals(G, closed)
+    if ref is None:
+        mid = G.mean(1, keepdims=True) if closed else np.concatenate([np.zeros((m, 1, 1)), G[:, :, 1:2].mean(1, keepdims=True), np.zeros((m, 1, 1))], 2)
+        o = (N * (G - mid)).sum()
+    else: o = (N * (G - V(ref, float))).sum()
+    flip = o < 0
+    if flip: N = -N
+    v = G.reshape(-1, 3)
+    # paint
+    C = col(v) if callable(col) else np.tile(hexc(col) if isinstance(col, str) else col, (m * n, 1)) if np.ndim(col) < 2 else np.asarray(col).reshape(-1, 3)
+    if wear:
+        nb = [np.roll(G, 1, 1), np.roll(G, -1, 1)] if closed else [np.concatenate([G[:, :1], G[:, :-1]], 1), np.concatenate([G[:, 1:], G[:, -1:]], 1)]
+        lap = ((nb[0] + nb[1]) / 2 - G); L = (lap * N).sum(2) / np.maximum(np.linalg.norm(nb[0] - nb[1], axis=2), 1e-4)
+        if not closed: L[:, 0] = L[:, -1] = 0
+        L = L - np.median(L)
+        if m > 2:
+            up = np.zeros((m, n)); q = (G[:-2] + G[2:]) / 2 - G[1:-1]
+            up[1:-1] = (q * N[1:-1]).sum(2) / np.maximum(np.linalg.norm(G[:-2] - G[2:], axis=2), 1e-4); L = L + up * 0.8
+        C = C * np.clip(1 - 4.2 * wear * L, 0.5, 1.25).reshape(-1, 1)
+    F = []
+    for i in range(m - 1):
+        for j in range(n if closed else n - 1):
+            a, b = i * n + j, i * n + (j + 1) % n
+            F += [(a, b, b + n), (a, b + n, a + n)]
+    vs, cs = [v], [C]
+    k = m * n
+    if thick:
+        bk = list(range(m)) if back is None else sorted({i % m for i in back}); nb_ = len(bk)
+        vs.append((G - N * thick)[bk].reshape(-1, 3)); cb = C.reshape(m, n, 3)[bk].reshape(-1, 3); cs.append(cb * inner if not isinstance(inner, str) else np.tile(hexc(inner), (len(cb), 1)))
+        for i in range(nb_ - 1):
+            for j in range(n if closed else n - 1):
+                a, b = k + i * n + j, k + i * n + (j + 1) % n; F += [(b + n, b, a), (a + n, b + n, a)]
+        E = []
+        for j in range(n if closed else n - 1):
+            q = (j + 1) % n
+            if not caps[0] and bk[0] == 0: E.append((q, j, k + q, k + j))
+            if not caps[1]: E.append(((m - 1) * n + j, (m - 1) * n + q, k + (nb_ - 1) * n + j, k + (nb_ - 1) * n + q))
+        if not closed:
+            for sd, c0 in ((0, 0), (1, n - 1)):
+                for i in range(m - 1):
+                    bi = lambda i: k + min(range(nb_), key=lambda q: abs(bk[q] - i)) * n + c0
+                    a, b, A, B_ = i * n + c0, (i + 1) * n + c0, bi(i), bi(i + 1); E.append((a, b, A, B_) if sd == 0 else (b, a, B_, A))
+        for a, b, A, B_ in E:
+            F.append((a, A, b)); 
+            if A != B_: F.append((A, B_, b))
+    base = sum(len(x) for x in vs)
+    for end, i in ((0, 0), (1, m - 1)):
+        if caps[end] and closed:
+            vs.append(G[i].mean(0)[None]); cs.append(C[i * n:(i + 1) * n].mean(0)[None])
+            for j in range(n):
+                a, b = i * n + j, i * n + (j + 1) % n
+                F.append((base, b, a) if end == 0 else (base, a, b))
+            base += 1
+    F = np.array(F)
+    if flip: F = F[:, ::-1]
+    c = np.concatenate(cs)
+    kw.setdefault("crease", 62)
+    return ch.add(np.concatenate(vs), F, lambda _: c, bind, **kw)
+
+
+def cloth_tone(col, dust="#8a7c66", low=0.42, hem=None, var=0.07, seed=1, f=8):
+    """cloth paint: soft mottling and dust that gathers toward the ground"""
+    a = hexc(col)
+
+    def g(v):
+        c = a * (1 - var + 2 * var * (0.65 * vnoise(v, f, seed) + 0.35 * vnoise(v, f * 3.1, seed + 2)))[:, None]
+        t = ss(low + 0.12, low - 0.18, v[:, 1] + 0.1 * (vnoise(v, 13, 9) - 0.5)) * 0.3
+        return c * (1 - t[:, None]) + hexc(dust) * a.max() * t[:, None]
+    return g
+
+
+def path_frames(P, ref=(0, 0, 1)):
+    d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
+    r = V(ref, float); z = r - d * (d @ r)[:, None]; z /= np.maximum(np.linalg.norm(z, axis=1, keepdims=True), 1e-6)
+    return np.cross(z, d), z, d
+
+
+def pipe(ch, pts, rad, col, bind, seg=6, n=None, flat=1.0, ref=(0, 0, 1), caps=(True, True), bump=None, **kw):
+    """smooth tube. rad: numbers or (side, front) pairs along the path"""
+    n = n or len(pts)
+    P = curve(pts, n); r = np.array([x if hasattr(x, "__len__") else (x, x * flat) for x in rad], float)
+    u = np.linspace(0, 1, n); R = np.stack([np.interp(u, np.linspace(0, 1, len(r)), r[:, i]) for i in (0, 1)], 1)
+    x, z, d = path_frames(P, ref)
+    T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+    k = np.ones((n, seg)) if bump is None else 1 + bump(T[None], u[:, None])
+    G = P[:, None] + x[:, None] * (np.sin(T)[None] * R[:, :1] * k)[..., None] + z[:, None] * (np.cos(T)[None] * R[:, 1:] * k)[..., None]
+    kw.setdefault("wear", 0.0)
+    return sheet(ch, G, col, bind, closed=True, caps=caps, **kw)
+
+
+# ------------------------------------------------------------------ head
+def trace(f, o, d, far=0.3, n=60):
+    t = np.full(len(d), far)
+    for _ in range(n): t = np.maximum(t - f(o + d * t[:, None]) * 0.85, 0)
+    return o + d * t[:, None]
+
+
+class Face: pass
+
+
+def face(ch, skin, s=1.2, w=1.0, jaw=1.0, chin=1.0, cheek=1.0, brow=1.0, nose=1.0, nlen=1.0, hump=0.0, lids=(0.0108, 0.0074), tilt=0.0, eye=0.0215, iris="#6b4a26", lips="#9c4a40", full=1.0,
+         mw=0.0275, smile=0.0, smirk=0.0, age=0.0, tired=0.0, hair=None, hairline=0.062, stubble=None, soot=0.0, gaze=(0, 0), brows=None, bshape=(0.0, 0.0, 0.0), bthick=1.0, blush=1.0, fine=0.61, bags=0.0, ears=True, lash="#1c120e", narrow=0.0, lift=1.0):
+    """A head laid out by hand: rings of points round the eyes and lips, a finer mesh at the nose, a coarser one behind.
+    Sits where head() puts it. Lengths are in head units (s = 1)."""
+    c = ch.J[4] + V([0, 0.105 * s, 0.022 * s])
+    F = Face(); F.c, F.s = c, s
+    ab = lambda p: np.abs(p * V([1, 0, 0])) + p * V([0, 1, 1])
+    EX, EY, EZ = 0.0338 * (0.5 + 0.5 * w), 0.006, 0.0635; EA = 0.0192
+    e0 = V([EX, EY, EZ])
+    ny = -0.027 - 0.006 * (nlen - 1) * 4
+    body = U(ell((0, 0.03, -0.012), (0.083 * w, 0.092, 0.098)), ell((0, -0.03, 0.02), (0.063 * w, 0.078, 0.066)), k=0.05)
+    body = U(body, cone((0.050 * jaw, -0.055, 0.004), (0.014 * chin, -0.098, 0.06), 0.021, 0.017), k=0.03)
+    body = U(body, ell((0, -0.1, 0.066), (0.019 * chin, 0.0155, 0.0155)), k=0.02)
+    body = U(body, ell((0.044 * w, -0.021, 0.054), V([0.022, 0.018, 0.019]) * cheek, (0, 30, 0)), k=0.03)
+    body = U(body, cone((0.013, 0.031, 0.0835), (0.054 * w, 0.033, 0.063), 0.0105 * brow, 0.010), k=0.02)
+    body = U(body, ell((0, -0.063, 0.0655), (0.031, 0.026, 0.024)), k=0.026)
+    body = sub(body, ell((0.036, 0.004, 0.1), (0.0245, 0.0155, 0.0205), (0, 14, 0)), k=0.02)
+    body = sub(body, ell((0.056 * w, -0.066, 0.078), (0.02, 0.028, 0.017 + 0.005 * narrow)), k=0.034)
+    body = U(body, cone((0, 0.028, 0.0865), (0, ny + 0.006, 0.1055 + 0.003 * nose), 0.0068 * nose, 0.0095 * nose), k=0.012)
+    if hump: body = U(body, ell((0, 0.004, 0.0985), (0.007, 0.012, 0.006 + 0.004 * hump)), k=0.01)
+    body = U(body, ell((0, ny, 0.1085 + 0.003 * nose), V([0.0125, 0.0108, 0.0115]) * nose), k=0.009)
+    body = U(body, ell((0.0128 * nose, ny - 0.0035, 0.0985), V([0.0078, 0.0076, 0.0112]) * nose), k=0.006)
+    body = U(body, ell(e0, eye * 1.085), k=0.007)
+    f = lambda p: body(ab(p))
+    org = V([0, -0.012, 0.0])
+    ct, st = math.cos(tilt), math.sin(tilt)
+    my = -0.0625
+
+    def lidxy(t, g):
+        """loop round the left eye, g meters out from the opening"""
+        x = (EA + g) * np.cos(t); up = np.sin(t) > 0
+        y = np.where(up, (lids[0] + g * 1.05) * np.abs(np.sin(t)) ** 0.85, -(lids[1] + g * 0.9) * np.abs(np.sin(t)) ** 0.95)
+        y = y + np.where(up, 0.0014 * np.cos(t + 0.5), 0)
+        return np.stack([EX + x * ct - y * st, EY - 0.0005 + x * st + y * ct], 1)
+
+    def mline(x):
+        q = x / mw
+        return my + smile * 0.006 * q * q + smirk * 0.005 * q * np.abs(q) + 0.0008 * np.cos(q * 6.3)
+
+    def lid_g(x, y):
+        """distance out from the lid opening, up positive only"""
+        dx, dy = np.abs(x) - EX, y - EY + 0.0005
+        a, b = dx * ct + dy * st, -dx * st + dy * ct
+        h = np.where(b > 0, lids[0], lids[1]); r = np.sqrt((a / EA) ** 2 + (b / h) ** 2) + 1e-6
+        return (1 - 1 / r) * np.sqrt(a * a + b * b), b, a
+
+    def relief(p):
+        x, y, z = p.T; fr = ss(0.03, 0.05, z); d = np.zeros(len(p))
+        g, b, a = lid_g(x, y)
+        d -= 0.0021 * gauss(g, 0.0088, 0.0021) * ss(0.001, 0.005, b) * fr                       # fold over the lid
+        d -= (0.0006 + 0.0016 * bags) * gauss(g, 0.0092, 0.002) * ss(-0.002, -0.006, b) * fr
+        d += 0.0016 * bags * gauss(g, 0.0055, 0.0028) * ss(-0.002, -0.006, b) * fr
+        m = mline(x); q = np.clip(1 - (x / (mw * 1.05)) ** 2, 0, 1); yy = y - m
+        d -= 0.0034 * gauss(yy, 0, 0.0016) * ss(1.2, 0.8, np.abs(x) / mw) * fr
+        d += (0.0022 * gauss(yy, 0.0042, 0.0032) + 0.0034 * gauss(yy, -0.0055, 0.0042)) * q * full * fr
+        d -= 0.0016 * gauss(yy, -0.0145, 0.0038) * q * fr                                      # under the lower lip
+        d -= 0.0012 * gauss(x, 0, 0.0028) * gauss(y, my + 0.017, 0.007) * fr                   # philtrum
+        d -= 0.0010 * gauss(np.abs(x), mw * 1.12, 0.0055) * gauss(yy, 0.0005 + 0.004 * smile, 0.005) * fr   # corners
+        t = np.clip((-0.026 - y) / 0.04, 0, 1); lx = 0.021 + 0.019 * t ** 0.8                  # cheek fold
+        d -= (0.0008 + 0.0021 * age + 0.001 * max(smile, 0)) * gauss(np.abs(x), lx, 0.0035) * ss(-0.024, -0.034, y) * ss(-0.074, -0.06, y) * fr
+        if age:
+            for k in (0.052, 0.062, 0.071): d -= 0.0012 * age * gauss(y + 0.05 * np.abs(x) ** 1.5, k, 0.0026) * ss(0.05, 0.03, np.abs(x)) * fr
+            for k in (-0.4, 0.0, 0.4): d -= 0.0014 * age * gauss(b - k * (a - 0.02), 0.0, 0.0017) * ss(0.022, 0.026, a) * ss(0.044, 0.034, a) * fr
+            d -= 0.0014 * age * gauss(np.abs(x), 0.0055, 0.0018) * gauss(y, 0.034, 0.008) * fr
+        d -= 0.0052 * gauss(np.abs(x), 0.0088 * nose, 0.0034 * nose) * gauss(y, ny - 0.0092, 0.0026) * ss(0.08, 0.09, z)      # nostrils
+        d -= 0.0011 * gauss(np.abs(x), 0.0225 * nose, 0.0026) * gauss(y, ny - 0.001, 0.008) * fr
+        return d
+
+    # points: rings first, then fill
+    pts, uv, loops = [], [], []
+
+    def proj(p):
+        q = p - org; q = q / np.linalg.norm(q, axis=1, keepdims=True)
+        th = np.arccos(np.clip(q[:, 2], -1, 1)); r = np.maximum(np.hypot(q[:, 0], q[:, 1]), 1e-9)
+        return np.stack([q[:, 0] / r * th, q[:, 1] / r * th], 1)
+
+    def front(xy):
+        xy = np.asarray(xy, float)
+        return trace(f, np.column_stack([xy, np.zeros(len(xy))]), np.tile([0, 0, 1.0], (len(xy), 1)))
+    n0 = 0
+
+    def put(p, u, loop=None):
+        nonlocal n0
+        i = np.arange(n0, n0 + len(p)); n0 += len(p); pts.append(p); uv.append(u)
+        if loop is not None: loops.extend([(int(i[k]), int(i[k + 1])) for k in range(len(i) - 1)] + ([(int(i[-1]), int(i[0]))] if loop else []))
+        return i
+    T = np.linspace(0, 2 * math.pi, 16, endpoint=False)
+    holes = []
+    for sg in (1, -1):
+        fl = V([sg, 1.0]); e = e0 * V([sg, 1, 1])
+        xy = lidxy(T, 0); p = front(xy * fl); u = proj(p); m = u.mean(0)
+        q = lidxy(T, -0.0012) * fl; dz = np.sqrt(np.maximum((eye * 0.985) ** 2 - ((q - e[:2]) ** 2).sum(1), 1e-8))
+        ui = m + (u - m) * 0.86
+        put(np.column_stack([q, e[2] + dz]), ui, True); holes.append(ui)
+        put(p, u, True)
+        for g in (0.0022, 0.0055, 0.0088, 0.0125):
+            p = front(lidxy(T, g) * fl); put(p, proj(p), True)
+    xs = np.linspace(-1, 1, 13); xs = np.sign(xs) * np.abs(xs) ** 0.85 * mw
+    qz = np.clip(1 - (xs / mw) ** 2, 0, 1)
+    bow = 0.0072 * full * qz ** 0.75 * (1 - 0.18 * gauss(xs, 0, 0.004)); low = -0.0105 * full * qz ** 0.65
+    for k in (0, 0.5, 1.0): 
+        xy = np.column_stack([xs, mline(xs) + bow * k]); sl = slice(None) if k == 0 else slice(1, -1); p = front(xy[sl]); put(p, proj(p), False)
+        if k:
+            xy = np.column_stack([xs, mline(xs) + low * k]); p = front(xy[sl]); put(p, proj(p), False)
+    a = np.linspace(0, 2 * math.pi, 26, endpoint=False)
+    xy = np.column_stack([np.cos(a) * mw * 1.2, my + 0.004 * smile + np.sin(a) * 0.0165 * (0.6 + 0.4 * full)]); p = front(xy); put(p, proj(p), True)
+    # fill
+    P0 = np.concatenate(uv)
+
+    def space(u):
+        th = np.hypot(u[:, 0], u[:, 1])
+        r = np.minimum(0.082, 0.05 + 0.3 * np.maximum(0, np.hypot(u[:, 0], (u[:, 1] + 0.12) / 1.25)) ** 1.6)
+        r = np.where(np.hypot(u[:, 0] / 0.27, (u[:, 1] + 0.14) / 0.24) < 1, 0.044, r)
+        r = np.where(th > 1.25, 0.082 + (th - 1.25) * 0.4, r)
+        return r / fine
+    cand = []
+    for st_ in (0.03, 0.05, 0.09, 0.16):
+        g = np.arange(0, 2.7, st_)
+        X, Y = np.meshgrid(g, np.concatenate([-g[:0:-1], g])); X = X + (np.round(Y / st_).astype(int) % 2) * st_ / 2 * (X > 0)
+        cand.append(np.column_stack([X.ravel(), Y.ravel()]))
+    cand = np.concatenate(cand); cand = cand[np.hypot(*cand.T) < 2.62]
+    sp = space(cand)
+    order = np.argsort(np.hypot(cand[:, 0], cand[:, 1] + 0.14)); half = []
+    have = np.array(P0)
+    for i in order:
+        x, y = cand[i]
+        if 0 < x < sp[i] * 0.45: continue
+        if ((have - cand[i]) ** 2).sum(1).min() < sp[i] ** 2 * 0.72: continue
+        half.append((x, y)); add_ = [[x, y]] + ([[-x, y]] if x > 0 else []); have = np.vstack([have, add_])
+    a = np.linspace(0, 2 * math.pi, 18, endpoint=False)
+    fill = np.vstack([have[len(P0):], np.column_stack([np.sin(a), np.cos(a)]) * 2.75])
+    th = np.hypot(*fill.T); q = np.stack([np.sinc(th / math.pi) * fill[:, 0], np.sinc(th / math.pi) * fill[:, 1], np.cos(th)], 1)
+    put(trace(f, np.tile(org, (len(q), 1)), q), fill)
+    P_, U_ = np.concatenate(pts), np.concatenate(uv)
+    from mathutils.geometry import delaunay_2d_cdt
+    vo, _, fo, ov, _, _ = delaunay_2d_cdt([Vector(x) for x in U_], loops, [], 0, 1e-7)
+    mp = [o[0] if o else -1 for o in ov]
+    for i, o in enumerate(ov):   # rings that cross: keep the crossing as a point of its own
+        if not o:
+            u = np.array([vo[i][:]]); h_ = float(np.hypot(*u[0])); q = V([[np.sinc(h_ / math.pi) * u[0, 0], np.sinc(h_ / math.pi) * u[0, 1], math.cos(h_)]])
+            mp[i] = len(P_); P_ = np.vstack([P_, trace(f, org[None], q)]); U_ = np.vstack([U_, u])
+    tri = np.array([[mp[i] for i in t] for t in fo]); tri = tri[(tri >= 0).all(1)]
+
+    def inside(c_, poly):
+        x, y = c_.T; r = np.zeros(len(c_), bool); j = len(poly) - 1
+        for i in range(len(poly)):
+            (xi, yi), (xj, yj) = poly[i], poly[j]
+            r ^= ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi); j = i
+        return r
+    cen = U_[tri].mean(1)
+    for h in holes: tri = tri[~inside(cen, h)]; cen = U_[tri].mean(1)
+    # the fine relief, pushed in and out of the smooth form
+    v = P_.copy()
+    gr = lambda p: np.stack([f(p + d) - f(p - d) for d in np.eye(3) * 0.002], 1)
+    nn = gr(v); nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+    lid0 = np.zeros(len(v), bool)
+    for k in (0, 1): b = k * len(T) * 6; lid0[b:b + len(T)] = True
+    ra = v - org; ra /= np.linalg.norm(ra, axis=1, keepdims=True); v = v + (nn * 0.35 + ra * 0.65) * (relief(v) * ~lid0)[:, None]
+    outer = np.arange(n0 - 18, n0); back = len(v); v = np.vstack([v, trace(f, org[None], V([[0, 0, -1.0]]))])
+    tri = np.vstack([tri, [(outer[i], back, outer[(i + 1) % 18]) for i in range(18)]])
+    fn = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]]); bad = (fn * (v[tri].mean(1) - org)).sum(1) < 0
+    tri[bad] = tri[bad][:, ::-1]
+    lid0 = np.append(lid0, False)
+    # paint
+    x, y, z = v.T; ax = np.abs(x); fr = ss(0.02, 0.045, z); sk = hexc(skin)
+    col = np.tile(sk, (len(v), 1)) * (0.97 + 0.06 * vnoise(v, 30, 7))[:, None]
+    red = (0.12 * gauss(ax, 0.046, 0.02) * gauss(y, -0.022, 0.018) + 0.2 * gauss(ax, 0, 0.014) * gauss(y, ny, 0.013) + 0.08 * gauss(y, -0.1, 0.014) * gauss(ax, 0, 0.02)) * fr * blush
+    col *= 1 - red[:, None] * V([0.1, 1, 0.95])
+    g, b, a = lid_g(x, y)
+    so = (0.2 + 0.18 * tired) * gauss(g, 0.007, 0.008) * fr * np.where(b > 0, 1, 0.75 + tired)
+    col *= 1 - so[:, None] * V([0.75, 1.0, 0.85])
+    col *= (1 + 0.07 * gauss(ax, 0.044, 0.014) * gauss(y, -0.008, 0.01) + 0.08 * gauss(ax, 0, 0.006) * gauss(y, -0.004, 0.03) * fr + 0.05 * gauss(y, 0.05, 0.02) * gauss(ax, 0, 0.04))[:, None]
+    ln = -relief(v); col *= np.clip(1 - 95 * np.clip(ln, 0, 0.004), 0.55, 1)[:, None]
+    col *= (1 - 0.12 * gauss(y, ny - 0.0125, 0.004) * gauss(ax, 0, 0.011) * fr)[:, None]
+    no = gauss(ax, 0.0088 * nose, 0.004 * nose) * gauss(y, ny - 0.0095, 0.0032) * ss(0.078, 0.09, z); col *= 1 - 0.75 * no[:, None]
+    yy = y - mline(x); q = np.clip(1 - (x / mw) ** 2, 0, 1)
+    up, lo = 0.0078 * full * q ** 0.75, 0.0112 * full * q ** 0.65
+    lm = np.where(yy > 0, ss(1.25, 0.85, yy / np.maximum(up, 1e-4)), ss(1.2, 0.85, -yy / np.maximum(lo, 1e-4))) * (ax < mw) * fr * (q > 0.02)
+    lc = hexc(lips) * np.where(yy > 0, 0.86, 1.08)[:, None] * (1 + 0.16 * gauss(yy, -0.0055 * full, 0.0022) * gauss(ax, 0.004, 0.009))[:, None]
+    col = col * (1 - 0.88 * lm[:, None]) + lc * 0.88 * lm[:, None]
+    ml = gauss(yy, 0, 0.0013) * ss(1.1, 0.96, ax / mw) * fr; col = col * (1 - 0.82 * ml[:, None]) + hexc("#2a100e") * 0.82 * ml[:, None]
+    if stubble:
+        t = ss(-0.03, -0.05, y + 0.25 * np.maximum(0, ax - 0.03)) * ss(-0.03, 0.02, z) * (1 - lm) * 0.32; col = col * (1 - t[:, None]) + hexc(stubble) * t[:, None]
+    if soot:
+        t = soot * np.clip(ss(0.5, 0.75, vnoise(v * V([1, 1.6, 1]), 26, 5)) * gauss(ax, 0.05, 0.03) * gauss(y, -0.03, 0.03) + 0.7 * gauss(y - 0.35 * x, 0.045, 0.014) * ss(0.45, 0.7, vnoise(v, 40, 8)), 0, 0.75) * fr
+        col = col * (1 - t[:, None]) + hexc("#3a2a22") * t[:, None]
+    if hair:
+        t = ss(-0.004, 0.004, y - hairline + np.maximum(0, 0.06 - z) * 0.95 - np.maximum(0, ax - 0.045) * 0.25); col = col * (1 - t[:, None]) + hexc(hair) * (0.75 + 0.3 * vnoise(v, 50, 3))[:, None] * t[:, None]
+    col = np.clip(col * lift, 0, 1); n_ = len(T)
+    for k in (0, 1):
+        b0 = k * n_ * 6; upl = np.sin(T) > -0.02
+        col[b0:b0 + n_] = np.where(upl[:, None], hexc(lash), sk * V([0.72, 0.45, 0.42]))
+        col[b0 + n_:b0 + 2 * n_] *= np.where(upl, 0.42, 0.8)[:, None]
+    W = lambda p: c + np.asarray(p, float) * s
+    ch.add(W(v), tri, lambda _: col, "head", rough=lambda _: 0.62 - 0.22 * lm - 0.1 * gauss(ax, 0, 0.012) * fr, crease=180, kind="skin")
+    F.P = lambda x, y, z: W(V([x, y, z])); F.W = W
+    F.at = lambda x, y, up=0.0: W(front([[x, y]])[0] + V([0, 0, up]))
+    F.on = lambda dx, dy, dz, up=0.0: W((lambda d: trace(f, org[None], d[None])[0] + d * up)(V([dx, dy, dz], float) / np.linalg.norm([dx, dy, dz])))
+    # eyes
+    for sg in (1, -1):
+        R = [0.001, 0.215, 0.225, 0.44, 0.455, 0.52, 0.545, 1.3]; n = 11; S = hexc("#f1e9dc"); I = hexc(iris)
+        A = np.linspace(0, 2 * math.pi, n, endpoint=False); gx, gy = gaze; M = rotm(-gy * 57.3, gx * 57.3, 0)
+        G = np.array([[M @ V([math.sin(r) * math.sin(q), math.sin(r) * math.cos(q), math.cos(r) + (0.035 if r < 0.5 else 0)]) * eye + e0 * V([sg, 1, 1]) for q in A] for r in R])
+        cc = np.array([[hexc("#0d0908") if r < 0.22 else (I * (0.72 if r < 0.3 else 1.18) * (1 - 0.42 * math.cos(q)) if r < 0.46 else I * 0.28 if r < 0.52 else S * (1 - 0.32 * max(0, math.cos(q)) - 0.1 * (r > 0.8))) for q in A] for r in R])
+        sheet(ch, W(G.reshape(-1, 3)).reshape(G.shape), np.clip(cc, 0, 1), "head", closed=True, wear=0, ref=W(e0 * V([sg, 1, 1])), rough=0.12, crease=180)
+        for (ox, oy, r) in ((-0.25, 0.17, 0.1),):
+            d = V([ox + gx * 0.6, oy + gy * 0.6, 0]); d[2] = math.sqrt(1 - d[0] ** 2 - d[1] ** 2); p = W(e0 * V([sg, 1, 1]) + d * eye * 1.045)
+            X = V([1, 0, -d[0]]); Y = np.cross(d, X); q = np.linspace(0, 2 * math.pi, 7, endpoint=False)
+            vv = np.vstack([p + d * 0.0006, p + (np.sin(q)[:, None] * X + np.cos(q)[:, None] * Y) * r * eye * s]); ff = [(0, 1 + (i + 1) % 7, 1 + i) for i in range(7)]
+            nrm = np.cross(vv[ff[0][1]] - vv[0], vv[ff[0][2]] - vv[0]); ff = ff if nrm @ d > 0 else [t[::-1] for t in ff]
+            ch.add(vv, ff, "#fffaf0" if r > 0.08 else "#c9c4bb", "head", rough=0.2, emis=0.9 if r > 0.08 else 0.35, crease=180)
+        # upper lashes: a thin dark line with a wing at the outer corner
+        t = np.linspace(0.12, math.pi - 0.25, 9); xy = lidxy(t, 0.0006) * V([sg, 1.0]); p = front(xy) + V([0, 0, 0.0003]); p[0] += V([sg * 0.0022, 0.001, -0.0012])
+        pipe(ch, W(p), [0.0005 * s] + [0.0013 * s] * 5 + [0.0006 * s], lash, "head", seg=3, n=9, kind="hair", rough=0.6)
+    if brows:
+        ib, mb, ob = bshape
+        for sg in (1, -1):
+            K = [(0.011, 0.0265 + ib), (0.024, 0.0325 + mb), (0.040, 0.0345 + mb * 0.8 + ob * 0.3), (0.0555, 0.0275 + ob)]
+            B_ = curve([[sg * a_, b_] for a_, b_ in K], 13)
+            for i in range(3):
+                a0, a1 = B_[max(0, i * 4 - (i > 0))], B_[min(12, i * 4 + 6)]; off = V([0, -0.0014 + 0.0016 * (i % 2)]); md = (a0 + a1) / 2 + V([0, 0.0010])
+                q = front([a0 + off, md + off * 0.4, a1 + V([0, 0.0006])]) + V([0, 0, 0.0007]); th = bthick * (1.0 - 0.18 * i)
+                lock(ch, W(q), 0.0044 * s * th, 0.0026 * s, brows, "head", n=4, seg=4, k=0.9 + 0.12 * (i % 2), tip=0.1, root=0.55)
+    if ears:
+        for sg in (1, -1):
+            o = V([sg * 0.0815 * w, -0.004, -0.008]); R_ = (0, sg * 24, sg * -6)
+            er = U(ell(o, (0.0082, 0.0245, 0.0165), R_), cone(o + V([sg * 0.005, 0.018, 0.006]), o + V([sg * 0.012, 0.02, -0.008]), 0.0042, 0.005), cone(o + V([sg * 0.012, 0.02, -0.008]), o + V([sg * 0.013, -0.004, -0.015]), 0.005, 0.0045), cone(o + V([sg * 0.013, -0.004, -0.015]), o + V([sg * 0.004, -0.024, 0.002]), 0.0045, 0.006), k=0.005)
+            er = sub(er, ell(o + V([sg * 0.0125, 0.002, 0.0]), (0.0052, 0.0125, 0.007), R_), k=0.004)
+            vv, q = nets(er, 0.0034); vv, t = reduce_mesh(vv, q, 146, 2); hol = np.exp(-(((vv - o - V([sg * 0.006, 0.0, 0.0])) / V([0.005, 0.014, 0.008])) ** 2).sum(1))
+            cc = sk * (1 - 0.45 * hol)[:, None] * V([1.02, 0.9, 0.88]); ch.add(W(vv), t, lambda _: cc, "head", rough=0.6, crease=120, kind="skin")
+    # neck
+    a, bb = W(V([0, -0.055, -0.006])), ch.J[3] + V([0, -0.045, -0.004])
+    pipe(ch, [a, (a + bb) / 2 + V([0, 0, -0.002]), bb], [(0.050 * s, 0.050 * s), (0.044 * s, 0.045 * s), (0.056 * s, 0.05 * s)], lambda v: np.tile(sk * 0.93, (len(v), 1)), (3, 4), seg=12, n=3, kind="skin", rough=0.62, caps=(False, False), crease=180)
+    F.front, F.hc, F.eyeR = front, c, eye
+    return F
+
+
+# ------------------------------------------------------------------ hair
+def lock(ch, pts, w, th, col, bind="head", n=6, seg=4, out=None, tip=0.12, root=0.7, k=1.0):
+    """one lock of hair: flat, with a ridge, thick in the middle and drawn out to a point. out: a point it should face away from"""
+    P = curve(pts, n); ref = (P[n // 2] - V(out, float)) if out is not None else V([0, 0, 1.0]); ref = ref / np.linalg.norm(ref)
+    u = np.linspace(0, 1, n); pr = np.interp(u, [0, 0.3, 0.65, 1], [root, 1, 0.92, tip]); a = hexc(col) * k
+    x, z, d = path_frames(P, ref); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+    G = P[:, None] + x[:, None] * (np.sin(T)[None] * w * pr[:, None])[..., None] + z[:, None] * (np.cos(T)[None] * th * pr[:, None])[..., None]
+    sh = (0.78 + 0.3 * np.cos(T))[None] * np.interp(u, [0, 0.35, 0.6, 1], [0.72, 1.12, 1.0, 0.86])[:, None]
+    sh = sh * (1 + 0.1 * np.sin(np.arange(seg) * 2.4 + len(ch.parts)))[None]
+    return sheet(ch, G, np.clip(a * sh[..., None], 0, 1), bind, closed=True, wear=0, caps=(False, True), crease=100, kind="hair", rough=0.55)
+
+
+# ------------------------------------------------------------------ hands
+def hands(ch, side, col, s=1.0, curl=0.55, glove=True, cuff=None, trim=None, seam=None, spread=1.0):
+    """palm, thumb and four bent fingers. Holds a grip in the same place as hand()"""
+    o = 7 if side > 0 else 10
+    w, e = ch.J[o], ch.J[o - 1]
+    d = (w - e) / np.linalg.norm(w - e)
+    f = V([0, 0, 1.0]) - d * d[2]; f /= np.linalg.norm(f)
+    inn = np.cross(d, f)
+    if inn[0] * side > 0: inn = -inn
+    P = lambda a, b, c_: w + (d * a + f * b + inn * c_) * s
+    base = hexc(col); kind = "leather" if glove else "skin"
+    dark = base * V([0.7, 0.66, 0.64])
+
+    def paint(v):
+        q = (v - w) @ np.stack([d, f, inn], 1) / s
+        c = base * (0.95 + 0.1 * vnoise(v, 40, 3))[:, None]
+        kn = gauss(q[:, 0], 0.08, 0.009) * ss(0.004, -0.008, q[:, 2]); c = c * (1 + 0.16 * kn)[:, None]
+        return c * (1 - 0.22 * ss(0.0, 0.022, q[:, 2]))[:, None]
+    # palm: rings from the wrist to the knuckles
+    rows = [(-0.02, 0.0, 0.0285, 0.025), (0.022, 0.001, 0.036, 0.021), (0.045, 0.001, 0.0425, 0.0195), (0.066, 0.0, 0.043, 0.0175), (0.08, -0.001, 0.040, 0.0135), (0.087, -0.001, 0.034, 0.007)]
+    T = np.linspace(0, 2 * math.pi, 10, endpoint=False); G = []
+    for a, b, rb, rc in rows:
+        sg = np.sign(np.cos(T)) * np.abs(np.cos(T)) ** 0.8; k = 0.0035 * ss(0.05, 0.08, V([a]))[0] * np.cos((sg * rb) / 0.021 * 2 * math.pi + 3.1) * (np.sin(T) < 0)
+        G.append([P(a, b + q * rb, 0.003 + (rc + kk) * r_) for q, r_, kk in zip(sg, np.sin(T), k)])
+    sheet(ch, G, paint, o, closed=True, caps=(True, True), ref=None, wear=0.6, kind=kind, rough=0.72, crease=80); ch.parts[-1]["keep"] = True
+    # fingers
+    for i in range(4):
+        b = (0.0315 - i * 0.0208); L = (0.94, 1.05, 1.0, 0.8)[i]; cu = curl + 0.1 * i; r = (0.0112, 0.0116, 0.011, 0.0098)[i]
+        p = V([0.064 - abs(i - 1.2) * 0.003, b, 0.003]); a = 0.12 + 0.25 * cu; pts = [p]
+        for ln, st_ in ((0.046, 0.8 * cu), (0.024, 0.85 * cu), (0.02, 0.3)):
+            p = p + V([math.cos(a) * ln * L, (b * 0.1 * spread) * ln * 10 * 0.12, math.sin(a) * ln * L]); pts.append(p); a += st_
+        q = [pts[0], pts[0] * 0.15 + pts[1] * 0.85, pts[1] * 0.75 + pts[2] * 0.25, pts[2] * 0.8 + pts[3] * 0.2, pts[3]]
+        rr = [r * 0.72, r * 1.06, r * 1.06, r * 0.98, r * 0.48]
+        def fc(v, r=r, q=q): 
+            j = np.exp(-(np.linalg.norm(v - P(*q[2]), axis=1) / (0.007 * s)) ** 2) + np.exp(-(np.linalg.norm(v - P(*q[3]), axis=1) / (0.006 * s)) ** 2)
+            return paint(v) * (1 - 0.12 * np.exp(-(np.linalg.norm(v - P(*q[0]), axis=1) / (0.014 * s)) ** 2) + 0.08 * j)[:, None]
+        pipe(ch, [P(*x) for x in q], [x * s for x in rr], fc, o, seg=5, ref=tuple(f), caps=(False, True), kind=kind, rough=0.72, crease=80)
+    th = [V([0.014, 0.02, 0.008]), V([0.034, 0.041, 0.014]), V([0.055, 0.054, 0.022]), V([0.072, 0.056, 0.031]), V([0.088, 0.052, 0.038])]
+    pipe(ch, [P(*x) for x in th], [0.0165 * s, 0.0165 * s, 0.0128 * s, 0.0125 * s, 0.0058 * s], paint, o, seg=6, ref=tuple(inn), caps=(False, True), kind=kind, rough=0.72, crease=80)
+    if glove:
+        t = hexc(trim) if trim else dark
+        pipe(ch, [P(-0.03, 0, 0.002), P(-0.018, 0, 0.0025), P(-0.004, 0, 0.003)], [(0.03 * s, 0.032 * s), (0.0355 * s, 0.0375 * s), (0.029 * s, 0.031 * s)], lambda v: np.tile(t, (len(v), 1)), o, seg=9, ref=tuple(f), caps=(False, False), kind="leather", crease=50)
+
+
+# ------------------------------------------------------------------ clothes
+def shell(ys, prof, T, rows, power=2.25, disp_=None):
+    """grid round the body. prof: list of (y, rx, rz, z offset), smooth between. disp_(T, y, u) pushes the cloth out, in meters"""
+    pr = np.array(sorted(prof, key=lambda p: -p[0]), float)
+    u0 = np.concatenate([[0], np.cumsum(np.abs(np.diff(pr[:, 0])) + 0.25 * np.abs(np.diff(pr[:, 1])))]); u0 /= u0[-1]
+    d = curve(pr, 8 * len(pr)); du = curve(u0[:, None], 8 * len(pr))[:, 0]
+    if isinstance(rows, int): U_ = np.linspace(0, 1, rows)
+    else: U_ = np.interp(-np.asarray(rows, float), -d[:, 0], du)
+    Q = np.stack([np.interp(U_, du, d[:, i]) for i in range(4)], 1)
+    T = T(U_) if callable(T) else np.asarray(T)[None]
+    s_, c_ = np.sin(T), np.cos(T); s_ = np.sign(s_) * np.abs(s_) ** (2 / power); c_ = np.sign(c_) * np.abs(c_) ** (2 / power)
+    D = np.zeros((len(Q), len(T))) if disp_ is None else disp_(T, Q[:, :1], U_[:, None])
+    k = 1 + D / np.maximum(1e-3, (Q[:, 1:2] + Q[:, 2:3]) / 2)
+    G = np.stack([s_ * Q[:, 1:2] * k, np.repeat(Q[:, :1], T.shape[1], 1), c_ * Q[:, 2:3] * k + Q[:, 3:4]], 2)
+    return G
+
+
+def ring_t(n, extra=(), gap=0.024):
+    """angles round a body, with close pairs of columns where a seam or an edge runs"""
+    T = np.linspace(-math.pi, math.pi, n, endpoint=False); step = 2 * math.pi / n
+    for e in extra: T = T[np.abs(T - e) > step * 0.45]
+    T = np.concatenate([T] + [[e - gap, e, e + gap] for e in extra]); return np.sort(T)
+
+
+def arms(ch, side, r=(0.075, 0.062, 0.05), col="#888", seg=10, rows=10, to=0.9, amp=1.45, kind="cloth", drop=False, gather=0.0, **kw):
+    """a sleeve with a shoulder, creases at the elbow and slack above the cuff"""
+    o = 5 if side > 0 else 8
+    a, e, w = ch.J[o], ch.J[o + 1], ch.J[o + 2]; k_ = r[0] / 0.075; en = e + (w - e) * to
+    K = [a + V([-side * 0.085, 0.012, 0]) * k_, a + V([-side * 0.045, 0.012, 0]) * k_, a + V([-side * 0.004, 0.002, 0]) * k_ + (e - a) * 0.02, a + (e - a) * 0.3, a + (e - a) * 0.65, e - (e - a) * 0.12, e + (w - e) * 0.1, e + (w - e) * 0.42, e + (w - e) * 0.72 * to, en]
+    rr = [r[0] * 0.78, r[0] * 1.0, r[0] * 1.03, r[0] * 0.95, r[1] * 1.03, r[1] * 1.0, r[1] * 1.02, r[1] * 1.0, r[2] * 1.12, r[2] * 1.0]
+    if drop: K = [a + (e - a) * 0.12 + V([-side * 0.012, 0, 0]), a + (e - a) * 0.2] + K[3:]; rr = [r[0] * 0.45, r[0] * 0.7, r[0] * 0.76, r[1] * 0.9] + rr[5:]      # for arms under a cape
+    P = curve(K, rows); R = curve(np.array(rr)[:, None], rows)[:, 0]
+    L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); le = L[np.argmin(np.linalg.norm(P - e, axis=1))]
+    x, z, d = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False); T_, l = T[None], (L - le)[:, None]
+    inner = 0.5 + 0.5 * np.cos(T_)      # front of the elbow, where it creases
+    D = 0.0062 * np.sin(l * 125 + 1.2 * np.sin(T_ + side)) * np.exp(-(l / 0.062) ** 2) * (0.35 + 0.65 * inner)
+    D = D + 0.0034 * np.sin(2 * T_ + l * 34 * side) * np.exp(-((l + 0.15) / 0.1) ** 2)
+    D = D + 0.0046 * np.sin((L[-1] - L)[:, None] * 118 + np.sin(T_ * 2) * 0.9) * np.exp(-((L[-1] - L)[:, None] / 0.07) ** 2) + gather * np.abs(np.sin(T_ * 4)) * np.exp(-((L[-1] - L)[:, None] / 0.05) ** 2)
+    D = D * amp
+    G = P[:, None] + x[:, None] * (np.sin(T_) * (R[:, None] + D))[..., None] + z[:, None] * (np.cos(T_) * (R[:, None] * 0.97 + D))[..., None]
+    v = G.reshape(-1, 3); c = col(v) if callable(col) else np.tile(hexc(col), (len(v), 1))
+    sheet(ch, G, c, "armL" if side > 0 else "armR", closed=True, caps=(True, True), kind=kind, crease=80, **kw)
+    return P, R, d
+
+
+def cuffs(ch, side, r, col, l=0.065, to=0.95, flare=1.18, seg=9, line=None, bind=None, kind="cloth", thick=0.006, out=0.004, **kw):
+    """a turned back cuff with real thickness"""
+    o = 5 if side > 0 else 8; e, w = ch.J[o + 1], ch.J[o + 2]; d = (w - e) / np.linalg.norm(w - e); en = e + (w - e) * to
+    P = np.array([en - d * l, en - d * (l - 0.004), en - d * (l * 0.55), en - d * 0.012, en - d * 0.007, en]); R = r * np.array([1.02, 1.1, 1.0 + (flare - 1) * 0.55, flare, flare, flare]) + out
+    x, z, _ = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+    G = P[:, None] + x[:, None] * (np.sin(T)[None] * R[:, None])[..., None] + z[:, None] * (np.cos(T)[None] * R[:, None])[..., None]
+    v = G.reshape(-1, 3); c = col(v) if callable(col) else np.tile(hexc(col), (len(v), 1))
+    if line: c = c.reshape(6, seg, 3); c[3:5] = hexc(line); c = c.reshape(-1, 3)
+    sheet(ch, G, c, o + 1 if bind is None else bind, closed=True, thick=thick, inner=0.4, kind=kind, crease=50, wear=0.4, back=(0, -1), **kw)
+    ch.parts[-1]["keep"] = True
+    return en, d, x[2], z[2], R
+
+
+def legs_(ch, side, r=(0.1, 0.072, 0.06), col="#555", seg=9, rows=8, to=0.86, amp=1.0, kind="cloth", top=0.0, **kw):
+    """a trouser leg with creases behind and over the knee, and slack at the boot"""
+    o = 11 if side > 0 else 14; a, k, f = ch.J[o], ch.J[o + 1], ch.J[o + 2]; en = k + (f - k) * to
+    K = [a + V([-side * 0.01, top, 0]), a + (k - a) * 0.12, a + (k - a) * 0.5, a + (k - a) * 0.88, k + (f - k) * 0.12 * to, k + (f - k) * 0.55 * to, en]
+    P = curve(K, rows); R = curve(np.array([r[0] * 0.74, r[0] * 0.95, r[0] * 0.88, r[1] * 1.03, r[1], r[1] * 0.98, r[2]])[:, None], rows)[:, 0]
+    L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); lk = L[np.argmin(np.linalg.norm(P - k, axis=1))]
+    x, z, d = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)[None]; l = (L - lk)[:, None]; q = (L[-1] - L)[:, None]
+    D = 0.0055 * np.sin(l * 95 + 1.1 * np.sin(T)) * np.exp(-(l / 0.085) ** 2) + 0.006 * np.sin(q * 90 + np.sin(T * 2 + side)) * np.exp(-(q / 0.09) ** 2) + 0.004 * np.sin(2 * T + l * 16) * np.exp(-((l + 0.22) / 0.12) ** 2)
+    R = R[:, None] + D * amp
+    G = P[:, None] + x[:, None] * (np.sin(T) * R)[..., None] + z[:, None] * (np.cos(T) * R)[..., None]
+    sheet(ch, G, col, "legL" if side > 0 else "legR", closed=True, caps=(True, True), kind=kind, crease=80, **kw)
+
+
+def boots(ch, side, col, s=1.0, top=0.28, sole="#2a211b", w=1.0, laces="#d8c49a", cap=None, cuff=None, straps=(), seg=10, shaft=1.0, welt=None):
+    """boot with a sole and heel, a toe cap, laces and a turned top"""
+    o = 13 if side > 0 else 16; a, k = ch.J[o], ch.J[o - 1]; x0 = a[0]; bind = (o - 1, o)
+    ax = lambda y: x0 + (k[0] - a[0]) * max(0, (y - a[1]) / (k[1] - a[1])); az = lambda y: a[2] + (k[2] - a[2]) * max(0, (y - a[1]) / (k[1] - a[1]))
+    # rows: height, front, back, half width
+    R = [(0.02, 0.186, -0.062, 0.05), (0.044, 0.185, -0.064, 0.0512), (0.064, 0.16, -0.06, 0.0468), (0.082, 0.122, -0.057, 0.043), (0.1, 0.088, -0.055, 0.041), (0.122, 0.066, -0.055, 0.041), (0.15, 0.058, -0.058, 0.044)]
+    n = max(2, int(round((top / s - 0.15) / 0.045)))
+    for i in range(1, n + 1):
+        t = i / n; y = 0.15 + (top / s - 0.15) * t; q = shaft * (0.05 + 0.011 * t); R.append((y, 0.058 + (q + 0.002 - 0.058) * t + 0.003 * math.sin(i * 2.4), -(0.058 + (q + 0.004 - 0.058) * t) - 0.003 * math.sin(i * 2.4 + 1), 0.044 + (q - 0.044) * t))
+    T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+
+    def ring(y, zf, zb, hw, g=0.0):
+        zc = zb + 0.055; c_, s_ = np.cos(T), np.sin(T); fr = c_ > 0; lf = zf - zc
+        z = np.where(fr, zc + lf * np.abs(c_) ** (0.78 if lf > 0.09 else 1.0) , zc + (zb - zc) * np.abs(c_)); hw_ = np.where(fr, hw * (1 + 0.1 * np.sin(math.pi * np.abs(c_)) * (lf > 0.1)), hw)
+        x = s_ * hw_ * w
+        x = x + np.where(fr, -0.008 * np.abs(c_) ** 2 * (lf > 0.1), 0) + (0.004 if lf > 0.1 else 0)
+        Y = np.full(seg, y)
+        return np.stack([ax(y * s) + side * x * s * (1 + g / hw), Y * s, (np.where(z > zc, z + g * np.abs(c_), z - g * np.abs(c_))) * s + (az(y * s) if y > 0.1 else a[2])], 1)
+    base = hexc(col); cp = hexc(cap) if cap else base * 0.82
+
+    def paint(v):
+        z = (v[:, 2] - a[2]) / s; y = v[:, 1] / s
+        c = base * (0.9 + 0.2 * vnoise(v, 24, 8))[:, None]
+        t = ss(0.112, 0.122, z) * ss(0.1, 0.08, y); c = c * (1 - t[:, None]) + cp * (1.05 + 0.35 * gauss(z, 0.165, 0.02) * gauss(y, 0.056, 0.015))[:, None] * t[:, None]
+        c = c * (1 - 0.35 * gauss(z, 0.115, 0.006) * ss(0.1, 0.08, y))[:, None]
+        hl = ss(-0.03, -0.045, z) * ss(0.12, 0.1, y); c = c * (1 - 0.18 * hl)[:, None]
+        t = 0.38 * ss(0.075, 0.03, y + 0.04 * (vnoise(v, 30, 4) - 0.5)); return c * (1 - t[:, None]) + hexc("#8a7a62") * t[:, None]
+    G = np.array([ring(*r) for r in R])
+    sheet(ch, G, paint, bind, closed=True, kind="leather", rough=0.5, crease=70, wear=0.8, caps=(False, False))
+    S = [ring(0.0, 0.188, -0.065, 0.052), ring(0.02, 0.195, -0.067, 0.056), ring(0.025, 0.188, -0.063, 0.0515)]
+    for q, y in ((S[0], 0.013),):
+        zz = (q[:, 2] - a[2]) / s; q[:, 1] = np.where((zz > -0.012) & (zz < 0.06), y * s, q[:, 1] + 0.012 * s * ss(0.13, 0.19, zz))
+    wl = hexc(welt) if welt else hexc(sole) * 2.1
+    cs = np.tile(hexc(sole), (3 * seg, 1)); cs[seg:2 * seg] = hexc(sole) * 1.35; cs[2 * seg:] = np.clip(wl, 0, 1)
+    sheet(ch, S, cs, bind, closed=True, caps=(True, False), kind="leather", rough=0.85, crease=35, wear=0)
+    zf = lambda y: np.interp(y, [r[0] for r in R], [r[1] for r in R])
+    if laces:
+        ys = [0.08, 0.102, 0.126, 0.152]
+        for i, y in enumerate(ys):   # crossed laces over a tongue
+            wd = 0.0165; f = lambda y_, dx: V([ax(y_ * s) + dx * s, y_ * s + 0.002, (zf(y_) - 0.0035 * (abs(dx) / wd) ** 2 + 0.004) * s + (az(y_ * s) if y_ > 0.1 else a[2])])
+            if i < len(ys) - 1:
+                for q in (1, -1): pipe(ch, [f(y, -q * wd), f((y + ys[i + 1]) / 2, 0) + V([0, 0, 0.002 * q + 0.002]), f(ys[i + 1], q * wd)], [0.0022 * s, 0.0026 * s, 0.0022 * s], laces, bind, seg=3, n=3, caps=(False, False), kind="cloth", rough=0.9)
+        p = f(ys[-1], 0)
+        for q in (1, -1): pipe(ch, [p, p + V([q * 0.022, 0.006, 0.008]) * s, p + V([q * 0.016, -0.014, 0.008]) * s], [0.002 * s, 0.0034 * s, 0.0016 * s], laces, bind, seg=3, n=3, caps=(False, False), kind="cloth", rough=0.9)
+    r = R[-1]; t_ = top / s; cu = hexc(cuff) if cuff else base * 0.85
+    C = np.array([ring(t_ - 0.034, r[1], r[2], r[3], 0.001), ring(t_ - 0.029, r[1], r[2], r[3], 0.0075), ring(t_ - 0.004, r[1], r[2], r[3], 0.0085), ring(t_ + 0.001, r[1], r[2], r[3], 0.003)])
+    sheet(ch, C, lambda v: np.tile(cu, (len(v), 1)) * (0.9 + 0.2 * vnoise(v, 30, 2))[:, None], bind, closed=True, kind="leather", rough=0.55, crease=55, wear=0.3)
+    for y in straps:
+        q = [np.interp(y, [r[0] for r in R], [r[i] for r in R]) for i in (1, 2, 3)]
+        C = np.array([ring(y - 0.012, *q, 0.001), ring(y, *q, 0.0065), ring(y + 0.012, *q, 0.001)])
+        sheet(ch, C, base * 0.62, bind, closed=True, kind="leather", rough=0.5, crease=40, wear=0)
+        buckle(ch, V([ax(y * s) + side * (q[2] * w + 0.006) * s, y * s, az(y * s) + 0.012 * s]), (side, 0, 0.25), 0.026 * s, 0.028 * s, bind)
+
+
+def frame_to(n, up=(0, 1, 0)):
+    n = V(n, float); n /= np.linalg.norm(n); x = np.cross(V(up, float), n); x /= np.linalg.norm(x); return np.stack([x, np.cross(n, x), n], 1)
+
+
+def buckle(ch, p, n, w, h, bind, col=BRONZE, t=0.0045):
+    """square frame with a tongue"""
+    M = frame_to(n); q = lambda a, b, c: V(p, float) + M @ V([a, b, c])
+    O = [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]; k = t / min(w, h) * 2.2
+    G = [[q(a * f, b * f, z) for a, b in O] for f, z in ((1.0, 0), (1.0, t), (1 - k, t * 1.15), (1 - k, 0))]
+    sheet(ch, G, hexc(col), bind, closed=True, ref=q(0, 0, -0.05), wear=0, kind="metal", rough=0.3, metal=0.8, crease=30)
+    pipe(ch, [q(-w * 0.42, 0, t), q(w * 0.45, 0, t * 1.5)], [t * 0.4, t * 0.35], hexc(col) * 1.1, bind, seg=3, caps=(False, True), kind="metal", rough=0.3, metal=0.8)
+
+
+def button(ch, p, n, r=0.012, bind="torso", col=BRONZE, seg=6):
+    M = frame_to(n); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+    G = [[V(p, float) + M @ V([math.sin(t) * r * a, math.cos(t) * r * a, h * r]) for t in T] for a, h in ((1.0, 0), (1.0, 0.38), (0.6, 0.6))]
+    c = np.repeat(np.array([0.55, 1.15, 1.1])[:, None] * hexc(col), seg, 0)
+    return sheet(ch, G, np.clip(c, 0, 1), bind, closed=True, caps=(False, True), ref=V(p, float) - M[:, 2] * 0.05, wear=0, kind="metal", rough=0.3, metal=0.75, crease=60)
+
+
+def on_grid(G, T, ys, t, y, lift=0.0):
+    """a point on a shell() grid at angle t and height y, and the way it faces"""
+    i = int(np.argmin(np.abs(G[:, 0, 1] - y))); i0 = min(max(i if G[i, 0, 1] >= y else i - 1, 0), len(G) - 2)
+    a = np.clip((G[i0, 0, 1] - y) / max(1e-6, G[i0, 0, 1] - G[i0 + 1, 0, 1]), 0, 1)
+    j = int(np.clip(np.searchsorted(T, t) - 1, 0, len(T) - 2)); b = np.clip((t - T[j]) / (T[j + 1] - T[j]), 0, 1)
+    p = (G[i0, j] * (1 - b) + G[i0, j + 1] * b) * (1 - a) + (G[i0 + 1, j] * (1 - b) + G[i0 + 1, j + 1] * b) * a
+    N = np.cross(G[i0, min(j + 2, len(T) - 1)] - G[i0, max(j - 1, 0)], G[min(i0 + 2, len(G) - 1), j] - G[max(i0 - 1, 0), j]); N /= np.linalg.norm(N)
+    if N @ (p * V([1, 0, 1])) < 0: N = -N
+    return p + N * lift, N
+
+
+def patch(ch, G, T, t0, t1, y0, y1, col, bind, n=(4, 4), lift=0.004, thick=0.006, round_=0.0, line=None, puff=0.0, **kw):
+    """a pocket, flap or badge that follows the cloth under it"""
+    A = np.linspace(t0, t1, n[1]); Y = np.linspace(y1, y0, n[0]); R = []
+    for i, y in enumerate(Y):
+        row = []
+        for j, a in enumerate(A):
+            q = abs(2 * j / (n[1] - 1) - 1); yy = y + round_ * (q ** 2) * (i == n[0] - 1); u = i / (n[0] - 1)
+            row.append(on_grid(G, T, None, a, yy, lift + puff * math.sin(math.pi * min(1, u * 1.0)) * (1 - q ** 3) if puff else lift)[0])
+        R.append(row)
+    R = np.array(R); c = col(R.reshape(-1, 3)) if callable(col) else np.tile(hexc(col), (R.shape[0] * R.shape[1], 1))
+    if line is not None: c = c.reshape(n[0], n[1], 3); c[-1] = c[-1] * line; c[:, 0] = c[:, 0] * line; c[:, -1] = c[:, -1] * line; c = c.reshape(-1, 3)
+    kw.setdefault("kind", "cloth"); kw.setdefault("wear", 0.4)
+    return sheet(ch, R, np.clip(c, 0, 1), bind, thick=thick, inner=0.5, crease=45, back=(-1,), **kw)
+
+
+def ribbon(ch, pts, w, t, col, bind, n=None, ref=None, edge=0.8, **kw):
+    """strap with thickness and darker edges. ref: a point it should face away from, or a list of facings, one per point"""
+    n = n or len(pts); P = curve(pts, n)
+    d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
+    if ref is not None and np.ndim(ref) == 2: N = curve(ref, n)
+    else: N = P - (V(ref, float) if ref is not None else V([0, 0, 0]) + P * V([0, 1, 0]))
+    N = N - d * (N * d).sum(1, keepdims=True); N /= np.linalg.norm(N, axis=1, keepdims=True); x = np.cross(d, N)
+    W = np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(w)), w) if hasattr(w, "__len__") else np.full(n, w)
+    prof = [(-1, 0), (-0.9, 1), (0, 1.12), (0.9, 1), (1, 0)]
+    G = np.stack([P + x * (a * W)[:, None] + N * (b * t) for a, b in prof], 1)
+    c = np.tile(np.array([0.5, edge, 1.08, edge, 0.5])[None, :, None] * hexc(col), (n, 1, 1)); c = c * (0.93 + 0.14 * vnoise(G.reshape(-1, 3), 30, 2)).reshape(n, 5, 1)
+    kw.setdefault("kind", "leather"); kw.setdefault("rough", 0.55)
+    return sheet(ch, G, np.clip(c, 0, 1), bind, closed=True, wear=0, caps=(True, True), crease=40, **kw)
+
+
+def belts(ch, G, T, y, col=LEATHER, h=0.024, t=0.007, bind="torso", buck=True, col2=None, sag=0.0, seg=22, bw=0.058):
+    """belt laid on a shell, with a frame buckle, a loose tongue and holes"""
+    A = np.linspace(-math.pi, math.pi, seg, endpoint=False); R = []
+    for a in A:
+        yy = y - sag * math.cos(a); p, N = on_grid(G, T, None, a, yy); r = np.linalg.norm(p[[0, 2]]); N = V([N[0], 0, N[2]]); N /= np.linalg.norm(N); R.append((p, N))
+    rows = [(h, 0.0), (h * 0.9, t), (0, t * 1.25), (-h * 0.9, t), (-h, 0.0)]
+    H = np.array([[p + N * (o + 0.002) + V([0, dy, 0]) for p, N in R] for dy, o in rows])
+    c = np.repeat(np.array([0.5, 0.78, 1.08, 0.78, 0.5])[:, None] * hexc(col), seg, 0) * (0.92 + 0.16 * vnoise(H.reshape(-1, 3), 26, 2))[:, None]
+    sheet(ch, H, np.clip(c, 0, 1), bind, closed=True, wear=0, kind="leather", rough=0.5, crease=45)
+    if buck:
+        p, N = on_grid(G, T, None, 0.0, y - sag); buckle(ch, p + N * (t * 1.3 + 0.002), N, bw, h * 2.5, bind)
+        for a in (0.42, 0.5): 
+            p, N = on_grid(G, T, None, a, y - sag); ch.box(p + N * (t + 0.003), [0.004, 0.004, 0.004], "#2a1a10", bind, bevel=0)
+
+
+def knit_scarf(ch, r=0.1, col="#e0cda4", th=0.03, bind=(2, 3), wraps=2, y=0.02, seg=16, tails=(), stripe=None):
+    """rib knit scarf: ribs are real ridges, ends have a fringe"""
+    p = ch.J[3]; a = hexc(col)
+    for w in range(wraps):
+        rr = r * (1.0 + 0.1 * (wraps - 1 - w)); A = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+        P = np.stack([p[0] + np.sin(A) * rr, p[1] + y + w * th * 1.15 + 0.01 * np.sin(A * 2 + w * 2) - 0.02 * np.cos(A), p[2] + np.cos(A) * rr * 0.93], 1)
+        T = np.linspace(0, 2 * math.pi, 6, endpoint=False); o = np.stack([np.sin(A), 0 * A, np.cos(A)], 1)
+        k = 1 + 0.05 * np.sin(A * 8 + 0.8)[:, None] * np.ones(6)[None] + 0.1 * np.sin(A * 3 + w)[:, None]
+        G = P[:, None] + o[:, None] * (np.cos(T)[None] * th * 0.72 * k)[..., None] + V([0, 1, 0]) * (np.sin(T)[None] * th * k)[..., None]
+        c = a * (0.9 + 0.16 * (np.arange(seg) % 2)[:, None] + 0.06 * np.cos(T * 2)[None])[..., None] * V([1, 1, 1]); c = np.broadcast_to(c, G.shape)
+        G2 = np.concatenate([G, G[:1]]); c2 = np.concatenate([c, c[:1]])
+        sheet(ch, G2, np.clip(c2, 0, 1), bind, closed=True, ref=None, wear=0.5, kind="knit", rough=0.95, crease=80)
+    for pts, w, b in tails:
+        n = 9; P = curve(pts, n); d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True); N = V([0, 0, 1.0]) - d * d[:, 2:3]; N /= np.linalg.norm(N, axis=1, keepdims=True); x = np.cross(d, N)
+        U_ = np.linspace(-1, 1, 5); rib = 0.0035 * np.array([-1, 1, -1, 1, -1]); W = np.interp(np.linspace(0, 1, n), [0, 0.25, 1], [w * 0.7, w * 0.95, w * 1.1])
+        G = np.stack([P + x * (q * W)[:, None] + N * (0.012 * (1 - q ** 4) + rb + 0.003 * np.sin(np.arange(n) * 1.3 + q * 2))[:, None] for q, rb in zip(U_, rib)], 1)
+        c = np.tile(a * 1.0, (n, 5, 1)) * (0.88 + 0.16 * (np.arange(5) % 2))[None, :, None]
+        if stripe: c[n - 3:n - 1] = hexc(stripe) * (0.88 + 0.16 * (np.arange(5) % 2))[None, :, None]
+        sheet(ch, G, np.clip(c, 0, 1), b, thick=0.012, inner=0.7, back=(0, -1), ref=P.mean(0) - V([0, 0, 0.2]), wear=0.5, kind="knit", rough=0.95, crease=80)
+        for i in range(6):
+            q = P[-1] + x[-1] * W[-1] * (-0.85 + 0.34 * i) + N[-1] * 0.003; pipe(ch, [q, q + d[-1] * 0.04], [0.0058, 0.0025], a * (0.86 + 0.1 * (i % 2)), b, seg=3, caps=(False, False), kind="knit", rough=0.95)
+
+
+def gpaint(G, T, col, seams=(), bands=(), seam=0.5):
+    """paint for a shell(): col everywhere, dark lines down the seams (angles), bands (y0, y1, color) across"""
+    v = G.reshape(-1, 3); c = (col(v) if callable(col) else np.tile(hexc(col), (len(v), 1))).reshape(G.shape).copy(); y = G[..., 1]
+    for y0, y1, q in bands:
+        m = (y >= min(y0, y1) - 1e-4) & (y <= max(y0, y1) + 1e-4); b = q(v).reshape(G.shape) if callable(q) else np.broadcast_to(hexc(q), G.shape); c[m] = b[m]
+    for e in seams: c[:, np.abs(T - e) < 1e-6] *= seam
+    return c
+
+
+def pouch(ch, p, n, size, col, bind, flap=0.55, btn=BRONZE):
+    """belt pouch: soft box, flap over the front, a stud"""
+    M = frame_to(n); w, h, d = size; p = V(p, float); ry = math.degrees(math.atan2(n[0], n[2])); a = hexc(col)
+    ch.box(p, [w, h, d], lambda v: a * (0.86 + 0.2 * vnoise(v, 30, 1))[:, None], bind, (0, ry, 0), min(w, h, d) * 0.28, kind="leather", rough=0.55, crease=50)
+    X = np.linspace(-1, 1, 5); R = []
+    for u, z, y in ((0, -0.5, 0.52), (0.3, 0.1, 0.56), (0.45, 0.56, 0.5), (0.8, 0.6, 0.5 - flap * 0.6), (1, 0.58, 0.5 - flap)):
+        R.append([p + M @ V([x * w * 0.53, (y + (0.14 * x * x if u == 1 else 0)) * h, z * d]) for x in X])
+    c = np.tile(a * 0.8, (5, 5, 1)); c[4] *= 0.75; c[2] *= 1.2
+    sheet(ch, R, c, bind, thick=0.005, back=(-1,), ref=p, wear=0, kind="leather", rough=0.5, crease=50)
+    if btn: button(ch, p + M @ V([0, (0.5 - flap + 0.13) * h, d * 0.6]), n, 0.009, bind, btn, 6)
+
+
+def jingle(ch, p, r, bind, rot=(0, 0, 0), col=BRONZE, seg=7):
+    """small brass bell on a loop, for belts"""
+    ch.lathe([(0.12 * r, 1.45 * r), (0.2 * r, 1.12 * r), (0.62 * r, 0.8 * r), (0.72 * r, 0.3 * r), (1.0 * r, 0.0), (0.6 * r, 0.12 * r)], lambda v: hexc(col) * (0.85 + 0.3 * vnoise(v, 60, 3))[:, None], bind, p, rot, seg, rough=0.3, metal=0.75, crease=60, kind="metal")
+
+
+def cuff_buttons(ch, side, info, n=2, step=0.026, r=0.0085):
+    en, d, x, z, R = info; o = V([side, 0, 0.4]); o = o - d * (o @ d); o /= np.linalg.norm(o)
+    for i in range(n):
+        l = 0.016 + step * i; button(ch, en - d * l + o * (R[4] - (R[4] - R[2]) * min(1, l / 0.036) + 0.0005), o, r, 6 if side > 0 else 9)
+
+
+def fold_collar(ch, rows, col, bind=(2, 3), gap=0.34, n=15, drop=0.052, thick=0.007, edge=1.45, kind="cloth", **kw):
+    """turned down collar with points. rows: (radius, height over the neck joint, how far out it is 0..1)"""
+    p = ch.J[3]; T = np.linspace(gap, 2 * math.pi - gap, n); fr = np.exp(-((np.minimum(T, 2 * math.pi - T) - gap) / 0.42) ** 2)
+    K = np.array([np.stack([p[0] + np.sin(T) * r, p[1] + y - drop * fr * q, p[2] + np.cos(T) * r * 0.95 + 0.022 * fr * q], 1) for r, y, q in rows]); m = len(rows)
+    c = (col(K.reshape(-1, 3)) if callable(col) else np.tile(hexc(col), (m * n, 1))).reshape(m, n, 3).copy(); c[1] *= 1.2; c[-2] *= edge; c[-1] *= 0.8; c[:, 0] *= 1.2; c[:, -1] *= 1.2
+    sheet(ch, K, np.clip(c, 0, 1), bind, thick=thick, back=(0, 2, -1), wear=0.3, kind=kind, crease=70, ref=p + V([0, 0.03, 0]), **kw)

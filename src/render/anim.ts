@@ -33,30 +33,37 @@ const ALIAS: Partial<Record<ClipName, ClipName[]>> = {
 interface Style {
   kind?: "human" | "foe" | "crawl" | "choir" | "dog";
   hunch: number; head: number; headRoll: number; armF: [number, number]; armOut: number; elbow: [number, number];
-  limp: number; lurch: number; twitch: number; stride: number; heavy: number; stiff: number; extra?: ClipName[]; pole?: boolean;
+  limp: number; lurch: number; twitch: number; stride: number; heavy: number; /** 0 loose knees to 1 locked */ stiff: number; extra?: ClipName[]; pole?: boolean;
+  /** knee lift, 1 is usual */ high: number; /** how far each arm swings behind the body's own motion */ dangle: [number, number]; /** how loosely the head hangs and follows late, radians */ loll: number;
+  /** side to side waddle, radians */ roll: number; /** a sudden jerk of the head once a cycle, radians */ tic: number; /** crouch added to every step */ low: number;
 }
-const S = (o: Partial<Style>): Style => ({ hunch: 0.2, head: 0, headRoll: 0, armF: [0.2, 0.2], armOut: -0.25, elbow: [0.4, 0.4], limp: 0, lurch: 0.12, twitch: 0, stride: 1, heavy: 0, stiff: 0, kind: "foe", ...o });
+const S = (o: Partial<Style>): Style => ({ hunch: 0.2, head: 0, headRoll: 0, armF: [0.2, 0.2], armOut: -0.25, elbow: [0.4, 0.4], limp: 0, lurch: 0.12, twitch: 0, stride: 1, heavy: 0, stiff: 0, high: 1, dangle: [0.7, 0.7], loll: 0.12, roll: 0, tic: 0, low: 0, kind: "foe", ...o });
 const H = S({ kind: "human", hunch: 0.04, armF: [0.05, 0.05], elbow: [0.35, 0.35], armOut: -0.3 });
 export const STYLES: Record<string, Style> = {
-  mara: H, wren: S({ ...H, hunch: 0.09, stride: 1.06 }), odell: S({ ...H, hunch: 0.0, heavy: 0.5, stride: 0.9, armOut: -0.14 }), ash: S({ ...H, hunch: 0.05, armOut: -0.2 }),
+  mara: S({ ...H, hunch: 0.02 }), wren: S({ ...H, hunch: 0.1, head: -0.03, stride: 1.06 }), odell: S({ ...H, hunch: -0.05, heavy: 0.5, stride: 0.9, armOut: -0.14, roll: 0.05 }), ash: S({ ...H, hunch: 0.05, armOut: -0.2, heavy: 0.2 }),
   survivor_a: S({ ...H, hunch: 0.12 }), survivor_b: S({ ...H, hunch: 0.16 }),
-  drifter_a: S({ hunch: 0.3, headRoll: 0.35, armF: [1.05, 0.15], elbow: [0.5, 0.25], limp: 0.75, lurch: 0.16 }),
-  drifter_b: S({ hunch: 0.22, head: -0.25, headRoll: -0.15, armF: [1.25, 1.1], elbow: [0.25, 0.4], limp: 0.3, lurch: 0.1 }),
-  drifter_c: S({ hunch: 0.5, head: -0.3, headRoll: -0.5, armF: [0.35, 0.5], elbow: [0.9, 0.2], limp: 0.5, lurch: 0.22, twitch: 0.3 }),
-  skitter: S({ hunch: 0.85, head: -0.75, armF: [0.35, 0.35], armOut: 0.25, elbow: [1.5, 1.5], lurch: 0.08, twitch: 1, stride: 1.35 }),
-  listener: S({ hunch: 0.42, head: -0.2, headRoll: 0.25, armF: [0.75, 0.75], armOut: 0.1, elbow: [1.5, 1.5], lurch: 0.06, twitch: 0.5 }),
-  blister: S({ hunch: -0.05, head: 0.15, armF: [0.2, 0.2], armOut: 0.5, elbow: [0.45, 0.45], lurch: 0.2, heavy: 0.6, stride: 0.65 }),
-  slab: S({ hunch: 0.2, head: 0.1, armF: [0.75, 0.55], armOut: 0.0, elbow: [1.35, 1.0], lurch: 0.12, heavy: 1, stride: 0.75 }),
-  gob: S({ hunch: 0.35, head: -0.35, armF: [0.1, 0.1], armOut: 0.15, elbow: [0.7, 0.7], lurch: 0.12, extra: ["spit"] }),
-  crier: S({ hunch: -0.12, head: -0.45, armF: [-0.1, -0.1], armOut: -0.05, elbow: [0.3, 0.3], lurch: 0.08, twitch: 0.4, extra: ["scream"] }),
+  // one good leg: throws itself forward on it and drags the other, one arm out, one arm dead
+  drifter_a: S({ hunch: 0.3, headRoll: 0.35, armF: [1.05, 0.15], elbow: [0.5, 0.25], limp: 0.88, lurch: 0.17, dangle: [0.25, 1.35], loll: 0.24, tic: 0.3 }),
+  // a sleepwalker: stiff knees, both arms held out, head back
+  drifter_b: S({ hunch: 0.16, head: -0.3, headRoll: -0.15, armF: [1.3, 1.12], elbow: [0.25, 0.4], limp: 0.2, lurch: 0.12, stiff: 0.7, stride: 0.92, dangle: [0.3, 0.3], loll: 0.1, roll: 0.1, tic: 0.2 }),
+  // folded at the waist, both arms swinging like rope
+  drifter_c: S({ hunch: 0.62, head: -0.38, headRoll: -0.5, armF: [0.62, 0.7], elbow: [0.45, 0.22], limp: 0.45, lurch: 0.22, twitch: 0.2, dangle: [1.5, 1.2], loll: 0.26, low: 0.08, tic: 0.4 }),
+  skitter: S({ hunch: 0.85, head: -0.75, armF: [0.35, 0.35], armOut: 0.25, elbow: [1.5, 1.5], lurch: 0.08, twitch: 1, stride: 1.35, high: 1.35, low: 0.22, dangle: [0.9, 0.9], loll: 0.06, tic: 0.6 }),
+  // picks its feet up like a heron, and stops its head dead to hear
+  listener: S({ hunch: 0.42, head: -0.2, headRoll: 0.25, armF: [0.75, 0.75], armOut: 0.1, elbow: [1.5, 1.5], lurch: 0.05, twitch: 0.25, high: 1.75, stride: 0.9, dangle: [0.2, 0.2], loll: 0.05, tic: 0.55 }),
+  blister: S({ hunch: -0.05, head: 0.15, armF: [0.2, 0.2], armOut: 0.5, elbow: [0.45, 0.45], lurch: 0.2, heavy: 0.6, stride: 0.65, roll: 0.17, dangle: [0.5, 0.5], loll: 0.18 }),
+  slab: S({ hunch: 0.2, head: 0.1, armF: [0.75, 0.55], armOut: 0.0, elbow: [1.35, 1.0], lurch: 0.1, heavy: 1, stride: 0.75, high: 1.25, roll: 0.09, dangle: [0.25, 0.4], loll: 0.05 }),
+  gob: S({ hunch: 0.35, head: -0.35, armF: [0.1, 0.1], armOut: 0.15, elbow: [0.7, 0.7], lurch: 0.13, dangle: [1, 1], loll: 0.3, extra: ["spit"] }),
+  // glides upright on short steps, arms trailing
+  crier: S({ hunch: -0.12, head: -0.45, armF: [-0.22, -0.3], armOut: -0.05, elbow: [0.25, 0.2], lurch: 0.09, twitch: 0.3, stride: 0.68, high: 0.6, dangle: [0.45, 0.45], loll: 0.2, extra: ["scream"] }),
   low: S({ kind: "crawl", hunch: 0.1, twitch: 0.3, extra: ["crawl"] }),
-  echo: S({ hunch: 0.3, headRoll: 0.6, armF: [0.3, 0.7], elbow: [0.6, 1.1], limp: 0.4, twitch: 0.7, extra: ["scream"] }),
-  mender: S({ hunch: 0.75, head: -0.55, armF: [0.55, 0.7], armOut: 0.0, elbow: [1.3, 1.5], limp: 0.3, lurch: 0.08, extra: ["scream"] }),
-  sexton: S({ hunch: 0.32, head: -0.1, armF: [0.3, 0.45], armOut: 0.05, elbow: [0.5, 0.75], limp: 0.15, lurch: 0.14, heavy: 1, stride: 0.95, extra: ["scream"] }),
-  haulback: S({ hunch: 0.55, head: -0.4, armF: [0.35, 0.35], armOut: 0.25, elbow: [0.55, 0.55], lurch: 0.16, heavy: 1, stride: 0.8, extra: ["charge", "scream"] }),
+  echo: S({ hunch: 0.3, headRoll: 0.6, armF: [0.3, 0.7], elbow: [0.6, 1.1], limp: 0.4, twitch: 0.7, dangle: [1.2, 0.5], loll: 0.2, tic: 0.7, extra: ["scream"] }),
+  mender: S({ hunch: 0.75, head: -0.55, armF: [0.55, 0.7], armOut: 0.0, elbow: [1.3, 1.5], limp: 0.3, lurch: 0.08, stride: 0.72, low: 0.12, dangle: [0.3, 0.3], loll: 0.12, extra: ["scream"] }),
+  sexton: S({ hunch: 0.32, head: -0.1, armF: [0.3, 0.45], armOut: 0.05, elbow: [0.5, 0.75], limp: 0.15, lurch: 0.14, heavy: 1, stride: 0.95, roll: 0.06, dangle: [0.8, 0.5], loll: 0.1, extra: ["scream"] }),
+  haulback: S({ hunch: 0.55, head: -0.4, armF: [0.35, 0.35], armOut: 0.25, elbow: [0.55, 0.55], lurch: 0.16, heavy: 1, stride: 0.8, roll: 0.1, dangle: [0.9, 0.9], loll: 0.08, extra: ["charge", "scream"] }),
   choir: S({ kind: "choir", hunch: 0.05, lurch: 0.1, heavy: 0.6, stride: 0.5, extra: ["scream"] }),
-  lamplighter: S({ hunch: 0.3, head: -0.1, armF: [0.15, 0.95], armOut: -0.1, elbow: [0.3, 1.1], limp: 0.1, lurch: 0.08, stride: 0.9, extra: ["scream"], pole: true }),
-  marked: S({ hunch: 0.45, head: -0.3, armF: [0.35, 0.35], armOut: 0.2, elbow: [0.8, 0.8], lurch: 0.14, heavy: 0.5, stride: 1.1, extra: ["scream"] }),
+  lamplighter: S({ hunch: 0.3, head: -0.1, armF: [0.15, 0.95], armOut: -0.1, elbow: [0.3, 1.1], limp: 0.1, lurch: 0.08, stride: 0.95, stiff: 0.35, dangle: [1.1, 0.12], loll: 0.14, extra: ["scream"], pole: true }),
+  marked: S({ hunch: 0.45, head: -0.3, armF: [0.35, 0.35], armOut: 0.2, elbow: [0.8, 0.8], lurch: 0.14, heavy: 0.5, stride: 1.1, dangle: [0.9, 0.9], loll: 0.12, tic: 0.3, extra: ["scream"] }),
   dog: S({ kind: "dog", hunch: 0 }),
 };
 const FALLBACK = S({});
@@ -106,27 +113,37 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
   switch (c) {
     case "idle": {
       stance(p, s); const b = sin(w);
-      p.a(CHEST, b * 0.03); p.a(HEAD, -b * 0.02, sin(w + 1) * (human ? 0.12 : 0.18), human ? 0 : sin(w) * 0.08);
-      p.a(ARML, b * 0.03, 0, b * 0.02); p.a(ARMR, -b * 0.03, 0, -b * 0.02);
-      p.a(HIPS, 0, 0, human ? 0.02 : sin(w) * s.lurch * 0.35); p.a(SPINE, 0, sin(w + .5) * 0.04, human ? -0.02 : -sin(w) * s.lurch * 0.3);
-      p.a(THIGHL, -0.06, 0.12, 0.05); p.a(THIGHR, 0.06, -0.12, -0.05); p.a(SHINL, 0.08); p.a(SHINR, 0.05); p.a(FOOTL, -0.02); p.a(FOOTR, -0.1);
+      if (human) { // weight on one hip, breath in the chest and shoulders, a look to each side and back
+        const sh = sin(w - 0.7), br = sin(w * 2 - 0.4) * 0.5 + b * 0.5, look = key(u, [[0, 0], [0.12, 0], [0.24, 0.26], [0.42, 0.24], [0.56, -0.2], [0.76, -0.2], [0.92, 0], [1, 0]]);
+        p.ox = sh * 0.014 * hip; p.a(HIPS, 0, 0.06, 0.035 + sh * 0.03); p.a(SPINE, br * 0.012, -0.02 + look * 0.1, -0.035 - sh * 0.028); p.a(CHEST, -0.02 - br * 0.03, look * 0.14, -0.012); p.a(NECK, br * 0.012, look * 0.35); p.a(HEAD, 0.02 + br * 0.012, look * 0.6, look * -0.14 + 0.02);
+        p.a(ARML, br * 0.03 - 0.02, 0, 0.03 + br * 0.03); p.a(ARMR, -br * 0.02 + 0.05, 0, -0.03 - br * 0.03); p.a(FOREL, -0.08 - br * 0.03, -0.1); p.a(FORER, -0.02 + br * 0.03, 0.1);
+        p.a(THIGHL, -0.13, 0.2, 0.07 - sh * 0.03); p.a(THIGHR, 0.09, -0.2, -0.13 - sh * 0.03); p.a(SHINL, 0.2 - sh * 0.03); p.a(SHINR, 0.05 + sh * 0.02); p.a(FOOTL, -0.07, 0, -0.06); p.a(FOOTR, -0.14, 0, 0.08); p.oy = -0.01 * hip;
+        break;
+      }
+      const late = sin(w - 1.1);
+      p.a(CHEST, b * 0.04); p.a(HEAD, -b * 0.03 + s.loll * 0.35 * sin(w * 2 - 1), sin(w + 1) * 0.16, late * (0.05 + s.loll * 0.7));
+      p.a(ARML, sin(w - 0.8) * 0.06 * s.dangle[0] + b * 0.02, 0, b * 0.03); p.a(ARMR, -sin(w - 0.8) * 0.06 * s.dangle[1] - b * 0.02, 0, -b * 0.03); p.a(HANDL, late * 0.14); p.a(HANDR, -late * 0.14);
+      p.a(HIPS, 0, 0, sin(w) * s.lurch * 0.4); p.a(SPINE, 0, sin(w + .5) * 0.05, -sin(w) * s.lurch * 0.3); p.ox = -b * s.lurch * 0.09 * hip;
+      p.a(THIGHL, -0.08, 0.14, 0.05 - b * s.lurch * 0.3); p.a(THIGHR, 0.08, -0.14, -0.05 - b * s.lurch * 0.3); p.a(SHINL, 0.12 + s.low * 0.8); p.a(SHINR, 0.05 + s.low * 0.8); p.a(FOOTL, -0.04); p.a(FOOTR, -0.12);
       p.oy = -0.006 * hip + b * 0.004;
-      if (s.twitch) { const t = bump(u, 0.55, 0.6, 0.72) * s.twitch; p.a(HEAD, 0.1 * t, -0.5 * t, 0.35 * t); p.a(ARMR, -0.3 * t); }
+      { const t = bump(u, 0.55, 0.59, 0.74) * Math.max(s.twitch, s.tic * 1.2); if (t) { p.a(HEAD, 0.1 * t, -0.5 * t, 0.35 * t); p.a(ARMR, -0.3 * t); p.a(CHEST, 0, 0.08 * t); } }
       break;
     }
     case "creep": {
       stance(p, s); legs(p, u, 0.42, 0.75, 0.42, 0, hip);
-      p.a(SPINE, 0.22); p.a(CHEST, 0.22 + sin(2 * w) * 0.02); p.a(NECK, -0.2); p.a(HEAD, -0.2, sin(w) * 0.12);
+      p.a(SPINE, 0.22); p.a(CHEST, 0.22 + sin(2 * w) * 0.02); p.a(NECK, -0.2); p.a(HEAD, -0.2, sin(w - 0.6) * 0.17, sin(w - 0.6) * -0.04); p.ox = -cos(w) * 0.016 * hip;
       p.a(HIPS, 0, sin(w) * 0.12, 0); p.a(SPINE, 0, -sin(w) * 0.16);
       p.a(ARML, -0.35 - sin(w) * -0.18, 0, 0.18); p.a(ARMR, -0.55 - sin(w) * 0.18, 0, -0.18); p.a(FOREL, -0.85); p.a(FORER, -0.95);
       break;
     }
     case "run": {
-      stance(p, s); legs(p, u, 0.82 * s.stride, 1.35, 0.16, 0, hip);
-      p.oy += Math.abs(cos(w)) * 0.05 * hip - 0.01;
-      p.a(SPINE, 0.12 + hv * 0.05); p.a(CHEST, 0.1); p.a(HEAD, -0.12);
-      p.a(HIPS, 0, sin(w) * 0.2, cos(w) * 0.04); p.a(SPINE, 0, -sin(w) * 0.22, -cos(w) * 0.03); p.a(CHEST, 0, -sin(w) * 0.2); p.a(NECK, 0, sin(w) * 0.2);
-      p.a(ARML, sin(w) * 0.85 + 0.1, 0, 0.1); p.a(ARMR, -sin(w) * 0.85 + 0.1, 0, -0.1); p.a(FOREL, -0.95 + sin(w) * 0.25); p.a(FORER, -0.95 - sin(w) * 0.25);
+      // the coat hangs from the hips: they tip back a little and swing late, and the thighs take it out again
+      const tail = 0.13 + 0.07 * sin(2 * w - 1.2), a = sin(w), late = sin(w - 0.35), fl = (k: number) => -1.02 - 0.34 * k;
+      stance(p, s); legs(p, u, 0.84 * s.stride, 1.4, 0.15, 0, hip);
+      p.oy += Math.abs(cos(w)) * 0.05 * hip - 0.01; p.ox = -cos(w) * (0.012 + s.roll * 0.2) * hip;
+      p.a(HIPS, tail, a * 0.27, cos(w) * (0.06 + s.roll)); p.a(THIGHL, -tail, -a * 0.2); p.a(THIGHR, -tail, -a * 0.2);
+      p.a(SPINE, 0.13 + hv * 0.05 - tail, -a * 0.3, -cos(w) * (0.05 + s.roll)); p.a(CHEST, 0.12, -late * 0.33, -cos(w) * 0.03); p.a(NECK, -0.04, late * 0.2); p.a(HEAD, -0.13 + cos(2 * w) * 0.02, late * 0.15, cos(w) * 0.02);
+      p.a(ARML, late * 0.92 + 0.14, -0.12, 0.08 - Math.max(0, -late) * 0.16); p.a(ARMR, -late * 0.92 + 0.14, 0.12, -0.08 + Math.max(0, late) * 0.16); p.a(FOREL, fl(-late), -0.25); p.a(FORER, fl(late), 0.25); p.a(HANDL, -0.12); p.a(HANDR, -0.12);
       break;
     }
     case "dash": {
@@ -139,10 +156,11 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
     case "aim": case "carry": {
       const b = sin(w) * 0.015;
       stance(p, { ...s, armF: [0, 0], armOut: 0, elbow: [0, 0] });
-      if (c === "aim") { // right hand on the grip, left hand forward under the barrel
-        p.a(CHEST, 0.06 + b, -0.32); p.a(NECK, 0, 0.16); p.a(HEAD, 0, 0.16, 0.05);
-        p.a(ARMR, -0.72 + b, 0.18, 0.2); p.a(FORER, -0.92, 0.42); p.a(HANDR, 0, -0.1);
+      if (c === "aim") { // leans into the gun, cheek down to it. Right hand on the grip, left hand forward under the barrel
+        p.a(SPINE, 0.07, -0.08); p.a(CHEST, 0.09 + b, -0.32); p.a(NECK, 0.03, 0.2, -0.05); p.a(HEAD, 0.02 - b, 0.19, -0.1);
+        p.a(ARMR, -0.8 + b, 0.2, 0.17); p.a(FORER, -0.92, 0.46); p.a(HANDR, -0.02, -0.1);
         p.a(ARML, -1.22 + b, -0.5, -0.42); p.a(FOREL, -0.42, -0.5); p.a(HANDL, -0.2);
+        p.a(HIPS, 0, -0.1); p.a(THIGHL, -0.3, 0.22, 0.06); p.a(SHINL, 0.36); p.a(FOOTL, -0.06); p.a(THIGHR, 0.2, -0.32, -0.1); p.a(SHINR, 0.16); p.a(FOOTR, -0.3);
       } else {
         p.a(CHEST, -0.12 + b); p.a(ARML, -0.75 + b, -0.35, -0.2); p.a(ARMR, -0.75 + b, 0.35, 0.2); p.a(FOREL, -0.95, -0.35); p.a(FORER, -0.95, 0.35); p.a(HEAD, -0.05);
       }
@@ -177,26 +195,28 @@ function upright(p: Pose, c: ClipName, u: number, s: Style, hip: number) {
       break;
     }
     case "walk": {
-      stance(p, s); legs(p, u, 0.42 * s.stride, 0.62 * (1 - hv * 0.35), 0.1 + hv * 0.08, s.limp, hip);
-      const lr = sin(w), step = Math.abs(sin(w));
-      p.a(HIPS, 0, lr * 0.1, -cos(w) * s.lurch * 0.5); p.a(SPINE, step * s.lurch * 0.5, -lr * 0.12, cos(w) * s.lurch * 0.9); p.a(CHEST, step * s.lurch * 0.4, -lr * 0.08, cos(w) * s.lurch * 0.6);
-      p.a(NECK, 0, lr * 0.05, -cos(w) * s.lurch * 0.5); p.a(HEAD, -step * s.lurch * 0.6, lr * 0.08, -cos(w - 0.6) * s.lurch * 0.9);
-      p.ox = -cos(w) * s.lurch * 0.18 * hip; p.oy -= s.limp * 0.035 * Math.max(0, -lr) * hip;
-      const loose = 1 - 0.6 * Math.min(1, s.armF[0]);
-      p.a(ARML, lr * 0.22 * loose + sin(w * 2 + 1) * 0.05, 0, cos(w) * 0.06); p.a(ARMR, -lr * 0.22 * (1 - 0.6 * Math.min(1, s.armF[1])) + sin(w * 2) * 0.05, 0, cos(w) * 0.06);
-      p.a(FOREL, sin(w * 2) * 0.1); p.a(FORER, sin(w * 2 + 2) * 0.1);
+      stance(p, s); legs(p, u, 0.42 * s.stride, 0.62 * (1 - hv * 0.35) * (1 - s.stiff * 0.75) * s.high, (0.1 + hv * 0.08) * (1 - s.stiff * 0.8) + s.low, s.limp, hip);
+      const lr = sin(w), step = Math.abs(sin(w)), cr = cos(w), late = sin(w - 1), later = sin(w - 1.9), fall = s.limp * Math.max(0, sin(w + 0.35)) ** 2, thud = hv * Math.max(0, cos(2 * w - 2.4)) ** 3;
+      p.a(HIPS, 0, lr * 0.1, -cr * (s.lurch * 0.5 + s.roll)); p.a(SPINE, step * s.lurch * 0.5 + fall * 0.12 + thud * 0.05, -lr * 0.12, cr * (s.lurch * 0.9 - s.roll * 0.4)); p.a(CHEST, step * s.lurch * 0.4 + fall * 0.1 + thud * 0.05, -lr * 0.08, cr * s.lurch * 0.6);
+      p.a(NECK, 0, lr * 0.05, -cr * s.lurch * 0.4 + late * s.loll * 0.35); p.a(HEAD, -step * s.lurch * 0.6 - fall * 0.1 + thud * 0.1 + sin(2 * w - 2) * s.loll * 0.45, lr * 0.08, -cos(w - 0.6) * s.lurch * 0.7 + late * s.loll * 0.8);
+      p.a(THIGHL, 0, s.roll * 1.6, cr * s.roll * 0.8); p.a(THIGHR, 0, -s.roll * 1.6, cr * s.roll * 0.8);
+      p.ox = -cr * (s.lurch * 0.18 + s.roll * 0.35) * hip; p.oy -= s.limp * 0.035 * Math.max(0, -lr) * hip;
+      // arms are pulled along: the upper arm comes after the body, the forearm and hand after that
+      const [dl, dr] = s.dangle; p.a(ARML, late * 0.34 * dl + fall * 0.1, 0, cos(w - 1) * 0.1 * dl); p.a(ARMR, -late * 0.34 * dr - fall * 0.16, 0, cos(w - 1) * 0.1 * dr);
+      p.a(FOREL, later * Math.min(0.24, s.elbow[0] * 0.8) * dl); p.a(FORER, -later * Math.min(0.24, s.elbow[1] * 0.8) * dr); p.a(HANDL, sin(w - 2.7) * 0.3 * dl); p.a(HANDR, -sin(w - 2.7) * 0.3 * dr);
       if (s.twitch) { p.a(HEAD, jit(u, 3) * 0.12 * s.twitch, jit(u, 2) * 0.16 * s.twitch, jit(u, 4) * 0.1 * s.twitch); p.a(HANDL, jit(u, 5) * 0.4 * s.twitch); p.a(HANDR, jit(u, 4) * 0.4 * s.twitch); }
+      if (s.tic) { const t = bump(u, 0.6, 0.64, 0.8) * s.tic; p.a(HEAD, -0.2 * t, t, 0.5 * t); p.a(ARMR, 0, 0, -0.25 * t); }
       break;
     }
     case "rush": case "charge": {
       const ch = c === "charge";
-      stance(p, s, ch ? 1.35 : 1.15); legs(p, u, (ch ? 0.8 : 0.72) * s.stride, 1.15 - hv * 0.3, 0.2 + hv * 0.06, s.limp * 0.4, hip);
-      const lr = sin(w);
+      stance(p, s, ch ? 1.35 : 1.15); legs(p, u, (ch ? 0.8 : 0.72) * s.stride, (1.15 - hv * 0.3) * (1 - s.stiff * 0.35), 0.2 + hv * 0.06 + s.low * 0.6, s.limp * 0.45, hip);
+      const lr = sin(w), late = sin(w - 0.8), [dl, dr] = s.dangle; p.ox = -cos(w) * (s.lurch * 0.12 + s.roll * 0.3) * hip; p.a(NECK, 0, 0, late * s.loll * 0.5); p.a(HEAD, sin(2 * w - 1.6) * s.loll * 0.5, 0, late * s.loll * 0.7); p.a(HANDL, sin(w - 2) * 0.3 * dl); p.a(HANDR, -sin(w - 2) * 0.3 * dr);
       p.oy += Math.abs(cos(w)) * (0.05 - hv * 0.02) * hip;
-      p.a(SPINE, 0.16 + (ch ? 0.25 : 0), -lr * 0.2); p.a(CHEST, 0.1, -lr * 0.12, cos(w) * s.lurch * 0.5); p.a(HIPS, 0, lr * 0.16, -cos(w) * s.lurch * 0.4); p.a(HEAD, -0.2 - (ch ? 0.15 : 0), lr * 0.14, cos(w) * 0.08);
+      p.a(SPINE, 0.16 + (ch ? 0.25 : 0), -lr * 0.2); p.a(CHEST, 0.1, -lr * 0.12, cos(w) * s.lurch * 0.5); p.a(HIPS, 0, lr * 0.2, -cos(w) * (s.lurch * 0.4 + s.roll * 0.8)); p.a(HEAD, -0.2 - (ch ? 0.15 : 0), lr * 0.14, cos(w) * 0.08);
       if (ch) { p.a(ARML, -0.35 + lr * 0.12, 0, -0.1); p.a(ARMR, -0.35 - lr * 0.12, 0, 0.1); p.a(FOREL, -0.4); p.a(FORER, -0.4); }
-      else if (s.armF[0] < 0.6 || s.twitch > 0.6) { p.a(ARML, lr * 0.75 - 0.25, 0, 0.1); p.a(ARMR, -lr * 0.75 - 0.25, 0, -0.1); }
-      else { p.a(ARML, -0.35 + lr * 0.2); p.a(ARMR, -0.55 - lr * 0.25); }
+      else if (s.armF[0] < 0.6 || s.twitch > 0.6) { p.a(ARML, late * (0.45 + 0.35 * dl) - 0.25, 0, 0.1 + cos(w - 0.8) * 0.08 * dl); p.a(ARMR, -late * (0.45 + 0.35 * dr) - 0.25, 0, -0.1 + cos(w - 0.8) * 0.08 * dr); }
+      else { p.a(ARML, -0.35 + late * 0.22); p.a(ARMR, -0.55 - late * (0.2 + 0.35 * dr), 0, cos(w - 0.8) * 0.12 * dr); p.a(FORER, -sin(w - 1.6) * 0.2 * dr); }
       if (s.twitch) p.a(HEAD, jit(u, 2) * 0.12 * s.twitch, 0, jit(u, 3) * 0.14 * s.twitch);
       break;
     }

@@ -47,7 +47,7 @@ it("the depot starts a new player at the Workshop, then lists what can be bought
 });
 it("settings begin with help: the guide, the controls and the lessons again", async () => {
   app.save.tutorial = 1; let again = 0; (app as { relearn?: () => void }).relearn = () => { again++; }; app.go("settings"); expect(root.querySelector(".group h2")!.textContent).toBe("Help"); const list = root.querySelector<HTMLElement>(".ctl")!; expect(list.hidden).toBe(true); await click(/^Controls/); expect(list.hidden).toBe(false);
-  for (const [name, some] of [["Touch", "Stand by it, then Swap"], ["Keyboard", "Hold to aim the bell"], ["Gamepad", "Right bumper"]]) { await click(new RegExp(`^${name}$`)); expect(list.textContent).toContain(some); }
+  for (const [name, some] of [["Touch", "The card says if it is better"], ["Keyboard", "Hold to aim the bell"], ["Gamepad", "Right bumper"]]) { await click(new RegExp(`^${name}$`)); expect(list.textContent).toContain(some); }
   await click(/^Show the lessons again/); expect([app.save.tutorial, again]).toEqual([0, 1]); expect(root.textContent).toContain("Off gives calmer menus and effects. Warnings still show"); await click(/^How it works/); expect(root.querySelector("h1")!.textContent).toBe("How it works");
 });
 it("the list of controls names every key the game listens to", () => {

@@ -213,9 +213,11 @@ export const bellName = (b: BellId, p: PartId | null) => (p ? `${PARTS[p].adj} `
 export const gadgetName = (g: GadgetId, p: PartId | null) => (p ? `${PARTS[p].adj} ` : "") + GADGETS[g].name;
 
 // ------------------------------------------------------------------ the bench
-/** Places on the bench: 0 and 1 the guns in hand, 2 the bell, 3 the gadget, 4 and 5 spare guns, 6 to 11 junk. */
-export const AT = { hand: 0, bell: 2, gadget: 3, spare: 4, part: 6 } as const;
-export const isPart = (i: number) => i >= AT.part, isGun = (i: number) => i < 2 || i === 4 || i === 5;
+/** Places on the bench: 0 and 1 the guns in hand, 2 the bell, 3 the gadget, 4 and 5 spare guns, 6 to 11 junk. In the bag also 12 to 15, guns on the ground beside you. */
+export const AT = { hand: 0, bell: 2, gadget: 3, spare: 4, part: 6, ground: 12 } as const;
+/** what a piece of junk is worth as scrap */
+export const JUNK_SCRAP = 2;
+export const isPart = (i: number) => i >= AT.part && i < AT.ground, isGun = (i: number) => i < 2 || i === 4 || i === 5;
 export const gunAt = (k: Kit, i: number): Build | null => (i < 2 ? k.builds[i] : i === 4 || i === 5 ? k.guns[i - 4] : null) ?? null;
 export interface Weld { ok: boolean; why: string; name: string; line: string; /** a pair of guns, or a recipe, for the field book */ hybrid?: string; recipe?: string }
 const no = (why: string): Weld => ({ ok: false, why, name: "", line: "" });

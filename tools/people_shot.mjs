@@ -1,6 +1,8 @@
 // Contact sheets of the cast, drawn by the game's own code.
 // Usage: xvfb-run -a -s "-ac -screen 0 1280x1024x24" node tools/people_shot.mjs OUT.png MODE [names|clips...]
 //   MODE close: big, front and back. game: camera height used in play. clip NAME clip...: frames through clips. crowd: a mixed crowd
+//   bench [150]: draw calls, triangles and milliseconds a frame for a crowd of that many, no picture. LOWQ=1 uses the material for slow phones, NEAR=8 the full models within 8 m
+//   TURN=0.6 turns the head in face mode, radians. NIGHT=1 lights the sheet like the darkest street. LO=1 forces the light meshes
 import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module"; import { pathToFileURL } from "node:url";
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const T = createRequire("/home/user/tools/gl/package.json");
@@ -29,7 +31,7 @@ if (mode === "close") {
   n.forEach((k, i) => { const m = json.meshes[k], h = Math.max(m.max[1], (m.max[0] - m.min[0]) * 0.8), sp = Math.max(0.55, (m.max[0] - m.min[0]) * 0.55); cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(h * 2.75, h * 0.95, h * 0.47), draw: (c) => { c.add(k, -sp, 0, 0, 0.45, "idle", 0.4, { tint: 0x9aa7b0 }); c.add(k, sp, 0, 0, Math.PI + 0.45, "idle", 0.4, { tint: 0xb09a86 }); } }); });
 } else if (mode === "rest" || mode === "face") {
   const n = rest, cols = Math.min(4, n.length), rows = Math.ceil(n.length / cols), cw = Math.floor(1560 / cols), ch = cw; W = cw * cols; H = ch * rows;
-  n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, 0.35, "idle", 0, {}) }); });
+  n.forEach((k, i) => { const m = json.meshes[k], y = m.joints[4][1] + 0.06; cells.push({ x: (i % cols) * cw, y: Math.floor(i / cols) * ch, w: cw, h: ch, cam: persp(1.5, y + 0.25, y - 0.03, 26, 0), draw: (c) => c.add(k, 0, 0, 0, +(process.env.TURN ?? 0.35), "idle", 0, {}) }); });
 } else if (mode === "clip") {
   const [name, ...cl] = rest, F = 8, rows = cl.length, cw = 190, ch = 210; W = cw * F; H = ch * rows;
   const h = Math.max(1.1, json.meshes[name].max[1]);
@@ -44,7 +46,8 @@ if (mode === "close") {
       c.add("mara", 0, 0, 0, 0.6, "run", 0.2, { upper: "aim", timeU: 0, twist: 0.4 }); }
   } });
 }
-const SS = 2; // draw large, then shrink
+if (mode === "bench") { W = 720; H = 1280; }
+const SS = mode === "bench" ? 1 : 2; // draw large, then shrink
 const gl = createGL(W * SS, H * SS, { preserveDrawingBuffer: true, antialias: true, createWebGL2Context: true });
 const canvas = { width: W * SS, height: H * SS, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => gl };
 const r = new THREE.WebGLRenderer({ canvas, context: gl }); r.setSize(W * SS, H * SS, false); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25; r.autoClear = false;
@@ -53,8 +56,18 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshSta
 scene.add(new THREE.HemisphereLight(0x9fc4d0, 0x3a3a34, 1.5));
 const sun = new THREE.DirectionalLight(0xffd0a0, 2.6); sun.position.set(-5, 8, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 }); sun.shadow.normalBias = 0.03; scene.add(sun);
 const rim = new THREE.DirectionalLight(0x7fb8d0, 1.4); rim.position.set(6, 5, -7); scene.add(rim);
+if (process.env.NIGHT) { scene.children.find((o) => o.isHemisphereLight).intensity = 0.7; sun.color.setHex(0x9ab4d2); sun.intensity = 0.9; rim.intensity = 0.5; const l = new THREE.PointLight(0xffc890, 14, 11, 1.7); l.position.set(0, 3, 1.5); scene.add(l); scene.background.setHex(0x121b24); }
 rifle.visible = false; scene.add(rifle);
-const crowd = new Crowd(scene, pack, 220); if (process.env.LOD) crowd.lodDist = +process.env.LOD; if (process.env.LO) crowd.lodDist = 0;
+const crowd = new Crowd(scene, pack, 220, { low: !!process.env.LOWQ, flatFar: !!process.env.LOWQ }); if (process.env.LOD) crowd.lodDist = +process.env.LOD; if (process.env.LO) crowd.lodDist = 0;
+if (mode === "bench") {
+  const n = +(rest[0] ?? 150), pool = ["drifter_a", "drifter_b", "drifter_c", "drifter_a", "drifter_b", "drifter_c", "skitter", "blister", "listener", "slab", "gob", "crier"], cam = new THREE.PerspectiveCamera(40, W / H, 0.5, 140); cam.position.set(0, process.env.CLOSE ? 2.6 : 13, process.env.CLOSE ? 5 : 9.5); cam.lookAt(0, 0.6, 0); crowd.lodDist = process.env.LOWQ ? 0 : +(process.env.NEAR ?? 3);
+  if (process.env.LOWQ) { r.shadowMap.enabled = false; } const px = new Uint8Array(4), T = [];
+  for (let f = 0; f < 26; f++) {
+    const t0 = process.hrtime.bigint(); crowd.begin(f / 30); for (let i = 0; i < n; i++) { const a = i * 2.4, q = 1.2 + Math.sqrt(i) * 0.62; crowd.add(pool[i % 12], Math.cos(a) * q, 0, Math.sin(a) * q * 0.8, -a, i % 3 ? "walk" : "rush", f / 30 + i, { tint: 0x8fa0a8, scale: 0.95 + ((i * 37) % 13) / 100 }); } crowd.add("mara", 0, 0, 0, 0.6, "run", f / 30, { upper: "aim", timeU: 0, twist: 0.4 }); crowd.end();
+    r.clear(); r.render(scene, cam); gl.finish(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (f > 5) T.push(Number(process.hrtime.bigint() - t0) / 1e6);
+  }
+  T.sort((a, b) => a - b); console.log(`crowd of ${n}: ${r.info.render.calls} calls, ${r.info.render.triangles} triangles, median ${T[T.length >> 1].toFixed(1)} ms, ${W}x${H}`); console.log("programs", r.info.programs.map((p) => p.name || p.cacheKey.slice(0, 20)).join(" ")); if (out !== "-") { const m = r.info.programs.find((p) => /crowd[LS]/.test(p.cacheKey)); fs.writeFileSync(out, gl.getShaderSource(m.vertexShader) + "\n//====\n" + gl.getShaderSource(m.fragmentShader)); } process.exit(0);
+}
 r.setScissorTest(true); r.clear();
 for (const c of cells) {
   crowd.begin(1.3); c.draw(crowd); crowd.end();

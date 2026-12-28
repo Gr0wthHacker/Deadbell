@@ -11,7 +11,7 @@ import { findArt, thing } from "./art";
 import { gems, numbers } from "./draft";
 
 const fams = Object.keys(FAMILIES) as Family[];
-export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; volume(k: "music" | "sfx", v: number): void; setAuto(on: boolean): void }
+export interface PauseDeps { set: Settings; touch: boolean; auto: boolean; ranked: boolean; resume(): void; leave(): void; /** opens the bag, when nothing else is open */ bag?: (() => void) | null; volume(k: "music" | "sfx", v: number): void; setAuto(on: boolean): void }
 export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const sp = s.cfg.spec, info = h("p.finfo", { role: "status" }), have = [...new Set(s.finds)]; let sure = false;
   const show = (id: string, b: HTMLElement) => { for (const q of grid.querySelectorAll(".sel")) q.classList.remove("sel"); b.classList.add("sel"); const f = FIND_BY_ID[id], c = s.finds.filter((q) => q === id).length; info.replaceChildren(h("b", null, f.name), " ", ...numbers(f.line), c > 1 ? `. Held ${c} times` : ""); };
@@ -21,7 +21,7 @@ export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const lose = d.ranked ? "The run ends here and the try is used. Points so far still count" : "This zone counts as lost. You keep gear from cleared stops, and most of the materials", warn = h("p.lose", null, lose); warn.hidden = true;
   const quit = h("button.side.danger", { onclick: () => { if (!sure) { sure = true; warn.hidden = false; quit.textContent = "Yes, leave the zone"; return; } d.leave(); } }, "Leave the zone");
   return h("div.over", null, h("div.sheet.psheet", { role: "dialog", "aria-label": "Paused" }, h("h1", null, "Paused"),
-    h("button.main", { onclick: d.resume }, "Carry on"),
+    h("button.main", { onclick: d.resume }, "Carry on"), d.bag && h("button.side.pbag", { onclick: d.bag }, ic("bag", 22), "Open your bag", h("b", null, String(s.kit.guns.length + s.kit.parts.length))),
     h("div.remind", null, thing("job_" + sp.job, 52, sp.job), h("div", null, h("b", null, JOBS[sp.job].name), h("span", null, s.exitOpen ? "Job done. Ride home from the tram stop" : JOBS[sp.job].brief))), sp.rules.map((r) => h("div.rulel", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief))),
     h("h2", null, "Finds"), have.length ? [grid, info, sets] : h("p.none", null, "They come with each level and in blue caches"),
     h("label", null, h("input", { type: "checkbox", checked: d.auto, onchange: (e: Event) => d.setAuto((e.target as HTMLInputElement).checked) }), h("span", null, "Auto-fire: shoot on your own")),

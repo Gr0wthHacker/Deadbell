@@ -44,7 +44,7 @@ export interface Input {
   dir: number; mag: 0 | 1 | 2;
   /** bit flags, see B */
   b: number; aim: number; dist: number;
-  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads and 7 is the big move, with aim 1 the bench, and with aim 2 or more it sets off thing number aim less 2. aim 254 trades the gun in hand for the one on the ground, 255 puts that one in the bag. On the bench: 1 joins aim and dist, 2 swaps, 3 takes apart, 4 melts, 5 leaves */
+  /** draft choice: 0 none, 1-3 pick, 4 reroll, 5 skip. In the street, 6 reloads and 7 is the big move, with aim 1 the bench, or with dist 1 the bag, and with aim 2 or more it sets off thing number aim less 2. aim 254 trades a gun for the one on the ground, dist 0 the one in use, 1 or 2 that hand, 255 puts that one in the bag, or opens a full one. On the bench: 1 joins aim and dist, 2 swaps, 3 takes apart, 4 melts, 5 leaves. In the bag: 1 aim and dist trade places, 2 puts aim down, 3 scraps it, 4 scraps all junk, 5 closes */
   pick: number;
 }
 export const B = { bell: 1, dash: 2, gadget: 4, swap: 8, trigger: 16, /** no shooting unless fire is pressed */ hold: 32, quit: 64, /** shoot where aim points */ fire: 128 } as const;

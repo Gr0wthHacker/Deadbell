@@ -465,66 +465,39 @@ class Char:
         return out
 
     # -- finish: normals with creases, AO, dirt, pack
-    def finish(self, ao_dist=0.45, rays=40, ao_min=0.42, dirt=0.25, dirt_col="#3a3026"):
-        V_, F_, base = [], [], 0
-        for p in self.parts:
-            V_.append(p["v"]); F_.append(p["f"] + base); base += len(p["v"])
+    def finish(self, ao_dist=0.45, rays=128, ao_min=0.42, dirt=0.25, dirt_col="#3a3026"):
+        V_, F_, own, base = [], [], [], 0
+        for i, p in enumerate(self.parts):
+            V_.append(p["v"]); F_.append(p["f"] + base); own += [i] * len(p["f"]); base += len(p["v"])
         allv, allf = np.concatenate(V_), np.concatenate(F_)
         bvh = BVHTree.FromPolygons([tuple(x) for x in allv], [tuple(int(i) for i in t) for t in allf], epsilon=0.0)
-        rng = np.random.default_rng(4)
-        u1, u2 = rng.random(rays), rng.random(rays)
-        hemi = np.stack([np.sqrt(u1) * np.cos(6.2832 * u2), np.sqrt(u1) * np.sin(6.2832 * u2), np.sqrt(1 - u1)], 1)
+        # evenly spread directions, more of them near the normal
+        k_ = np.arange(rays); r2 = (k_ + 0.5) / rays; ph = k_ * 2.399963
+        hemi = np.stack([np.sqrt(r2) * np.cos(ph), np.sqrt(r2) * np.sin(ph), np.sqrt(1 - r2)], 1)
         out = []
-        for p in self.parts:
-            v, f = p["v"], p["f"]
-            fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-            area = np.linalg.norm(fn, axis=1)
-            ok = area > 1e-10
-            f, fn, area = f[ok], fn[ok], area[ok]
-            un = fn / area[:, None]
-            cosc = math.cos(math.radians(p["cr"]))
-            inc = [[] for _ in range(len(v))]
-            for t in range(len(f)):
-                for c in range(3): inc[f[t, c]].append(t)
-            # one output vertex per smoothing group
-            key = {}
-            nv, nn, src = [], [], []
-            nf = np.zeros_like(f)
-            for vi in range(len(v)):
-                groups = []
-                for t in inc[vi]:
-                    for g in groups:
-                        if un[t] @ g[0] / max(1e-9, np.linalg.norm(g[0])) > cosc:
-                            g[0] += un[t] * area[t] / area.max(); g[1].append(t); break
-                    else:
-                        groups.append([un[t] * (area[t] / area.max() + 1e-4), [t]])
-                for g in groups:
-                    k = len(nv)
-                    nv.append(v[vi]); nn.append(g[0] / np.linalg.norm(g[0])); src.append(vi)
-                    for t in g[1]:
-                        for c in range(3):
-                            if f[t, c] == vi: nf[t, c] = k
-            nv, nn, src = np.array(nv), np.array(nn), np.array(src)
+        for pi, p in enumerate(self.parts):
+            nv, nn, src, nf = smooth_normals(p["v"], p["f"], p["cr"])
             c = p["c"][src].copy()
-            ao = np.ones(len(nv))
+            # a tangent frame that never flips from one vertex to the next
+            sg = np.where(nn[:, 2] >= 0, 1.0, -1.0); a = -1 / (sg + nn[:, 2]); b = nn[:, 0] * nn[:, 1] * a
+            t1 = np.stack([1 + sg * nn[:, 0] ** 2 * a, sg * b, -sg * nn[:, 0]], 1); t2 = np.stack([b, sg + nn[:, 1] ** 2 * a, -nn[:, 1]], 1)
+            D = hemi[None, :, :1] * t1[:, None] + hemi[None, :, 1:2] * t2[:, None] + hemi[None, :, 2:] * nn[:, None]
+            O = nv + nn * 0.006
+            ao = np.ones(len(nv)); cast = bvh.ray_cast
             for i in range(len(nv)):
-                n = nn[i]
-                t = V([1, 0, 0]) if abs(n[0]) < 0.8 else V([0, 1, 0])
-                a = np.cross(n, t); a /= np.linalg.norm(a); b = np.cross(n, a)
-                D = hemi @ np.stack([a, b, n])
-                o = Vector(nv[i] + n * 0.006)
-                h = 0.0
-                for d in D:
-                    q = bvh.ray_cast(o, Vector(d), ao_dist)
-                    if q[0] is not None: h += 1 - (q[3] / ao_dist) ** 0.7 * 0.75
+                o = Vector(O[i]); h = 0.0
+                for d in D[i].tolist():
+                    q = cast(o, d, ao_dist)
+                    if q[0] is not None and (q[3] > 0.016 or own[q[2]] != pi): h += 1 - (q[3] / ao_dist) ** 0.7 * 0.75  # a part's own facets do not shade it
                 ao[i] = 1 - h / rays
-            ao = ao_min + (1 - ao_min) * ao ** 1.1
+            ao = ao_min + (1 - ao_min) * smooth_over(nf, nv, ao) ** 1.1
             em = p["m"][src][:, 2]
             top = 0.84 + 0.2 * nn[:, 1]
             k = (ao * top) * (1 - em) + em
-            dn = vnoise(nv, 7, 2) * 0.6 + vnoise(nv, 19, 5) * 0.4
+            skin = np.abs(p["m"][src][:, 4] * 255 - KIND["skin"]) < 0.5
+            dn = vnoise(nv, 7, 2) * 0.6 + np.where(skin, 0.5, vnoise(nv, 19, 5)) * 0.4  # fine mottling reads as blotches on a face
             low = ss(0.7, 0.0, nv[:, 1])
-            dk = np.clip(dirt * (dn * 1.2 - 0.35) * (0.5 + 1.2 * low), 0, 0.8) * (1 - em)
+            dk = np.clip(dirt * np.where(skin, 0.55, 1) * (dn * 1.2 - 0.35) * (0.5 + 1.2 * low), 0, 0.8) * (1 - em)
             c = c * (1 - dk[:, None]) + hexc(dirt_col) * dk[:, None]
             c = np.clip(c * k[:, None], 0, 1)
             W = p["W"][src]
@@ -534,6 +507,57 @@ class Char:
             for i in range(5): P[i].append(o[i])
             P[5].append(o[5] + base); base += len(o[0])
         return [np.concatenate(x) for x in P]
+
+
+def smooth_normals(v, f, crease):
+    """Splits vertices where faces meet at more than the crease angle. Faces that touch along a softer edge share one normal, weighted by area and corner angle."""
+    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    area = np.linalg.norm(fn, axis=1)
+    ok = area > 1e-10
+    f, fn, area = f[ok], fn[ok], area[ok]
+    un = fn / area[:, None]
+    e = [v[f[:, (c + 1) % 3]] - v[f[:, c]] for c in range(3)]
+    e = [x / np.maximum(1e-12, np.linalg.norm(x, axis=1))[:, None] for x in e]
+    ang = np.stack([np.arccos(np.clip(-(e[c] * e[(c + 2) % 3]).sum(1), -1, 1)) for c in range(3)], 1)
+    wt = ang * np.sqrt(area / area.max())[:, None]
+    cosc = math.cos(math.radians(crease))
+    up = list(range(len(f) * 3))  # corners, joined across soft edges
+
+    def root(a):
+        while up[a] != a: up[a] = up[up[a]]; a = up[a]
+        return a
+    edge = {}
+    F = f.tolist()
+    for t, q in enumerate(F):
+        for c in range(3):
+            a, b = q[c], q[(c + 1) % 3]
+            edge.setdefault((a, b) if a < b else (b, a), []).append((t, c, (c + 1) % 3))
+    for (lo, hi), L in edge.items():
+        for i in range(1, len(L)):
+            for j in range(i):
+                if un[L[i][0]] @ un[L[j][0]] <= cosc: continue
+                for x in (lo, hi):
+                    a, b = (next(t * 3 + c for c in cs if F[t][c] == x) for t, *cs in (L[i], L[j]))
+                    up[root(a)] = root(b)
+    R = np.array([root(a) for a in range(len(up))])
+    _, first, nf = np.unique(R, return_index=True, return_inverse=True)
+    src = f.reshape(-1)[first]
+    nn = np.zeros((len(first), 3))
+    np.add.at(nn, nf.reshape(-1), (un[:, None] * wt[:, :, None]).reshape(-1, 3))
+    L = np.linalg.norm(nn, axis=1); bad = L < 1e-6
+    nn[bad] = un[first[bad] // 3]; L[bad] = 1
+    return v[src], nn / L[:, None], src, nf.reshape(-1, 3)
+
+
+def smooth_over(f, v, x, turns=3):
+    """evens out a value over the surface, near neighbors first"""
+    a = np.concatenate([f[:, 0], f[:, 1], f[:, 2], f[:, 1], f[:, 2], f[:, 0]]); b = np.concatenate([f[:, 1], f[:, 2], f[:, 0], f[:, 0], f[:, 1], f[:, 2]])
+    w = np.exp(-np.linalg.norm(v[a] - v[b], axis=1) / 0.03)
+    s = np.zeros(len(v)); np.add.at(s, a, w)
+    for _ in range(turns):
+        q = np.zeros(len(v)); np.add.at(q, a, w * x[b])
+        x = (x * 1.5 + q) / (1.5 + s)
+    return x
 
 
 def pack(chars, out):
