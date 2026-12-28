@@ -15,6 +15,8 @@ const GEN: Record<BiomeId, (d: Draft) => void> = { oldtown, rows, port, switchya
 const PLANS: Record<string, (d: Draft) => void> = { ...A, ...B, ...C };
 const GROUND: Record<BiomeId, number> = { oldtown: S.cobble, rows: S.grass, port: S.concrete, switchyard: S.gravel, pinewood: S.grass, galleria: S.tile };
 
+/** how far a live pool reaches, and how far from its spot each kind of work is done */
+const POOL = 3.1, WORK: Record<string, number> = { ring: 4.5, pit: 3.4, lamp: 2.6, lever: 2.6, cart: 2.6, breaker: 2.6, nest: 2.6 };
 const RING = 15, ring: number[][] = Array.from({ length: RING }, () => []), fill = new Int32Array(RING); // kept between calls: this runs many times a second
 /** Walking distance from one cell to every other, in tenths of a meter. 65535 = can't get there. */
 export function walk(solid: Uint8Array, w: number, h: number, sx: number, sy: number, out: Uint16Array = new Uint16Array(w * h), skip?: Uint8Array): Uint16Array {
@@ -226,6 +228,7 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
       const need = k === "crane" ? 4 : k === "oil" || k === "cable" ? 3 : 2;
       if (!(indoors && (k === "drum" || k === "gas" || k === "hydrant" || (mall && (k === "cable" || k === "oil"))) ? nine(x, y) : d.free(x - 1, y - 1, 3, 3, false)) || clr[d.i(x, y)] < Math.min(3, need)) continue;
       if (taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 4)) continue;
+      if (k === "cable" && [...sites, ...sides].some((s) => (s.x - x - 0.5) ** 2 + (s.y - y - 0.5) ** 2 < (POOL + (WORK[s.k] ?? 2)) ** 2)) continue; // where you must stand is never live
       if (k === "crane") { // its load blocks three by six meters when it lands, so there must be a way round and nothing to bury
         let room = true; for (let oy = -2; oy <= 2; oy++) for (let ox = -4; ox <= 3; ox++) if (!inMain(x + ox, y + oy) || d.solid[d.i(x + ox, y + oy)] || d.keep[d.i(x + ox, y + oy)]) room = false;
         if (!room || taken.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 36)) continue;

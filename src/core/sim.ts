@@ -104,7 +104,8 @@ export class Sim {
     if (this.on("spores")) for (let i = 0; i < 6; i++) { const a = this.rng.f() * TAU; this.spores.push({ x: this.rng.range(8, this.w - 8), y: this.rng.range(8, this.h - 8), vx: dcos(a) * 0.7, vy: dsin(a) * 0.7 }); }
     if (this.job !== "boss") {
       const pool = this.rng.shuffle(["drop", "herd", "cut", "ally", "trader", "dog", "drop", "trader"]); const n = this.job === "endless" ? 8 : 4;
-      for (let i = 0; i < n; i++) this.events.push({ at: 22 + i * 32 + this.rng.range(-2, 2), k: pool[i] });
+      if (this.first) pool.splice(0, pool.length, "ally", "dog"); // the first ride teaches: no trader and no drop yet
+      for (let i = 0; i < Math.min(n, pool.length); i++) this.events.push({ at: (this.first ? 60 : 22) + i * 32 + this.rng.range(-2, 2), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
     this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); this.jb = startJob(this); if (this.twist === "den") this.settleDen();
@@ -1265,7 +1266,7 @@ export class Sim {
     if (this.exitOpen && this.job !== "endless") {
       const e = this.zone.exit, at = inside(e.x - this.x, e.y - this.y, 3);
       if (this.tramAt < 0) { if (at) { this.exitP += DT; if (this.exitP > 1) { this.tramAt = this.t + (this.on("lasttram") ? 13.5 : this.job === "cell" ? 18 : 24) /* a fresh cell brings the tram sooner */; this.pushes = { at: this.t, from: [], n: 0 }; this.noise(e.x, e.y, 34, "tram", 2.3, this.tramAt - this.t, 0.4, {}); this.beat(12); this.emit({ t: "calltram", x: e.x, y: e.y, n: this.tramAt - this.t }); } } else this.exitP = Math.max(0, this.exitP - DT); }
-      else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 17; this.nearTram = false; this.doorT = 0; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at) { this.over = "cleared"; this.sc.job *= 1 + this.doorBonus; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.doorBonus = 0; this.pushes = null; this.emit({ t: "tramgone" }); } }
+      else if (this.t >= this.tramAt) { if (!this.tramHere) { this.tramHere = true; this.leaveAt = this.t + 17; this.nearTram = false; this.doorT = 0; this.emit({ t: "tram", x: e.x, y: e.y }); } if (at && this.owed) { this.owed--; this.owedT = 0; this.offer(); return; } if (at) { this.over = "cleared"; this.sc.job *= 1 + this.doorBonus; this.emit({ t: "aboard" }); } else if (this.t > this.leaveAt) { this.tramHere = false; this.tramAt = -1; this.exitP = 0; this.doorBonus = 0; this.pushes = null; this.emit({ t: "tramgone" }); } }
     }
     if (this.on("lasttram") && this.t > LAST_TRAM_S && this.over === "" && !(this.tramAt > 0)) { this.over = "down"; this.emit({ t: "missed" }); }
   }

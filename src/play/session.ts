@@ -1,6 +1,7 @@
 /** Plays one zone from the first step to the tram, and hands back the result and the input record. */
 import { ACT_NONE, hearers, target } from "./guide";
 import type { ZoneConfig, ZoneResult } from "../core/contract";
+import { twistOf } from "../core/levels";
 import { BELLS, DT, GADGETS, PLAYER } from "../core/data";
 import { B, FAR } from "../core/contract";
 import { NO_INPUT, readInputs, Recorder } from "../core/replay";
@@ -50,7 +51,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
       if (sim.over || ended || d.watch) return; if (paused) { close(); return; } paused = true; ctl.enabled = false; ctl.release(); snd.hush();
       sheet = pauseSheet(sim, { set, touch: ctl.touch, auto: ctl.auto, ranked: cfg.ranked, resume: close, leave: () => { close(); ctl.quit = true; }, volume: (k, v) => { set[k] = v; audio.volumes[k] = v; d.saveSettings(); }, setAuto: (on) => ctl.setAuto(on) }); root.append(sheet); (sheet.querySelector(".main") as HTMLElement)?.focus?.();
     };
-    hud.onPause = pause; ctl.onPause = pause; ctl.onKeyPick = (k) => { if (paused) return; if (sim.draft) { if (k <= sim.draft.length || k === 4 || k === 5) ctl.pick = k; } else if (sim.bench) { if (k === 5 || k === 7) { ctl.order = { pick: 5, aim: 0, dist: 0 }; ctl.call = 0; } } else if (sim.deal && k !== 7) ctl.order = { pick: k === 6 ? 4 : k === 4 ? 0 : k, aim: 0, dist: 0 }; };
+    hud.onPause = pause; ctl.onPause = pause; ctl.onKeyPick = (k) => { if (paused || d.watch) return; if (sim.draft) { if (k <= sim.draft.length || k === 4 || k === 5) ctl.pick = k; } else if (sim.bench) { if (k === 5 || k === 7) { ctl.order = { pick: 5, aim: 0, dist: 0 }; ctl.call = 0; } } else if (sim.deal && k !== 7) ctl.order = { pick: k === 6 ? 4 : k === 4 ? 0 : k, aim: 0, dist: 0 }; };
     ctl.sheet = () => sheet ?? (sim.held ? root.querySelector<HTMLElement>(".draft:not(.done)") : null); ctl.onClose = shut; ctl.onGait = () => buzz(8);
     ctl.onOk = () => (sheet?.querySelector(".main") as HTMLElement | null)?.click();
     // a press a moment before its button is ready is kept; one that can't work is answered
@@ -111,7 +112,8 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
       if (sim.held) {
         if (!drafting) { drafting = true; wait = 1.1; audio.music("draft"); } if (d.watch) wait -= dt; ctl.call = 0;
         if (feed && (!d.watch || wait <= 0)) { const f = feed(sim); if (f.pick || d.watch) { ctl.order = { pick: f.pick, aim: f.aim, dist: f.dist }; wait = 0.5; } } else if (sim.draft && ctl.pick && ctl.pick < 6) ctl.order = { pick: ctl.pick, aim: 0, dist: 0 };
-        const o = ctl.order; ctl.order = null; if (o && o.pick) { const i = { ...ACT_NONE, ...o }; ctl.pick = 0; ctl.take(); rec.add(i); sim.step(i); hud.events(sim.ev, sim); snd.events(sim.ev, sim); view.consume(sim.ev, sim); if (!sim.held) { drafting = false; ctl.clearPresses(); audio.music(sim.foes.some((f) => f.d.boss && f.st > 0) || sim.job === "boss" ? "boss" : "zone"); acc = 0; } }
+        if (ctl.quit) { const i = { ...ACT_NONE, b: B.quit }; rec.add(i); sim.step(i); }
+        const o = ctl.order; ctl.order = null; if (!sim.over && o && o.pick) { const i = { ...ACT_NONE, ...o }; ctl.pick = 0; ctl.take(); rec.add(i); sim.step(i); hud.events(sim.ev, sim); snd.events(sim.ev, sim); view.consume(sim.ev, sim); if (!sim.held) { drafting = false; ctl.clearPresses(); audio.music(sim.foes.some((f) => f.d.boss && f.st > 0) || sim.job === "boss" ? "boss" : "zone"); acc = 0; } }
       }
       while (acc >= DT && !sim.held) { acc -= DT; if (sim.over) { acc = 0; break; } const i = feed ? feed(sim) : ctl.take(); if (quit) break; rec.add(i); sim.step(i); const ev = sim.ev; let fell = 0; view.consume(ev, sim); hud.events(ev, sim); snd.events(ev, sim); for (const e of ev) { if (e.t === "hurt") lastHit = e.k ?? ""; feel(e); if (e.t === "kill") fell++; } if (fell > 2) hold(fell > 5 ? 0.07 : 0.045); }
       tT -= dt; if (tT <= 0) { tT = 0.2; tgt = target(sim); view.guide = tgt && tgt.d > 3.4 ? tgt.a : null; }
@@ -120,7 +122,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
       if (a && !sim.over && !sim.held && !(a.what === "gadget" && !sim.gadget)) {
         const bell = a.what === "bell", R = ctl.reach(a.what); heardT -= real; const due = heardT <= 0 || !heard; if (due) heardT = 0.1;
         if (a.mode === "auto" && (due || !spot)) spot = bell ? sim.autoThrow(R) : sim.autoGadget(sim.gadget!);
-        const q = Math.max(1, Math.round(a.d * FAR)) / FAR, at = a.mode === "auto" ? spot! : { x: sim.x + a.dx * q * R, y: sim.y + a.dy * q * R }, o = sim.landing(at.x, at.y), ready = (bell ? sim.bellCharges : sim.gadgets) > 0, off = a.mode === "cancel", reach = bell ? BELLS[sim.bell].reach * sim.mods.bellReach * cfg.stats.bellReach : sim.gadget === "barricade" ? 1.4 : 3;
+        const q = Math.max(1, Math.round(a.d * FAR)) / FAR, at = a.mode === "auto" ? spot! : { x: sim.x + a.dx * q * R, y: sim.y + a.dy * q * R }, o = sim.landing(at.x, at.y), ready = (bell ? sim.bellCharges : sim.gadgets) > 0, off = a.mode === "cancel", reach = bell ? BELLS[sim.bell].reach * sim.mods.bellReach * cfg.stats.bellReach * (twistOf(cfg.spec.layout) === "echo" ? 1.4 : 1) : sim.gadget === "barricade" ? 1.4 : 3;
         if (due) { if (bell) heard = hearers(sim, o.x, o.y, reach); else { heard = new Set(); for (const f of sim.foes) if ((f.x - o.x) ** 2 + (f.y - o.y) ** 2 < reach * reach) heard.add(f.id); } }
         if (!off) view.aim = { x: o.x, y: o.y, r: bell ? 0.9 : reach, reach, arc: true, faint: !ready, heard, max: R, still: a.by === "mouse" || (a.by === "keys" && ctl.mouse.used) }; aimed = { x: off ? sim.x : o.x, y: off ? sim.y - 1 : o.y, n: heard!.size, what: a.what, off };
       } else { heard = null; spot = null; }

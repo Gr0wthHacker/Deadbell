@@ -127,7 +127,7 @@ export interface KV { get(k: string): string | null; set(k: string, v: string): 
 interface LocalState { v: 1; best: Record<string, { value: number; at: number }>; tries: Record<string, number>; guild: Guild | null; rival: Guild | null; left: number;
   /** last day practice members played, as week|day, and the last day some asked to join */ botDay?: string; calls?: string }
 /** Best runs kept for watching. rows: board key to run id. Kept small, because phones allow a page about five million letters. */
-interface Shelf { runs: Record<string, Playback & { at: number }>; rows: Record<string, string> }
+interface Shelf { /** the version the runs were played on: another one plays them out differently */ v: string; runs: Record<string, Playback & { at: number }>; rows: Record<string, string> }
 const SHELF_MAX = 600_000, ONE_MAX = 400_000, RAID_SHUT = "The raid runs Monday to Wednesday";
 /** The Long Night has one board a bracket, but pays each target once a week. Turns what was reached in any bracket into a score on this one. */
 export function wonBefore(b: "night", key: string, had: { key: string; value: number }[]): number | null {
@@ -153,7 +153,7 @@ export class LocalProvider implements Provider {
   /** The state a ranked run started from. Kept on the device too, so a run that was resumed can still be watched. */
   private started(id: string): Run | null { if (this.first?.id === id) return this.first; try { const r = JSON.parse(this.kv.get(this.key + ".first") || "null") as Run | null; return r?.id === id ? liftRun(r) : null; } catch { return null; } }
   private put() { this.kv.set(this.key, JSON.stringify(this.st)); }
-  private shelf(): Shelf { try { const s = JSON.parse(this.kv.get(this.key + ".runs") ?? "null"); if (s?.runs && s.rows) return s; } catch { /* start again */ } return { runs: {}, rows: {} }; }
+  private shelf(): Shelf { try { const s = JSON.parse(this.kv.get(this.key + ".runs") ?? "null"); if (s?.runs && s.rows && s.v === GAME_VERSION) return s; } catch { /* start again */ } return { v: GAME_VERSION, runs: {}, rows: {} }; }
   private keep(run: Run, rows: string[], now: number) {
     const first = this.started(run.id); let p: ReturnType<typeof retrace> = null; try { p = first && retrace(first, run); } catch { /* can't be shown */ }
     const s = this.shelf(), one = { configs: p?.configs ?? [], inputs: p?.inputs ?? [], at: now }, size = p ? JSON.stringify(one).length : Infinity; // without a record the older run goes too: it is not the best one now
@@ -322,7 +322,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "3";
+export const GAME_VERSION = "4";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }

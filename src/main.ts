@@ -72,7 +72,7 @@ async function boot() {
   const plate = () => [...ui.querySelectorAll<HTMLElement>("button[aria-label='Close'], .sure .acts button:last-child")].pop() ?? null;
   /** True when it did something, or when leaving now would lose a fight. False only at home, where the app may close. */
   function back(): boolean {
-    if (at === "zone") { if (!load.hidden || play.querySelector(".over")) return true; const stop = play.querySelector<HTMLElement>(".wst"); if (stop) stop.click(); else window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape" })); return true; }
+    if (at === "zone") { const held = play.querySelector<HTMLElement>(".psheet > .main"); if (held && load.hidden) { held.click(); return true; } if (!load.hidden || play.querySelector(".over")) return true; const stop = play.querySelector<HTMLElement>(".wst"); if (stop) stop.click(); else window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", key: "Escape" })); return true; }
     if (!load.hidden || elsewhere) return false;
     const p = plate(); if (p) { p.click(); return true; }
     if (screen === "sheet") { leave?.(); return true; }
@@ -126,7 +126,7 @@ async function boot() {
   }
   const bring = (practice: boolean) => { if (!run) return; if (!run.played.length) return putOff(); run.over = "home"; void home(practice); };
   async function zone(i: number, practice: boolean) {
-    if (at === "zone" || !run || run.over) return; const cur = run; if (cur.played.length || cur.board) { if (!kept) keep(cur, practice); keep(cur, practice, ++starts); }
+    if (at === "zone" || !run || run.over) return; const cur = run; app.resume = null; if (cur.played.length || cur.board) { if (!kept) keep(cur, practice); keep(cur, practice, ++starts); }
     const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); };
     try {
@@ -145,7 +145,7 @@ async function boot() {
   async function home(practice: boolean) {
     const cur = run; if (!cur) return; run = null; let note = "", prize: Submitted["prize"], paid: Submitted["haul"]; try { const s = await provider.submit(cur, app.save, Date.now(), practice); paid = s.haul; prize = s.prize; if (!s.ok) note = s.why; else if (s.rank && provider.online) note = `You are number ${s.rank} on the board`; else if (s.best) note = "That is your best on this board"; } catch (e) { console.error(e); }
     const before = JSON.stringify(app.save); let haul; try { haul = paid ?? bank(app.save, cur, app.hall); } catch (e) { /* a damaged record must not come back at every start */ console.error(e); Object.assign(app.save, JSON.parse(before)); app.persist(); drop(); app.go("home"); app.toast("That run could not be read, so it is gone"); return; }
-    app.persist(); drop(); const to = from(cur), done = () => { app.go(to.id, to.arg); if (note) app.toast(note); }; show(() => mountHaul(ui, app, cur, haul, done, prize, RETURN[to.id]), done); if (note) app.toast(note);
+    app.persist(); drop(); const to = from(cur), done = () => { app.go(to.id, to.arg); if (note) app.toast(note); }; show(() => mountHaul(ui, app, cur, haul, done, prize, RETURN[to.id], practice), done); if (note) app.toast(note);
   }
   /** a run was cut short last time: go on with it, or take home what it earned */
   function welcome(k: Kept): boolean {

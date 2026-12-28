@@ -53,7 +53,7 @@ export function msToNextDay(ms: number): number { return 864e5 - (ms % 864e5); }
 
 // ------------------------------------------------------------------ variety director
 const jobAt: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
-const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 };
+const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 1, port: 3, switchyard: 4, galleria: 5 };
 const mixAt = [1, 1, 2, 2, 3, 2, 3, 5];
 export function emptyMemory(): DirectorMemory { return { last: [], seen: {} }; }
 export function remember(m: DirectorMemory, s: ZoneSpec): void {
@@ -84,7 +84,7 @@ export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSp
   }
   const times = [0, 1, 2, 3];
   const time = rules.includes("blackout") ? 3 : g.weighted(times, (t) => 1 / (1 + 1.5 * recent((z) => z.time === t)));
-  const plans = layoutsAt(biome, level), layout = plans.length ? g.weighted(plans, (l) => (fresh(`l:${l.id}`) * (l.at >= level - 1 && level > 1 ? 1.6 : 1)) / (1 + 3 * recent((z) => z.layout === l.id))).id : FIRST[biome];
+  const open = layoutsAt(biome, level), unused = open.filter((l) => !taken.some((t) => (t.layout ?? FIRST[t.biome]) === l.id)), rested = unused.filter((l) => !m.last.slice(-3).some((z) => (z.layout ?? FIRST[z.biome]) === l.id)), plans = rested.length ? rested : unused.length ? unused : open, layout = plans.length ? g.weighted(plans, (l) => (fresh(`l:${l.id}`) * (l.at >= level - 1 && level > 1 ? 1.6 : 1)) / (1 + 3 * recent((z) => z.layout === l.id))).id : FIRST[biome];
   const odd = MOOD_IDS.filter((k) => k !== "plain" && MOODS[k].at <= level && !taken.some((t) => t.mood === k) && moodFits(k, biome, job)); // a street with a character of its own, on about a third of the cards
   const mood = odd.length && g.chance(level < 6 ? 0.25 : 0.38) ? g.weighted(odd, (k) => 1 / (1 + 2 * recent((z) => z.mood === k))) : "plain";
   return { seed: g.u32(), biome, job, rules, line: level, mix, time, layout, mood };

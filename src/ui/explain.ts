@@ -33,7 +33,7 @@ const cost = (c: { scrap?: number; bronze?: number; meds?: number; cores?: numbe
 const firstLevel = (b: BuildingId, ok: (s: Save) => boolean) => { const s = newSave(1, "x"); for (let l = 0; l <= DEPOT_MAX; l++) { s.depot[b] = l; if (ok(s)) return l; } return 0; };
 const firstLine = (ok: (s: Save) => boolean) => { const s = newSave(1, "x"); for (let l = 1; l <= 31; l++) { s.lineOpen = l; if (ok(s)) return l; } return 1; };
 /** The first line a place or a job can turn up on. A test compares these with the zones the game makes. */
-export const PLACE_LINE: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 2, port: 3, switchyard: 4, galleria: 5 };
+export const PLACE_LINE: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 1, port: 3, switchyard: 4, galleria: 5 };
 export const JOB_LINE: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
 /** What a building gives at a level, in plain numbers. */
 export function gives(s: Save, id: BuildingId, lv: number): string {

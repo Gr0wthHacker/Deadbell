@@ -9,6 +9,7 @@ import { gives } from "../explain";
 import { mark, why } from "../tips";
 import type { App } from "./app";
 import { landReady } from "./book";
+import { gearNow } from "./next";
 import { shopCard } from "./shop";
 import { art, bar, beat, change, costs, count, drag, h, ic, kick, lively, n, purse, screen, still, sure, ticks } from "./dom";
 
@@ -40,7 +41,7 @@ export function plan(app: App, keep = 0): Plan {
   }
   return { steps: [...up], cost, gain: power(c, app.hall) - start };
 }
-let shown = 0, wholeBag = false, weakAsk = false, /** the building whose scrap stays aside when levels are raised */ saving: BuildingId | "" = "", /** what the last press changed, in words */ did = "";
+let shown = 0, wholeBag = false, weakAsk = false, /** the building whose scrap stays aside when levels are raised */ saving: BuildingId | "" | "none" = "", /** what the last press changed, in words */ did = "";
 /** Things in the bag that were never looked at: everything newer than the last visit, until it is opened. The number of the newest item seen is kept on the device. */
 const fresh = new Set<number>(), SEEN = "deadbell.bagseen", START = newSave(1, "x").nextItem - 1; let freshOf = "";
 function news(s: Save): Set<number> {
@@ -76,8 +77,8 @@ const pieces = (k: number, of: string) => `${k} more ${of} ${k === 1 ? "piece" :
 export function mountGear(root: HTMLElement, app: App): void {
   const s = app.save, now = power(s, app.hall), wornIds = new Set(Object.values(s.equipped)), d = app.hall.discount, redo = () => mountGear(root, app); if (!root.querySelector(".s-gear")) { did = ""; saving = ""; }
   const spare = s.items.filter((i) => !wornIds.has(i.id)).map((it) => ({ it, g: wearGain(app, it, now) })).sort((a, b) => b.g - a.g || b.it.tier - a.it.tier || b.it.lv - a.it.lv), isNew = news(s);
-  const bestOf = (x: SlotId) => spare.find((q) => q.it.slot === x && q.g > 0), swaps = SLOT_IDS.map(bestOf).filter((x) => !!x), next = buildOrder(s).find((x) => x.can), kept = next && saving === next.d.id ? next : null, p = plan(app, kept?.c.scrap), any = kept ? plan(app) : p;
-  const swapGain = swaps.length ? (() => { const was = { ...s.equipped }; for (const w of swaps) s.equipped[w!.it.slot] = w!.it.id; const g = power(s, app.hall) - now; s.equipped = was; return g; })() : 0;
+  const bestOf = (x: SlotId) => spare.find((q) => q.it.slot === x && q.g > 0), best = gearNow(app), swaps = best.worn > 0 ? best.wear.map((w) => ({ it: s.items.find((i) => i.id === w.id)! })) : [], next = buildOrder(s).find((x) => x.can), kept = next && (saving === next.d.id || (!saving && next.d.id === "workshop" && !s.depot.workshop)) ? next : null, p = plan(app, kept?.c.scrap), any = kept ? plan(app) : p;
+  const swapGain = best.worn;
   const slot = (id: SlotId) => {
     const it = item(s, id), better = bestOf(id), name = slotName(id);
     const can = it && (it.lv < levelCap(it.tier) ? s.scrap >= levelCost(it.lv, d) : it.tier < 5 && s.bronze >= tierCost(it.tier, d).bronze && s.cores >= tierCost(it.tier, d).cores);
@@ -102,7 +103,7 @@ export function mountGear(root: HTMLElement, app: App): void {
       swaps.length > 0 && h("button.main", { onclick: () => void goBest() }, `Wear the best, ${signed(swapGain)} Power`),
       p.gain > 0 && h(swaps.length ? "button.side.gbig" : "button.main", { onclick: () => void goAll(), "aria-label": `Raise all for ${n(p.cost)} scrap, ${signed(p.gain)} Power` }, h("span", null, `Raise all, ${n(p.cost)} scrap`), h("span.gplus", null, signed(p.gain))),
       !swaps.length && p.gain <= 0 && (kept ? h("button.main", { onclick: () => toBuilding(app, kept.d.id) }, `Go and build the ${kept.d.name}`) : ready ? h("button.main", { onclick: () => app.go("item", ready.id) }, `Raise your ${small(slotName(ready.slot))} to ${TIERS[ready.tier + 1].name}`) : [h("p.small.muted.gunder", null, "Nothing to raise right now. A cleared stop pays scrap and one item"), h("button.side.gbig", { onclick: () => app.go("home") }, "Go for a ride")]),
-      next && any.gain > 0 && s.scrap - any.cost < next.c.scrap && h("button.keepfor", { role: "switch", "aria-checked": String(!!kept), class: kept ? "yes" : "", onclick: () => { saving = kept ? "" : next.d.id; redo(); } }, h("span.grow", null, `Keep ${n(next.c.scrap)} for the ${next.d.name}`), h("span.toggle"))),
+      next && any.gain > 0 && s.scrap - any.cost < next.c.scrap && h("button.keepfor", { role: "switch", "aria-checked": String(!!kept), class: kept ? "yes" : "", onclick: () => { saving = kept ? "none" : next.d.id; redo(); } }, h("span.grow", null, `Keep ${n(next.c.scrap)} for the ${next.d.name}`), h("span.toggle"))),
     set && h("button.nextset", { onclick: () => (set.piece ? app.go("item", set.piece.id) : app.go("guide", `set:${set.id}`)) }, h("span.pips", { "aria-hidden": "true" }, [0, 1, 2, 3].map((i) => h("i", { class: i < (wornSets(s)[set.id] ?? 0) ? "y" : "" }))), h("span.grow", null, h("b", null, `${pieces(set.need, SETS[set.id].name)}: `), small(set.gives), h("small", null, set.piece ? `Your ${itemName(set.piece)} is one. Take a look` : "Open an item to see which set it is from")), ic("next", 20)),
     h("div.bagtop", null, h("h2.withq", null, spare.length ? `Bag, ${spare.length}` : "Bag", mark("word:drop")), weak.length > 1 && !weakAsk && h("button.side.tiny", { onclick: () => { weakAsk = true; redo(); } }, "Scrap the weaker")),
     weakAsk && weak.length > 0 && h("div.panel.fr-red", null, sure(`Scrap ${weak.length} weaker ${weak.length === 1 ? "item" : "items"} for ${n(back)} scrap?`, "Scrap them", () => { weakAsk = false; void change(root, app, `${n(back)} scrap back`, redo, "salvageAll", ...weak.map((i) => i.id)); }, () => { weakAsk = false; redo(); })),

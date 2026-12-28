@@ -27,7 +27,7 @@ it("Raise all stops at the first refusal and does not pull a player back", async
   app.provider.change = async () => OFFLINE; app.go("gear"); btn(/^Raise all/).click(); app.go("settings"); await wait(20); expect(app.said).toEqual([OFFLINE]); expect(root.querySelector("h1")!.textContent).toBe("Settings");
 });
 it("keeps the scrap for a building when asked, and says so on the button", async () => {
-  app.save.scrap = 150; app.go("gear"); const all = btn(/^Raise all/).textContent!; await click(/^Keep 72 for the Workshop/); expect(btn(/^Keep 72/).getAttribute("aria-checked")).toBe("true"); expect(btn(/^Raise all/).textContent).not.toBe(all); await click(/^Raise all/); await wait(20); expect(app.save.scrap).toBeGreaterThanOrEqual(72);
+  app.save.scrap = 150; app.go("gear"); const set = btn(/^Raise all/).textContent!; expect(btn(/^Keep 72/).getAttribute("aria-checked")).toBe("true"); /* the first building is saved for until you say otherwise */ await click(/^Keep 72 for the Workshop/); const all = btn(/^Raise all/).textContent!; expect(all).not.toBe(set); await click(/^Keep 72 for the Workshop/); expect(btn(/^Raise all/).textContent).not.toBe(all); await click(/^Raise all/); await wait(20); expect(app.save.scrap).toBeGreaterThanOrEqual(72);
   expect(root.textContent).toContain("Go and build the Workshop"); await click(/^Go and build the Workshop/); expect(root.querySelector("h1")!.textContent).toBe("Depot"); await click(/^Build Workshop for/); expect(app.save.depot.workshop).toBe(1);
   app.save.scrap = 90000; app.go("gear"); expect(root.textContent).not.toContain("Keep "); // enough for both
 });

@@ -20,7 +20,7 @@ export function nearestTo(from: Box, all: readonly Box[], way: Way): number {
 }
 /** The one a screen is for: its big button, else the first ticket, else the first control that is not Back or a tab. */
 export function mainOf(root: HTMLElement): HTMLElement | null {
-  const all = reachable(root), is = (q: string) => all.find((e) => e.matches(q)); return is(".pullme") ?? is(".leave .main") ?? is(".main.go") ?? is(".main") ?? is(".ride") ?? all.find((e) => !e.closest(".top,.nav,.who")) ?? all[0] ?? null;
+  const all = reachable(root), is = (q: string) => all.find((e) => e.matches(q)); return is(".pullme") ?? is(".leave .main") ?? is(".main.go") ?? is(".main") ?? is(".ride") ?? all.find((e) => !e.closest(".top,.nav,.who") && !e.matches(TYPING)) ?? all[0] ?? null;
 }
 const nameOf = (e: Element | null) => (e ? e.getAttribute("aria-label") ?? e.textContent ?? "" : "");
 export function startPad(d: PadDeps): { poll(t: number): void } {

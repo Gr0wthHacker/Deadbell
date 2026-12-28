@@ -159,3 +159,8 @@
   .scr.ride-route:not(.see):not(.home) { margin: 0 auto; width: 100%; max-width: 1000px; } .ride-route .hand { flex-direction: row; gap: 8px; } .ride-route .hand > .tk { flex: 1 1 0; align-self: flex-start; } .ride-route .view { height: 84px; } .ride-route .top { margin-bottom: 6px; } .ride-route .sofar { display: flex; align-items: center; gap: 14px; } .ride-route .sofar .track { flex: 1; } .ride-route .sofar .vitals { flex: 1; margin: 0; } .ride-route .sofar .gems { display: none; }
 }
 .scr .nextup.due small { display: block; font: 500 14px/1.1 var(--body); color: #e8cfa0; }
+
+/* a ticket's foot: what it holds, and the way aboard */
+.tk > .tfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; } .scr .tfoot > .tinfo, .tk.open .tfoot > .tinfo { position: static; flex: none; min-width: 84px; text-align: left; } .tk .ttags { padding-right: 0; }
+.scr .tfoot > .board { flex: 0 1 190px; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 10px; border: 2px solid #5f2110; background: linear-gradient(#d4572f, #ad3518); color: #fff4e0; font: 700 calc(22px * min(var(--t), 1.15))/1 var(--cond); box-shadow: 0 3px 0 #5f2110; } .scr .tfoot > .board:active { transform: translateY(2px); box-shadow: 0 1px 0 #5f2110; }
+.scr .endride.sure { color: #fff4e0; background: #8d2a16; border-color: #e58a66; text-decoration: none; }

@@ -440,7 +440,7 @@ export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
 }
 export function fillContracts(s: Save): void {
   const g = new Rng(hashStr(s.id) ^ Math.imul(s.contractsDone + 1, 0x9e3779b1), "contract" + s.contracts.length);
-  const foeAt: Record<string, number> = { foe_listener: 2, foe_gob: 2, foe_crier: 3, foe_slab: 3, foe_echo: 4, foe_mender: 5, sexton: 2 };
+  const foeAt: Record<string, number> = { foe_listener: 2, foe_gob: 2, foe_crier: 3, foe_slab: 3, foe_echo: 4, foe_mender: 5, sexton: 2, hazard240: 3, hazard400: 6, hazard640: 10, score10000: 6, score18000: 14, peal50: 3, peal80: 7, peal120: 11, crowd500: 9, fast110: 5, take25: 3, loud5: 4 };
   while (s.contracts.length < contractSlots(s)) {
     const kinds = new Set(s.contracts.map((c) => c.id.replace(/[0-9._].*$/, "")));
     const pool = CONTRACTS.filter((c) => !kinds.has(c.id.replace(/[0-9._].*$/, "")) && (foeAt[c.id] ?? 0) <= s.lineOpen

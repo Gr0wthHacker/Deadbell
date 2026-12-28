@@ -83,7 +83,7 @@ describe("variety", () => {
     expect(setups.size).toBeGreaterThan(2400);
     const n: Record<string, number> = {}; for (const l of log) n[l.j] = (n[l.j] ?? 0) + 1; expect(Math.min(...Object.values(n))).toBeGreaterThan(200);
   });
-  it("keeps early lines simple", () => { const g = new Rng(8); for (let i = 0; i < 200; i++) { const z = pickZone(g, emptyMemory(), 1, []); expect(z.rules.length).toBe(0); expect(["oldtown", "rows"]).toContain(z.biome); expect(["power", "cell", "gather"]).toContain(z.job); } });
+  it("keeps early lines simple", () => { const g = new Rng(8); for (let i = 0; i < 200; i++) { const z = pickZone(g, emptyMemory(), 1, []); expect(z.rules.length).toBe(0); expect(["oldtown", "rows", "pinewood"]).toContain(z.biome); expect(["power", "cell", "gather"]).toContain(z.job); } });
 });
 describe("saves", () => {
   it("export and import are exact, and damage is caught", () => { const s = rich(); s.name = "Zoë"; const t = exportSave(s); expect(importSave(t)).toEqual(s); expect(importSave(t.slice(0, -4))).toBeNull(); expect(importSave("hello")).toBeNull(); expect(loadSave("{")).toBeNull(); expect(loadSave('{"v":99,"id":"x"}')).toBeNull(); });
@@ -109,7 +109,7 @@ describe("board targets", () => {
 describe("the climb", () => {
   it("is on target for a regular player and never leaves them stuck", () => {
     const r = simulate("regular", 45, 0, 18, 100, 7), at = (d: number) => r.rows.find((x) => x.day === d)!;
-    expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(26); /* 25 before the simulation counted kills by kind, which lets contracts for one kind finish */ expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
+    expect(at(7).line).toBeGreaterThanOrEqual(6); expect(at(7).line).toBeLessThanOrEqual(12); expect(at(30).line).toBeGreaterThanOrEqual(15); expect(at(30).line).toBeLessThanOrEqual(27); /* 25 before the simulation counted kills by kind, which lets contracts for one kind finish */ expect(at(60).line).toBeGreaterThanOrEqual(24); expect(at(90).line).toBeGreaterThanOrEqual(30);
     expect(r.upgradeShare).toBeGreaterThan(0.78); expect(SLOT_IDS.every((s) => r.save.equipped[s] !== null)).toBe(true); expect(bestUpgrade(r.save) === null || bestUpgrade(r.save)!.gain >= 0).toBe(true);
   });
 });

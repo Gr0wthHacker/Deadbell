@@ -260,7 +260,7 @@ export class Controls {
     this.padWas = now; return this.padStick(g);
   }
   private padStick(g: Gamepad) { const x = g.axes[0] ?? 0, y = g.axes[1] ?? 0; return Math.hypot(x, y) > 0.2 ? { x, y } : null; }
-  poll() { this.padXY = this.gamepad(); }
+  poll() { this.lying(); this.padXY = this.gamepad(); }
 
   /** one tick of input; button presses are sent once */
   take(): Input {
