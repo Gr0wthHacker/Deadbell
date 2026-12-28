@@ -7,8 +7,9 @@ import { accept, addProgress, bracketOf, BRACKET_IDS, canDo, claim, decline, don
 import { newSave, NO_HALL, power, routeSwaps, type HallBonus, type Save } from "../src/core/meta";
 import { checkName, generatedName } from "../src/core/names";
 import { isMode, MODE_IDS, modeOpen } from "../src/core/modes";
-import { applyResult, bank, dayKey, pickOffer, rerollRoute, rideHome, runScore, startRun, weekday, weekKey, type Mode, type Run } from "../src/core/route";
+import { applyResult, bank, dayKey, pickOffer, rerollRoute, rideHome, runScore, startRun, switchRinger, weekday, weekKey, type Mode, type Run } from "../src/core/route";
 import { hashStr } from "../src/core/rng";
+import type { RingerId } from "../src/core/data";
 import { moveSave } from "./move";
 import { Conflict, type Player, type Store, type Ticket } from "./store";
 
@@ -155,12 +156,13 @@ async function start(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   } catch (e) { await c.store.takeTicket(id); throw e; }
   return { ticket: id, run };
 }
-export function rebuild(c: Pick<Ctx, "replay">, startRunState: Run, picked: number[], inputs: string[], rerolls: number | number[], home: boolean): Run {
+export function rebuild(c: Pick<Ctx, "replay">, startRunState: Run, picked: number[], inputs: string[], rerolls: number | number[], home: boolean, who?: { save: Save; hall: HallBonus; riders: (string | null)[] }): Run {
   const run: Run = JSON.parse(JSON.stringify(startRunState));
   for (let i = 0; i < inputs.length; i++) {
     if (run.over) throw new Stop(400, "The run was already over");
     const to = typeof rerolls === "number" ? rerolls : rerolls[i]; // cards may be swapped before any stop
     while (run.routeRerolls < to) if (!rerollRoute(run, to)) throw new Stop(400, "Those cards could not be swapped");
+    const rider = who?.riders[i]; if (rider) { const why = switchRinger(run, who!.save, who!.hall, rider as RingerId); if (why) throw new Stop(400, why); }
     const at = Math.floor(Number(picked[i]));
     if (!(at >= 0 && at < run.offers.length)) throw new Stop(400, "That stop was not offered");
     const cfg = pickOffer(run, at), [r] = c.replay({ configs: [cfg], inputs: [inputs[i]] });
@@ -185,7 +187,7 @@ async function settle(c: Ctx, p: Player, b: any, now: number, held: { t: Ticket 
   held.t = t;
   const m = await mine(c, p, now), swaps: number[] = inputs.map((_, i) => Math.max(0, Math.floor(Number(Array.isArray(b.swaps) ? b.swaps[i] : b.routeRerolls) || 0)));
   if (Math.max(...swaps) > routeSwaps(p.save, m.hall)) no(400, "Too many route swaps");
-  const run = rebuild(c, t.run, picked, inputs, swaps, !!b.home);
+  const run = rebuild(c, t.run, picked, inputs, swaps, !!b.home, { save: p.save, hall: m.hall, riders: Array.isArray(b.riders) ? b.riders : [] });
   const score = runScore(run), played = run.played.reduce((n, z) => n + z.result.seconds, 0) * 1000;
   let honest = true;
   // a run cannot take less real time than it took to play, with room for 100% speed and slow clocks

@@ -4,7 +4,7 @@ import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
 import { benchSeen, onBench, pry, sellJunk, weldHome, worseGuns } from "./homebench";
 import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
-import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, type Haul, weekKey, weekday, type Run } from "./route";
+import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, takeOver, type Haul, weekKey, weekday, type Run } from "./route";
 import { buyScrap, collectStep, setLimit, wear } from "./looks";
 import { payRanks } from "./ranks";
 import { award, collect, hasTitle, isSolo, prizeSteps, titleOf, type Prize } from "./events";
@@ -110,7 +110,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
 export function retrace(start: Run, end: Run): (Playback & { swaps: number[] }) | null {
   const run: Run = JSON.parse(JSON.stringify(start)), out = { configs: [] as ZoneConfig[], inputs: [] as string[], swaps: [] as number[] };
   for (const [i, p] of end.played.entries()) {
-    const want = JSON.stringify(p.offer), at = end.picked[i];
+    const want = JSON.stringify(p.offer), at = end.picked[i], m = end.moves?.find((x) => x.at === i); if (m) takeOver(run, m);
     while (JSON.stringify(run.offers[at]) !== want) { // the cards were swapped here
       if (run.routeRerolls >= end.routeRerolls) return null;
       run.routeRerolls++; run.offers = makeOffers(run);
@@ -413,7 +413,7 @@ export class HttpProvider implements Provider {
     if (practice) return { ok: true, why: "", best: false, rank: null };
     let first = this.first; if (first?.id !== run.id) try { first = JSON.parse(this.kv?.get(FIRST) || "null"); } catch { first = null; } // the game was closed on the way
     const swaps = (first?.id === run.id ? retrace(first, run)?.swaps : null) ?? run.played.map(() => run.routeRerolls);
-    const body = { ticket: (run as Ticketed).ticket, picked: run.picked, swaps, home: run.over === "home", inputs: run.played.map((p) => p.inputs), claim: runScore(run) };
+    const body = { ticket: (run as Ticketed).ticket, picked: run.picked, swaps, riders: run.picked.map((_, i) => run.moves?.find((m) => m.at === i)?.ringer ?? null), home: run.over === "home", inputs: run.played.map((p) => p.inputs), claim: runScore(run) };
     try { const r = await this.call<Submitted>("POST", "/run/submit", body); if (r.save) take(save, r.save); return r; }
     catch (e) {
       if (!(e as NetError).offline && (e as NetError).status < 500) return { ok: false, why: (e as Error).message, best: false, rank: null };

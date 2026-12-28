@@ -7,14 +7,14 @@ import { FOE_IDS, type FoeId } from "./core/data";
 import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, padded, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
-import { applyResult, bank, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, runScore, startRun, weekKey, type Run } from "./core/route";
+import { applyResult, bank, canSwitch, switchRinger, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, runScore, startRun, weekKey, type Run } from "./core/route";
 import { Stage, type StageView } from "./render/stage";
 import { lordSound } from "./render/lordfx";
 import { loadPack } from "./render/pack";
 import { loadPeople } from "./render/crowd";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
-import { mount, mountHaul, mountRoute, type App, type ScreenId } from "./ui/screens/index";
+import { mount, mountHaul, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
 import type { Resume } from "./ui/screens/play";
 import { Seen } from "./ui/screens/next";
 import { startPad } from "./ui/pad";
@@ -119,11 +119,14 @@ async function boot() {
   const RETURN: Partial<Record<ScreenId | "sheet", string>> = { war: "Back to the Bell War", raid: "Back to the raid", events: "Back to Contests", boards: "Back to Boards", lines: "Back to all rides" };
   const from = (r: Run): { id: ScreenId; arg?: unknown } => (r.mode === "war" || r.mode === "raid" ? { id: r.mode } : r.board !== null && r.mode !== "deep" ? came ?? { id: "events" } : { id: "home" });
   const putOff = () => { run = null; drop(); app.go("home"); };
-  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else if (rideHome(run)) void home(practice); }), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else park(run, practice); });
+  /** someone else takes over between two stops. The ride is kept again, so a closed game remembers who rides */
+  const swap = (practice: boolean) => show(() => mountRingers(ui, app, run!.ringer, { run: run!, back: () => { if (!run) return; if (kept) keep(run, practice); route(practice); } }), () => { if (run) route(practice); });
+  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else if (rideHome(run)) void home(practice); }, () => swap(practice)), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else park(run, practice); });
   /** The run waits behind the big button at home. */
   function park(r: Run, practice: boolean, stale = false) {
     const name = r.mode === "line" ? `line ${r.level}` : r.mode === "deep" ? `depth ${r.level - 30}` : `the ${MODE_NAME[r.mode]}`, where = `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}, ` : ""}${n(runScore(r))} points so far`;
-    app.resume = { title: `Carry on with ${name}`, sub: stale ? "That board has closed, but what you earned still counts" : where, go: () => { if (!run) return; app.resume = null; if (r.stops === 1) void zone(0, practice); else route(practice); }, drop: () => { app.resume = null; bring(practice); }, dropText: r.played.length ? "Take it home now" : "Let it go" }; app.go("home");
+    const was = app.save.ringer; // changed at home while the ride waits: they get on at the next stop
+    app.resume = { title: `Carry on with ${name}`, sub: stale ? "That board has closed, but what you earned still counts" : where, go: () => { if (!run) return; app.resume = null; if (app.save.ringer !== was && canSwitch(r)) { switchRinger(r, app.save, app.hall, app.save.ringer); if (kept) keep(r, practice); } if (r.stops === 1) void zone(0, practice); else route(practice); }, drop: () => { app.resume = null; bring(practice); }, dropText: r.played.length ? "Take it home now" : "Let it go" }; app.go("home");
   }
   const bring = (practice: boolean) => { if (!run) return; if (!run.played.length) return putOff(); run.over = "home"; void home(practice); };
   async function zone(i: number, practice: boolean) {

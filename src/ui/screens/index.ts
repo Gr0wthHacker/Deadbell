@@ -17,6 +17,7 @@ import { mountWardrobe } from "./wardrobe";
 import { mountProfile, mountSettings } from "./you";
 
 export { mountHaul, mountRoute } from "./play";
+export { mountRingers } from "./ringers";
 export type { App, ScreenId } from "./app";
 /** Draws a screen into root. Everything on it is replaced. */
 export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: unknown): void {

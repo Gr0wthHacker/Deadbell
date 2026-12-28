@@ -39,7 +39,7 @@ import { mountBench } from "./bench";
 import { mountBook } from "./book";
 import { bare, faceOff, idea, inHand, itemArt, weakHand } from "./guns";
 import { mountGuide } from "./guide";
-import { guestChip } from "./ringers";
+import { guestChip, riderChip } from "./ringers";
 import { freeHand, mateChip, mateOf, mountPeople, personFace } from "./people";
 import { mountShop } from "./shop";
 import { myName } from "./store";
@@ -170,7 +170,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
     !first && h("div.homekit", null, kit("bench", "Bench", "bench", "word:homebench", benchNews(s, app.hall)), kit("shop", "Shop", "scrap", "word:shop", 0)),
     !first && (rk.due.length ? collectStrip(root, app) : (!back && sideCard(app)) || nextStrip(app)),
     !first && coins(app),
-    h("div.space"),
+    h("div.space", null, !first && h("button.swapper.athome", { onclick: () => app.go("ringers"), "aria-label": `Riding as ${RINGERS[s.ringer].name}. Switch character` }, ic("swap", 20), "Switch character")),
     h("div.base", null,
       h("div.lever", { "data-left": true },
         h("button.pullme", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
@@ -237,7 +237,7 @@ export function mountLines(root: HTMLElement, app: App, arg?: unknown): void {
 // ------------------------------------------------------------------ route tickets, between stops
 const matchMedia1 = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 const TIMES = ["Dusk", "Evening", "Midnight", "Before dawn"];
-export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void): void {
+export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void, swap?: () => void): void {
   const s = app.save, mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
   const card = (o: Offer, i: number) => {
     const z = o.spec, plan = planOf(z), mood = moodOf(z), neu = newHaz(z), first = !s.director.seen[`l:${plan.id}`] && !run.played.some((p) => planOf(p.offer.spec).id === plan.id), m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(mixOf(z).w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level).sort((a, b) => Number(b === z.foe) - Number(a === z.foe)), known = boss || mast >= 1 || run.equal;
@@ -265,9 +265,10 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
   screen(root, app, { title: last ? "The terminus" : run.stops > 1 ? `Stop ${run.stop + 1} of ${run.stops}` : name, sub: `${run.stops > 1 ? `${name}. ` : ""}${last ? "Win here and the line is clear" : run.offers.length > 1 ? "Pick your ticket" : "Ready when you are"}`, cls: "ride-route" },
     run.stops > 1 && h("div.sofar", null, track, h("div.vitals", null, ic("health", 22), bar(run.hp, "d", `Health ${Math.round(run.hp * 100)}%`), h("b", null, `${Math.round(run.hp * 100)}%`), run.stop > 0 && h("span.pts", null, h("b", null, n(runScore(run))), " points")),
       run.finds.length > 0 && h("div.gems", { role: "img", "aria-label": `Finds: ${run.finds.map((f) => FIND_BY_ID[f]?.name ?? f).join(", ")}` }, Object.entries(run.finds.reduce((a, f) => { const k = FIND_BY_ID[f]?.fam ?? "grit"; a[k] = (a[k] ?? 0) + 1; return a; }, {} as Record<string, number>)).map(([f, c]) => h("span", { class: `gem ${f}`, "data-hint": `chime:${f}` }, h("i", null, ic(f, 16)), h("b", null, `${c} ${FAMILIES[f as keyof typeof FAMILIES].name}`))))),
+    swap && riderChip(run, () => { if (!taken) swap(); }),
     run.mate && h("p.withyou", { "data-hint": "word:mate", class: run.mateDown ? "down" : "" }, personFace(run.mate, 34), h("span", null, h("b", null, run.mate.name), run.mateDown ? " is hurt and waits on the tram" : ` rides with you. ${TRADES[run.mate.trade].line}`)),
     h("div.hand", { class: `h${run.offers.length}` }, run.offers.map(card)), h("p.note.holdto", null, matchMedia1("(pointer: coarse)") ? "Press and hold a picture to see what it is" : "Point at a picture to see what it is"),
-    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? leaveNow() : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
+    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home, swap); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? leaveNow() : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
 }
 
 // ------------------------------------------------------------------ coming home

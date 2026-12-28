@@ -32,6 +32,7 @@ export interface Run {
   ringer: RingerId; /** the one free ride with a sold Ringer */ trial?: true; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
   /** carried between stops */
   weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** what was carried when the last finished stop ended: this comes home whatever happens */ safe?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along, and whether they were hurt on the way */ mate?: Mate; mateDown?: boolean;
+  /** who set out, once someone else took over */ first?: { ringer: RingerId; power: number }; /** changes of Ringer between stops: from which stop on, who, and what they are worth */ moves?: { at: number; ringer: RingerId; stats: Stats; power: number }[];
   equal: boolean; board: string | null; key: string;
   memory: DirectorMemory; offers: Offer[]; picked: number[];
   /** one entry per zone played: enough to replay the run */
@@ -233,6 +234,29 @@ export function rerollRoute(run: Run, allowed: number): boolean {
   run.routeRerolls++; run.offers = makeOffers(run);
   return true;
 }
+/** Between stops anyone at the depot can take over. Never on equal-kit boards, on a free ride with someone, or where there is only one stop. */
+export const canSwitch = (run: Run): boolean => !run.equal && !run.trial && !run.current && !run.over && run.stops > 1;
+/** Hands the ride to someone else. Guns, finds and the share of health left stay. Only what comes from the Ringer changes: their level, and what they are good at. */
+export function switchRinger(run: Run, save: Save, hall: HallBonus, id: RingerId): string {
+  if (!RINGER_IDS.includes(id) || !save.ringersOwned.includes(id)) return `${RINGERS[id]?.name ?? "They"} is not at the depot yet`;
+  if (!canSwitch(run)) return "Nobody can take over on this ride";
+  if (id === run.ringer) return "";
+  const a = computeStats(save, hall, run.ringer) as unknown as Record<string, number>, b = computeStats(save, hall, id) as unknown as Record<string, number>, was = run.stats as unknown as Record<string, number>, now: Record<string, number> = { ...was };
+  // supplies and caps already sit in the ride's numbers, so the difference between the two goes on top of them
+  for (const k of Object.keys(b)) if (typeof was[k] === "number" && a[k] !== b[k]) now[k] = k === "crit" || k === "resist" || k === "luck" || k === "gadget" || !a[k] ? Math.max(0, was[k] + b[k] - (a[k] ?? 0)) : was[k] * (b[k] / a[k]);
+  const power = Math.round(run.power * powerOf(b as unknown as Stats) / powerOf(a as unknown as Stats));
+  takeOver(run, { ringer: id, stats: now as unknown as Stats, power });
+  return "";
+}
+/** puts a Ringer in charge from the next stop on, and notes it so the ride plays back the same */
+export function takeOver(run: Run, m: { ringer: RingerId; stats: Stats; power: number }): void {
+  run.first ??= { ringer: run.ringer, power: run.power }; run.ringer = m.ringer; run.stats = { ...m.stats }; run.power = m.power;
+  run.moves = [...(run.moves ?? []).filter((x) => x.at !== run.stop), { at: run.stop, ringer: m.ringer, stats: { ...m.stats }, power: m.power }];
+}
+/** who rode a stop */
+export const riderAt = (run: Run, stop: number): RingerId => { let who = run.first?.ringer ?? run.ringer; for (const m of run.moves ?? []) if (m.at <= stop) who = m.ringer; return who; };
+/** the most Power any stop was ridden with, so handing over to someone weaker at the last stop pays nothing extra */
+export const ridePower = (run: Run): number => { const n = run.played.length; if (!run.first || !n) return run.power; let top = 0, now = run.first.power; for (let i = 0; i < n; i++) { now = run.moves?.find((m) => m.at === i)?.power ?? now; top = Math.max(top, now); } return top; };
 export function pickOffer(run: Run, i: number): ZoneConfig {
   const o = run.offers[Math.max(0, Math.min(run.offers.length - 1, i))];
   run.current = o; run.picked.push(run.offers.indexOf(o));
@@ -332,14 +356,14 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], guns: [], junk: [], people: [], lost: { guns: [], junk: 0 }, mate: null, stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false, season: addPoints(save, ridePoints(run.played.filter((p) => p.result.cleared).length, run.stops, run.over === "cleared")) };
   // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
-  const f = run.equal ? 1 : payFactor(run.power, recommendedPower(run.level));
+  const f = run.equal ? 1 : payFactor(ridePower(run), recommendedPower(run.level));
   const xpMul = (run.equal ? computeStats(save, hall).xp : run.stats.xp) * f;
   const lootMul = f * (1 + hall.loot) * (1 + (save.depot.bunkhouse ? 0.04 * save.depot.bunkhouse : 0));
   const topXp = Math.max(...Object.values(save.ringerXp));
-  const catchUp = !run.equal && save.ringerXp[run.ringer] < topXp * 0.9 ? 2 : 1;
+  const learned: Partial<Record<RingerId, number>> = {}; // each stop teaches whoever rode it
   run.played.forEach((p, i) => {
-    const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.8;
-    h.xp += zoneXp(level, r) * xpMul;
+    const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.8, rider = run.equal ? save.ringer : riderAt(run, i);
+    h.xp += zoneXp(level, r) * xpMul; learned[rider] = (learned[rider] ?? 0) + zoneXp(level, r) * xpMul;
     h.scrap += r.scrap * yieldAt(level) * keep * scrapPay(level) * lootMul; h.bronze += r.bronze * bronzeAt(level) * keep * lootMul; h.meds += r.meds * keep;
     h.rescued += r.cleared ? r.rescued : 0;
     if (r.cleared) {
@@ -364,7 +388,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (isMode(run.mode)) paySide(save, run, h); else if (run.mode === "line") { noteLine(save, run.level, run.over, run.stop); const w = payMarks(save, run); if (w) h.won = w; }
   keepPeople(save, run, h);
   const who = run.equal ? save.ringer : run.ringer;
-  save.ringerXp[who] += Math.round(h.xp * catchUp); save.totalXp += h.xp;
+  for (const [q, x] of Object.entries(learned) as [RingerId, number][]) save.ringerXp[q] += Math.round(Math.round(x) * (!run.equal && save.ringerXp[q] < topXp * 0.9 ? 2 : 1)); save.totalXp += h.xp;
   save.stats.runs++;
   if (run.pack) save.shop = { ...save.shop, kit: save.shop.kit.filter((k) => !run.pack!.includes(k)) }; // used up when the ride is over, so one that never started costs nothing
   if (h.score > save.stats.bestScore) { save.stats.bestScore = h.score; h.best = true; }
