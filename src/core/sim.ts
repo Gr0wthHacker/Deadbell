@@ -6,7 +6,8 @@ import {
   BELLS, DRUM_R, DT, FOES, FOE_LINE, GADGETS, JOBS, LAST_TRAM_S, LEVEL_XP, MAX_FOES, PEALS, PLAYER, RULES, STIR_MULT, STIR_WAVE, WEAPON_IDS, WEAPONS,
   type BellId, type Foe, type FoeId, type GadgetId, type RuleId, type WeaponId,
 } from "./data";
-import { climb, type Climb } from "./climb";
+import { climb, mettle, type Climb } from "./climb";
+import { might } from "./compare";
 import { mixOf, bossOf } from "./lines";
 import { fell, leaveBox } from "./fell";
 import { GUN_AT, planOf, rollGun, rollPair, rollPart, softAt, type Plan, type Source } from "./loot";
@@ -139,10 +140,11 @@ export class Sim {
   private get first() { return this.cfg.spec.line < 2 && this.cfg.spec.stop === 0; }
   get mult() { return STIR_MULT[Math.min(5, Math.floor(this.stir))]; }
   on(r: RuleId): boolean { return !!this.hasRule[r]; }
+  /** how much the Hushed make up for good guns */ met = { hp: 1, dmg: 1 };
   get weapon(): Gun { return this.guns[this.wi]; }
   /** a choice is open, so the street stands still */
   get held() { return !!this.draft || this.bench || this.bag || !!this.deal; }
-  sync() { this.guns = this.kit.builds.map(gunOf); this.weapons = this.guns.map((g) => g.id); if (this.wi >= this.guns.length) this.wi = 0; }
+  sync() { this.guns = this.kit.builds.map(gunOf); this.weapons = this.guns.map((g) => g.id); this.met = mettle(this.cfg.spec.line, Math.max(...this.guns.map(might)), this.cl.gear); if (this.wi >= this.guns.length) this.wi = 0; }
   get creeping() { return this.mag === 1; }
   bellCdMax() { return BELLS[this.bell].cd * this.mods.bellCd * this.cfg.stats.bellCd * (this.cfg.ringer === "mara" ? 0.8 : 1); }
   dashCdMax() { return PLAYER.dashCd * this.mods.dashCd; }
@@ -254,7 +256,7 @@ export class Sim {
   press() { return this.cfg.spec.job === "endless" && !this.md ? 1 + (this.t / 240) * (1 + this.t / 900) : 1; }
   addFoe(k: FoeId, x: number, y: number, st: St): FoeE | null {
     if (this.foes.length >= MAX_FOES && !FOES[k].boss && k !== "marked" && k !== "nest") return null;
-    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (d.boss ? bossBulk(k, this.cl.hp) : this.cl.hp) * (this.cfg.spec.line < 2 ? 1 : 1.18 + (d.boss ? 0 : clamp((this.cfg.spec.line - 3) * 0.02, 0, 0.12))) * this.press() * softAt(this.cfg.spec.line, this.cfg.spec.stop) * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
+    const d = FOES[k], g = this.rng, max = Math.round(d.hp * this.cfg.foeHp * (d.boss ? bossBulk(k, this.cl.hp) : this.cl.hp) * (this.cfg.spec.line < 2 ? 1 : 1.18 + (d.boss ? 0 : clamp((this.cfg.spec.line - 3) * 0.02, 0, 0.12))) * this.press() * this.met.hp * softAt(this.cfg.spec.line, this.cfg.spec.stop) * (d.boss ? 1 + this.cfg.spec.line * 0.005 : 1));
     const f: FoeE = { id: this.nid++, k, d, x, y, px: x, py: y, vx: 0, vy: 0, face: g.f() * TAU, hp: max, max, st, t: g.f() * 3, cd: 0, attr: 0, prio: 0, lost: 0, sp: d.speed * this.cl.quick * g.range(0.88, 1.14), burn: 0, burnDps: 0, slow: 0, ...newNumb(), stun: 0, hitT: 9, tgt: 0, kx: 0, ky: 0, dead: false, hazard: false, env: 0, ai: 0, aiT: g.range(2, 5), mark: 0, ring: 0, by: null, byT: 0, paint: 0, cold: 0, plated: k === "haulback", vuln: 0, sepx: 0, sepy: 0, wa: g.f() * TAU, ice: 0, frz: 0, soak: 0, reel: 0, late: LATE.has(k), heat: 0, up: 0, pulls: 0, led: false, ledT: 0, ledBy: 0, half: false, act: 0, actT: 0, ox: 0, oy: 0, down: -9, lit: false, rung: false, brisk: 0, rest: 0 };
     if (d.boss) f.b = newBoss(this, f); this.foes.push(f); return f;
   }
@@ -505,7 +507,7 @@ export class Sim {
     if (this.hp <= 0 || this.over) return;
     if (by && this.iT > 0) { this.emit({ t: "dodge", x: this.x, y: this.y }); onDodge(this); return; }
     if (how === "fire" && (this.mods.fireProof || this.cfg.ringer === "ash")) return;
-    let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * (by?.b ? bossBite(this.cl.dmg) * (by.b.hard ? 0.72 : 1) : this.cl.dmg) * this.bite() * this.odds * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
+    let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * (by?.b ? bossBite(this.cl.dmg) * (by.b.hard ? 0.72 : 1) : this.cl.dmg) * this.bite() * this.odds * this.met.dmg * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
     if (from) v *= guard(this, from, how);
     if (how === "acid") { if (this.t - this.acidAt < 0.4) v *= 0.3; else this.acidAt = this.t; } // wet is wet: several that burst together are not several times as bad
     if (by && this.mercy && this.hp < this.maxHp * 0.4) v *= 1 - this.mercy;
