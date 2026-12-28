@@ -934,8 +934,90 @@ def ring_t(n, extra=(), gap=0.024):
     T = np.concatenate([T] + [[e - gap, e, e + gap] for e in extra]); return np.sort(T)
 
 
+def trunk(ny, sy, sh, w, d, neck=0.068, slope=1.0):
+    """the top of any coat, shirt or dress for shell(): out from the neck, down along the shoulder to the seam where the sleeve starts, and over the chest. sh: how far out the shoulder joint is"""
+    return [(ny + 0.018, neck, neck * 0.96, 0.0), (ny + 0.001, neck * 1.24, neck * 1.08, -0.004), (sy + 0.050 * slope, sh * 0.70, d * 0.60, -0.010), (sy + 0.030 * slope, sh * 0.885, d * 0.76, -0.008), (sy - 0.012, sh * 0.985, d * 0.93, -0.003), (sy - 0.075, max(w, sh * 0.99), d * 1.04, 0.007)]
+
+
+def pelvis(ch, r, d, top=0.02):
+    """the seat of a pair of trousers, for the foot of a shell(): as wide as the thighs of width r that come out of it"""
+    hy = ch.J[0][1]; w = abs(ch.J[11][0]) + 0.80 * r; return [(hy + top, w * 0.955, d * 0.98, 0.004), (hy - 0.032, w, d * 0.90, -0.006), (hy - 0.058, w * 0.88, d * 0.79, -0.011), (hy - 0.080, w * 0.60, d * 0.66, -0.014), (hy - 0.098, w * 0.30, d * 0.48, -0.014), (hy - 0.108, w * 0.08, d * 0.22, -0.014)]
+
+
+def laid(ch, G, T, rows, col, bind="torso", lift=0.007, thick=0.006, n=5, edge=None, er=0.0028, roll=0.0, m=None, both=True, **kw):
+    """a flat piece of cloth laid on a shell: lapels, facings, plackets, panels. rows: (height, inner angle, outer angle, how much lower its outer edge hangs). edge: the color of a cord along its outer edge and its two ends"""
+    q = curve([(*r, 0.0) if len(r) < 4 else r for r in rows], m) if m else np.array([(*r, 0.0) if len(r) < 4 else r for r in rows], float); U_ = np.linspace(0, 1, n)
+    R = np.array([[on_grid(G, T, None, t0 + (t1 - t0) * u, y - dy * u, lift + roll * math.sin(math.pi * u))[0] for u in U_] for y, t0, t1, dy in q])
+    kw.setdefault("kind", "cloth"); kw.setdefault("wear", 0.0); kw.setdefault("crease", 60); sheet(ch, R, col, bind, thick=thick, inner=0.5, back=(0, len(q) // 2, -1), ref=[0, float(q[:, 0].mean()), 0], **kw)
+    if edge: pipe(ch, R[:, -1] + 0, [er, er], edge, bind, seg=5, n=len(R), caps=(True, True), kind=kw.get("ek", "cloth"), rough=0.5, crease=120)
+    return R
+
+
+def piped(ch, G, T, tys, r, col, bind="torso", lift=0.003, n=None, **kw):
+    """a cord sewn along a shell through (angle, height) points"""
+    P = [on_grid(G, T, None, t, y, lift)[0] for t, y in tys]; kw.setdefault("kind", "cloth"); kw.setdefault("rough", 0.6)
+    pipe(ch, P, [r, r], col, bind, seg=5, n=n or len(P), crease=120, **kw)
+
+
+def mantle(ch, o, prof, hem, col, edge, n=29, rows=8, power=2.2, fold=0.010, gap=0.42, inner="#2c3322", thick=0.009, band=0.026, kind="cloth", rough=0.95, piping=None, wear=0.8):
+    """a short cape that lies on the shoulders and goes with the arms. prof: (depth below the neck, half width, half depth, z). hem(t): how far down it reaches at the angle t from the front"""
+    ny, sx, sy = ch.J[3][1], ch.J[5][0], ch.J[5][1]; T = np.linspace(gap, 2 * math.pi - gap, n); pr = curve(sorted(prof), 60); G = []; H = np.array([hem(t if t < math.pi else t - 2 * math.pi) for t in T]); d0 = pr[0, 0]
+    U_ = list(np.linspace(0, 1, rows)[:-1] * 0.97) ; U_ = [u for u in U_ if u < 1 - 1.4 * band / H.max()] + [None, -1, -2, -3]
+    for u in U_:
+        d = d0 + (H - d0) * u if u is not None and u >= 0 else H - {None: band + 0.004, -1: band, -2: 0.004, -3: 0.0}[u]; k = [np.interp(d, pr[:, 0], pr[:, i]) for i in (1, 2, 3)]; f = np.clip((d - 0.05) / 0.2, 0, 1); q = 1 + fold * f * np.sin(7 * T + 0.6) / 0.2
+        s_, c_ = np.sin(T), np.cos(T); s_ = np.sign(s_) * np.abs(s_) ** (2 / power); c_ = np.sign(c_) * np.abs(c_) ** (2 / power); G.append(np.stack([s_ * k[0] * q, ny - d, c_ * k[1] * q + k[2]], 1))
+    G = np.array(G); C = np.asarray(col(G.reshape(-1, 3)) if callable(col) else np.tile(hexc(col), (G.shape[0] * n, 1))).reshape(G.shape).copy(); C[-3:] = hexc(edge); C[-4] *= 0.8; G[-3:-1] += gnormals(G, False)[-3:-1] * (0.0025 if (gnormals(G, False)[3, n // 2] @ V([0, 0, -1.0])) > 0 else -0.0025)
+    def w(v):
+        W = ch.w_torso(v, arms=False); x = np.abs(v[:, 0]); k = 0.86 * ss(sx * 0.62, sx + 0.035, x)
+        W = W * (1 - k)[:, None]; W[:, 5] += k * (v[:, 0] > 0); W[:, 8] += k * (v[:, 0] <= 0); return W
+    sheet(ch, G, np.clip(C, 0, 1), w, thick=thick, inner=inner, back=(0, len(G) // 2, -1), kind=kind, crease=78, rough=rough, wear=wear)
+    if piping: pipe(ch, G[-4] + 0, [0.003] * 2, piping, w, seg=5, n=n, crease=120)
+    def at(t, d, lift=0.0):
+        """a point on it at the angle t and the depth d, and the way it faces"""
+        k = [np.interp(d, pr[:, 0], pr[:, i]) for i in (1, 2, 3)]; q = [np.interp(d + 0.01, pr[:, 0], pr[:, i]) for i in (1, 2, 3)]; s_, c_ = math.sin(t), math.cos(t); s_ = math.copysign(abs(s_) ** (2 / power), s_); c_ = math.copysign(abs(c_) ** (2 / power), c_)
+        N = V([s_ / k[0], 0, c_ / k[1]]); N /= np.linalg.norm(N); N = N + V([0, min(3.0, (abs(s_) * (q[0] - k[0]) + abs(c_) * (q[1] - k[1])) / 0.01), 0]); N /= np.linalg.norm(N); return V([s_ * k[0], ny - d, c_ * k[1] + k[2]]) + N * lift, N
+    return G, T, at
+
+
+def revers(ch, G, s, rows, w, col, edge=None, m=10, lift=0.0, bind="torso_noarm", er=0.0026, **kw):
+    """a lapel folded back from the front edge of a coat laid as a sheet G. s: 1 for its first column, -1 for its last. rows: from which row to which. w: (how far down 0..1, how wide, how much its point is lifted)"""
+    n = G.shape[1]; j0 = 0 if s > 0 else n - 1; R = []; w = np.array(w, float)
+    for q in range(m):
+        u = q / (m - 1); i = rows[0] + (rows[1] - rows[0]) * u; a = min(int(i), len(G) - 2); b = i - a; e = G[a, j0] * (1 - b) + G[a + 1, j0] * b; o = G[a, j0 + s * 3] * (1 - b) + G[a + 1, j0 + s * 3] * b; d = o - e; d[1] = 0; d /= np.linalg.norm(d); wd, up = np.interp(u, w[:, 0], w[:, 1]), np.interp(u, w[:, 0], w[:, 2]); nn = V([-d[2], 0, d[0]]); nn = nn if nn[2] > 0 else -nn
+        R.append([e - d * 0.010 + nn * (0.002 + lift), e - d * 0.005 + nn * (0.012 + lift), e + d * wd * 0.5 + nn * (0.013 + lift) + V([0, up * 0.4, 0]), e + d * wd + nn * (0.009 + lift) + V([0, up, 0])])
+    R = np.array(R); C = np.tile(hexc(col), (m, 4, 1)) * np.array([0.75, 1.15, 1.0, 1.1])[None, :, None]; kw.setdefault("kind", "cloth"); kw.setdefault("rough", 0.6)
+    sheet(ch, R, np.clip(C, 0, 1), bind, thick=0.006, back=(0, m // 2, -1), ref=[0, float(R[:, :, 1].mean()), -0.1], wear=0, crease=70, **kw)
+    if edge: pipe(ch, R[:, -1] + V([0, 0, 0.002]), [er, er], edge, bind, seg=5, n=2 * m, crease=120, kind="cloth", rough=0.5)
+
+
+def tailored(ch, side, r, col, seg, to, amp, kind, gather, bind=None, **kw):
+    """the sleeve of a Ringer's coat: set into the shoulder, fuller at the biceps, close at the wrist, with three folds inside the elbow and one that rests on the cuff"""
+    fine_ = HD[0] > 1; seg = seg * 2 - 2 if fine_ else seg; kw["hd"] = 1      # laid fine by itself
+    o = 5 if side > 0 else 8; a, e, w = ch.J[o], ch.J[o + 1], ch.J[o + 2]; en = e + (w - e) * to; q = r[0] / 0.074; ua, fa = e - a, w - e
+    K = [a + V([-side * 0.066 * q, -0.004, 0]), a + V([-side * 0.034 * q, -0.003, 0]), a + V([-side * 0.004 * q, -0.007 * q, 0]) + ua * 0.02, a + ua * 0.16, a + ua * 0.38, a + ua * 0.66, a + ua * 0.9, e + fa * 0.1, e + fa * 0.35, e + fa * 0.65]; rr = [0.75 * r[0], 0.77 * r[0], 0.785 * r[0], 0.80 * r[0], 0.775 * r[0], (0.32 * r[0] + 0.50 * r[1]), 0.80 * r[1], 0.80 * r[1], 0.80 * r[1], 0.36 * r[1] + 0.44 * r[2]]
+    n = max(2, sum(1 for t in (-0.02, 0.05, 0.12, 0.38, 0.68) if t < to)); K = K[:7 + (to > 0.12) + (to > 0.38) + (to > 0.68)]; rr = rr[:len(K)]; K.append(en); rr.append(0.82 * (r[2] if to > 0.7 else r[1] * (1 - to * 0.6) + r[2] * to * 0.6))
+    P = curve(K, 160); R = np.interp(np.linspace(0, 1, 160), np.linspace(0, 1, len(rr)), rr); R = np.convolve(np.pad(R, 6, "edge"), np.ones(13) / 13, "valid"); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); le = L[np.argmin(np.linalg.norm(P - e, axis=1))]; Le = L[-1]
+    at = [0, 0.03, 0.058, 0.085, 0.115, 0.155, 0.195]; at = [x * q for x in at if x * q < le - 0.07] + [le + x for x in ((-0.062, -0.049, -0.039, -0.030, -0.021, -0.013, -0.004, 0.005, 0.014, 0.022, 0.031, 0.041, 0.054) if fine_ else (-0.062, -0.046, -0.032, -0.018, -0.004, 0.010, 0.024, 0.038, 0.054))]; at = [x for x in at if x < Le - 0.05] + ([(max([x for x in at if x < Le - 0.05]) + Le - 0.05) / 2] if to > 0.6 else []) + [Le - x for x in (0.046, 0.034, 0.022, 0.011, 0.0)]; at = np.unique(np.clip(at, 0, Le))
+    P = np.stack([np.interp(at, L, P[:, i]) for i in range(3)], 1); R = np.interp(at, L, R); x, z, d = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)[None]; l = (at - le)[:, None]; b = (Le - at)[:, None]; g = lambda c_, w_, v: np.exp(-((v - c_) / w_) ** 2); fr = 0.5 + 0.5 * np.cos(T); out = np.sin(T) * side * (1 if x[len(x) // 2][0] > 0 else -1)
+    ll = l + 0.012 * np.sin(T); D = (0.0046 * g(-0.030, 0.0095, ll) + 0.0060 * g(0.0, 0.0095, ll) + 0.0044 * g(0.030, 0.0100, ll) - 0.0034 * g(-0.015, 0.008, ll) - 0.0034 * g(0.015, 0.008, ll)) * fr ** 0.8 + 0.0035 * g(0.0, 0.035, l) * (1 - fr)     # three folds inside the elbow, the cloth drawn smooth over its point
+    D = D + 0.0030 * g(0.0, 0.5, np.sin((T + side * 0.8 + l * 7) * 1.0)) * g(-0.17, 0.07, l) * (1 - 0.5 * fr)        # one long fold down from the armpit
+    if to > 0.6: D = D + 0.0046 * g(0.020, 0.0085, b + 0.006 * np.sin(T + 1)) - 0.0022 * g(0.034, 0.008, b) + gather * np.abs(np.sin(T * 4)) * g(0, 0.05, b)
+    D = D * min(1.25, amp / 1.45); G = P[:, None] + x[:, None] * (np.sin(T) * (R[:, None] + D))[..., None] + z[:, None] * (np.cos(T) * (R[:, None] * 0.98 + D))[..., None]
+    v = G.reshape(-1, 3); c = col(v) if callable(col) else np.tile(hexc(col), (len(v), 1)); kw.setdefault("wear", 0.7 if HD[0] > 1 else 0.0); sheet(ch, G, c, bind or ("armL" if side > 0 else "armR"), closed=True, caps=(True, True), kind=kind, crease=80, **kw); return P, R, d
+
+
+def ringed(ch, side, res, t0, t1, out, col, bind=None, edge=None, seg=12, **kw):
+    """a band sewn round a sleeve. res: what arms() gave back. t0, t1: along the arm, 0 to 1 shoulder to elbow, 1 to 2 elbow to wrist"""
+    o = 5 if side > 0 else 8; a, e, w = ch.J[o], ch.J[o + 1], ch.J[o + 2]; P0, R0, _ = res; at = lambda t: a + (e - a) * t if t < 1 else e + (w - e) * (t - 1); rd = lambda q: R0[int(np.argmin(np.linalg.norm(P0 - q, axis=1)))]
+    q0, q1 = at(t0), at(t1); u = (q1 - q0) / np.linalg.norm(q1 - q0); r0, r1 = rd(q0), rd(q1); P = [q0, q0 + u * 0.0015, q0 + u * 0.004, q1 - u * 0.004, q1 - u * 0.0015, q1]; R = [r0 - 0.002, r0 + out * 0.8, r0 + out, r1 + out, r1 + out * 0.8, r1 - 0.002]
+    x, z, _ = path_frames(np.array(P)); T = np.linspace(0, 2 * math.pi, seg, endpoint=False); G = np.array(P)[:, None] + x[:, None] * (np.sin(T)[None] * np.array(R)[:, None])[..., None] + z[:, None] * (np.cos(T)[None] * np.array(R)[:, None])[..., None]
+    kw.setdefault("kind", "cloth"); sheet(ch, G, col, bind if bind is not None else (o if t1 <= 1 else o + 1), closed=True, wear=0, crease=50, ref=None, **kw)
+    if edge: pipe(ch, [q1 + u * 0.001 + (x[0] * math.sin(b) + z[0] * math.cos(b)) * (r1 + 0.001) for b in np.append(T, 0)], [0.0028] * 2, edge, bind if bind is not None else (o if t1 <= 1 else o + 1), seg=5, n=seg + 1, caps=(False, False), crease=120, kind="cloth")
+
+
 def arms(ch, side, r=(0.075, 0.062, 0.05), col="#888", seg=10, rows=10, to=0.9, amp=1.45, kind="cloth", drop=False, gather=0.0, **kw):
     """a sleeve with a shoulder, creases at the elbow and slack above the cuff"""
+    if getattr(ch, "slim", 1.0) < 1 and not drop: return tailored(ch, side, r, col, seg, to, amp, kind, gather, **kw)
     o = 5 if side > 0 else 8; q_ = getattr(ch, "slim", 1.0); r = tuple(x * q_ for x in r); amp = amp * (0.8 if q_ < 1 else 1)
     a, e, w = ch.J[o], ch.J[o + 1], ch.J[o + 2]; k_ = r[0] / 0.075; en = e + (w - e) * to
     K = [a + V([-side * 0.085, 0.012, 0]) * k_, a + V([-side * 0.045, 0.012, 0]) * k_, a + V([-side * 0.004, 0.002, 0]) * k_ + (e - a) * 0.02, a + (e - a) * 0.3, a + (e - a) * 0.65, e - (e - a) * 0.12, e + (w - e) * 0.1, e + (w - e) * 0.42, e + (w - e) * 0.72 * to, en]
@@ -957,7 +1039,8 @@ def arms(ch, side, r=(0.075, 0.062, 0.05), col="#888", seg=10, rows=10, to=0.9, 
 
 def cuffs(ch, side, r, col, l=0.065, to=0.95, flare=1.18, seg=9, line=None, bind=None, kind="cloth", thick=0.006, out=0.004, **kw):
     """a turned back cuff with real thickness"""
-    r = r * (0.5 + 0.5 * getattr(ch, "slim", 1.0)); o = 5 if side > 0 else 8; e, w = ch.J[o + 1], ch.J[o + 2]; d = (w - e) / np.linalg.norm(w - e); en = e + (w - e) * to
+    if getattr(ch, "slim", 1.0) < 1: r = r * 0.86; flare = 1 + (flare - 1) * 0.72
+    o = 5 if side > 0 else 8; e, w = ch.J[o + 1], ch.J[o + 2]; d = (w - e) / np.linalg.norm(w - e); en = e + (w - e) * to
     P = np.array([en - d * l, en - d * (l - 0.004), en - d * (l * 0.55), en - d * 0.012, en - d * 0.007, en]); R = r * np.array([1.02, 1.1, 1.0 + (flare - 1) * 0.55, flare, flare, flare]) + out
     x, z, _ = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
     G = P[:, None] + x[:, None] * (np.sin(T)[None] * R[:, None])[..., None] + z[:, None] * (np.cos(T)[None] * R[:, None])[..., None]
@@ -971,6 +1054,7 @@ def cuffs(ch, side, r, col, l=0.065, to=0.95, flare=1.18, seg=9, line=None, bind
 def legs_(ch, side, r=(0.1, 0.072, 0.06), col="#555", seg=9, rows=8, to=0.86, amp=1.0, kind="cloth", top=0.0, **kw):
     """a trouser leg with creases behind and over the knee, and slack at the boot"""
     o = 11 if side > 0 else 14; a, k, f = ch.J[o], ch.J[o + 1], ch.J[o + 2]; en = k + (f - k) * to
+    if getattr(ch, "slim", 1.0) < 1: return trouser(ch, side, r, col, seg, to, amp, kind, top, a, k, f, en, **kw)
     K = [a + V([-side * 0.01, top, 0]), a + (k - a) * 0.12, a + (k - a) * 0.5, a + (k - a) * 0.88, k + (f - k) * 0.12 * to, k + (f - k) * 0.55 * to, en]
     P = curve(K, rows); R = curve(np.array([r[0] * 0.74, r[0] * 0.95, r[0] * 0.88, r[1] * 1.03, r[1], r[1] * 0.98, r[2]])[:, None], rows)[:, 0]
     L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); lk = L[np.argmin(np.linalg.norm(P - k, axis=1))]
@@ -981,23 +1065,40 @@ def legs_(ch, side, r=(0.1, 0.072, 0.06), col="#555", seg=9, rows=8, to=0.86, am
     sheet(ch, G, col, "legL" if side > 0 else "legR", closed=True, caps=(True, True), kind=kind, crease=80, **kw)
 
 
+def trouser(ch, side, r, col, seg, to, amp, kind, top, a, k, f, en, press=0.0, **kw):
+    """a Ringer's trouser leg: straight from the hip, a knee with two folds behind it, close along the shin, and one soft break where it meets the boot"""
+    seg = seg * 2 if HD[0] > 1 else seg; kw["hd"] = 1; th, sh = k - a, en - k; L1, L2 = np.linalg.norm(th), np.linalg.norm(sh); q = r[0] / 0.095
+    K = [a + V([-side * 0.010, top + 0.03, 0.002]), a + th * 0.10, a + th * 0.35, a + th * 0.62, a + th * 0.86, k + V([0, 0, 0.003]), k + sh * min(0.45, 0.13 / max(L2, 1e-3)), k + sh * 0.72, en]; rr = [0.74 * r[0], 0.88 * r[0], 0.84 * r[0], 0.42 * r[0] + 0.43 * r[1], 0.87 * r[1], 0.84 * r[1], 0.83 * r[1], 0.38 * r[1] + 0.44 * r[2], 0.88 * r[2]]; tuck = to < 0.75
+    if tuck: rr[-3:] = [0.79 * r[1], 0.77 * r[1], 0.70 * r[1]]
+    P = curve(K, 160); R = np.interp(np.linspace(0, 1, 160), np.linspace(0, 1, len(rr)), rr); R = np.convolve(np.pad(R, 8, "edge"), np.ones(17) / 17, "valid"); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); lk = L[np.argmin(np.linalg.norm(P - k, axis=1))]; Le = L[-1]
+    at = [0, 0.05, 0.11, 0.19, 0.27]; at = [x for x in at if x < lk - 0.08] + [lk + x for x in (-0.065, -0.044, -0.026, -0.010, 0.006, 0.022, 0.040, 0.062)]; at = [x for x in at if x < Le - 0.07] + ([(max(x for x in at if x < Le - 0.07) + Le - 0.07) / 2] if L2 > 0.2 else []) + [Le - x for x in (0.062, 0.046, 0.032, 0.018, 0.0)]; at = np.unique(np.clip(at, 0, Le))
+    P = np.stack([np.interp(at, L, P[:, i]) for i in range(3)], 1); R = np.interp(at, L, R)[:, None]; x, z, d = path_frames(P); T = np.linspace(0, 2 * math.pi, seg, endpoint=False)[None]; l, b = (at - lk)[:, None], (Le - at)[:, None]; g = lambda c_, w_, v: np.exp(-((v - c_) / w_) ** 2); bk = 0.5 - 0.5 * np.cos(T); fr = 1 - bk
+    ll = l + 0.010 * np.cos(T + 0.6 * side); D = (0.0050 * g(-0.020, 0.011, ll) + 0.0055 * g(0.012, 0.011, ll) - 0.0034 * g(-0.004, 0.009, ll)) * bk + 0.0050 * g(0.0, 0.042, l) * fr ** 2 + 0.0055 * g(0.07, 0.07, l) * bk + 0.0028 * np.sin(T * 2 + l * 9 + side) * g(-0.2, 0.09, l)
+    if not tuck: D = D + 0.0055 * g(0.026, 0.012, b + 0.008 * np.cos(T)) - 0.0025 * g(0.044, 0.010, b)
+    if press: D = D + press * g(0, 0.16, (T + math.pi) % (2 * math.pi) - math.pi) * ss(0.0, 0.1, at)[:, None]
+    R = R + D * min(1.3, amp); G = P[:, None] + x[:, None] * (np.sin(T) * R)[..., None] + z[:, None] * (np.cos(T) * R * 1.03)[..., None]; kw.setdefault("wear", 0.7 if HD[0] > 1 else 0.0)
+    sheet(ch, G, col, "legL" if side > 0 else "legR", closed=True, caps=(True, True), kind=kind, crease=80, **kw)
+
+
 def boots(ch, side, col, s=1.0, top=0.28, sole="#2a211b", w=1.0, laces="#d8c49a", cap=None, cuff=None, straps=(), seg=10, shaft=1.0, welt=None):
     """boot with a sole and heel, a toe cap, laces and a turned top"""
     w = w * getattr(ch, "slim", 1.0); shaft = shaft * getattr(ch, "slim", 1.0); o = 13 if side > 0 else 16; a, k = ch.J[o], ch.J[o - 1]; x0 = a[0]; bind = (o - 1, o)
     ax = lambda y: x0 + (k[0] - a[0]) * max(0, (y - a[1]) / (k[1] - a[1])); az = lambda y: a[2] + (k[2] - a[2]) * max(0, (y - a[1]) / (k[1] - a[1]))
     # rows: height, front, back, half width
     R = [(0.02, 0.186, -0.062, 0.05), (0.044, 0.185, -0.064, 0.0512), (0.064, 0.16, -0.06, 0.0468), (0.082, 0.122, -0.057, 0.043), (0.1, 0.088, -0.055, 0.041), (0.122, 0.066, -0.055, 0.041), (0.15, 0.058, -0.058, 0.044)]
+    fine_ = getattr(ch, "slim", 1.0) < 1; te = 0.70 if fine_ else 0.64; hl_ = 0.013 if fine_ else 0.0; q0, q1 = (0.0475 / 0.94, 0.0175) if fine_ else (0.05, 0.011)
+    if fine_: s = s * 0.97; R = [(0.02, 0.184, -0.060, 0.0475), (0.038, 0.184, -0.062, 0.0492), (0.054, 0.166, -0.0595, 0.0462), (0.071, 0.132, -0.0565, 0.0425), (0.092, 0.095, -0.0535, 0.0395), (0.116, 0.066, -0.052, 0.0380), (0.145, 0.0515, -0.0525, 0.0390)]
     n = max(2, int(round((top / s - 0.15) / 0.045)))
     for i in range(1, n + 1):
-        t = i / n; y = 0.15 + (top / s - 0.15) * t; q = shaft * (0.05 + 0.011 * t); R.append((y, 0.058 + (q + 0.002 - 0.058) * t + 0.003 * math.sin(i * 2.4), -(0.058 + (q + 0.004 - 0.058) * t) - 0.003 * math.sin(i * 2.4 + 1), 0.044 + (q - 0.044) * t))
+        t = i / n; y = 0.15 + (top / s - 0.15) * t; q = shaft * (q0 + q1 * t); m_ = R[6] if i == 1 else m_; k_ = 0.0012 if fine_ else 0.003; R.append((y, m_[1] + (q + 0.002 - m_[1]) * t + k_ * math.sin(i * 2.4), m_[2] - (q + 0.004 + m_[2]) * t - (0.005 * math.sin(math.pi * t) if fine_ else 0) - k_ * math.sin(i * 2.4 + 1), m_[3] + (q - m_[3]) * t))
     T = np.linspace(0, 2 * math.pi, seg, endpoint=False)
 
     def ring(y, zf, zb, hw, g=0.0):
         zc = zb + 0.055; c_, s_ = np.cos(T), np.sin(T); fr = c_ > 0; lf = zf - zc
-        z = np.where(fr, zc + lf * np.abs(c_) ** (0.64 if lf > 0.09 else 1.0) , zc + (zb - zc) * np.abs(c_)); hw_ = np.where(fr, hw * (1 + 0.1 * np.sin(math.pi * np.abs(c_)) * (lf > 0.1)), hw)
+        z = np.where(fr, zc + lf * np.abs(c_) ** (te if lf > 0.09 else 1.0) , zc + (zb - zc) * np.abs(c_)); hw_ = np.where(fr, hw * (1 + 0.1 * np.sin(math.pi * np.abs(c_)) * (lf > 0.1)), hw)
         x = np.where(fr & (lf > 0.09), np.sign(s_) * np.abs(s_) ** 0.78, s_) * hw_ * w
         x = x + np.where(fr, -0.008 * np.abs(c_) ** 2 * (lf > 0.1), 0) + (0.004 if lf > 0.1 else 0)
-        Y = np.full(seg, y)
+        Y = y + hl_ * ss(0.035, -0.02, z) * ss(0.13, 0.05, y)
         return np.stack([ax(y * s) + side * x * s * (1 + g / hw), Y * s, (np.where(z > zc, z + g * np.abs(c_), z - g * np.abs(c_))) * s + (az(y * s) if y > 0.1 else a[2])], 1)
     base = hexc(col); own = bool(cap) and HD[0] > 1; cp = hexc(cap) if cap and not own else base * 0.82
 
@@ -1013,11 +1114,12 @@ def boots(ch, side, col, s=1.0, top=0.28, sole="#2a211b", w=1.0, laces="#d8c49a"
     if own:     # a cap of its own, with a clean edge
         ry = [r[0] for r in R]; g = []
         for y in (0.018, 0.026, 0.036, 0.046, 0.056, 0.066, 0.074, 0.0805):
-            zf, zb, hw = (float(np.interp(y, ry, [r[i] for r in R])) for i in (1, 2, 3)); zc = zb + 0.055; lf = zf - zc; q = np.arccos(np.clip((0.1185 - zc) / lf, 0, 1) ** (1 / 0.64)); t_ = np.linspace(-q, q, 13); c_, s_ = np.cos(t_), np.sin(t_); o = 0.0022
-            z = zc + (lf + o) * c_ ** 0.64; x = np.sign(s_) * np.abs(s_) ** 0.78 * (hw + o) * (1 + 0.1 * np.sin(math.pi * c_)) * w - 0.008 * c_ ** 2 + 0.004; g.append(np.stack([ax(y * s) + side * x * s, np.full(13, y * s + 0.001), z * s + a[2]], 1))
+            zf, zb, hw = (float(np.interp(y, ry, [r[i] for r in R])) for i in (1, 2, 3)); zc = zb + 0.055; lf = zf - zc; q = np.arccos(np.clip((0.1185 - zc) / lf, 0, 1) ** (1 / te)); t_ = np.linspace(-q, q, 13); c_, s_ = np.cos(t_), np.sin(t_); o = 0.0022
+            z = zc + (lf + o) * c_ ** te; x = np.sign(s_) * np.abs(s_) ** 0.78 * (hw + o) * (1 + 0.1 * np.sin(math.pi * c_)) * w - 0.008 * c_ ** 2 + 0.004; g.append(np.stack([ax(y * s) + side * x * s, np.full(13, y * s + 0.001), z * s + a[2]], 1))
         sheet(ch, np.array(g), hexc(cap), bind, thick=0.002, kind="leather", rough=0.35, crease=80, wear=0, ref=V([x0, 0.03 * s, a[2] + 0.06 * s]), hd=1)
-    S = [ring(0.0, 0.188, -0.065, 0.052), ring(0.02, 0.195, -0.067, 0.056), ring(0.025, 0.188, -0.063, 0.0515)]
-    for q, y in ((S[0], 0.013),):
+    S = [ring(0.0, 0.186, -0.061, 0.048), ring(0.019, 0.191, -0.0645, 0.0525), ring(0.024, 0.186, -0.0605, 0.0485)] if fine_ else [ring(0.0, 0.188, -0.065, 0.052), ring(0.02, 0.195, -0.067, 0.056), ring(0.025, 0.188, -0.063, 0.0515)]
+    if fine_: q = S[0]; zz = (q[:, 2] - a[2]) / s; q[:, 1] = s * (0.021 * ss(-0.022, -0.012, zz) * ss(0.105, 0.045, zz) + 0.012 * ss(0.13, 0.19, zz))
+    for q, y in ((S[0], 0.013),) if not fine_ else ():
         zz = (q[:, 2] - a[2]) / s; q[:, 1] = np.where((zz > -0.012) & (zz < 0.06), y * s, q[:, 1] + 0.012 * s * ss(0.13, 0.19, zz))
     wl = hexc(welt) if welt else hexc(sole) * 2.1
     cs = np.tile(hexc(sole), (3 * seg, 1)); cs[seg:2 * seg] = hexc(sole) * 1.35; cs[2 * seg:] = np.clip(wl, 0, 1)

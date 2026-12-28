@@ -259,7 +259,7 @@ class Char:
                 W[:, b] += k
         if skirt > 0:
             hy = J[11][1]
-            k = skirt * ss(hy + 0.02, hy - 0.35, y)
+            k = min(0.96, skirt * 1.24) * ss(hy + 0.055, hy - 0.13, y)  # the cloth over a thigh goes with the thigh, or the knee comes through it
             l = ss(-0.10, 0.10, v[:, 0])
             W *= (1 - k)[:, None]
             W[:, 11] += k * l; W[:, 14] += k * (1 - l)

@@ -7,6 +7,7 @@ import { Sim } from "../src/core/sim";
 import { NO_INPUT } from "../src/core/replay";
 import { BEATS, beatsIn, rackAt } from "../src/play/beats";
 import { HOLDS, Rig, rigIn, type RigIn } from "../src/render/holds";
+import { bodyOf } from "../src/render/bodies";
 import { Crowd } from "../src/render/crowd";
 import { setup } from "./play_kit";
 
@@ -32,6 +33,15 @@ describe("hands on the gun", () => {
       go(r, i, 0.6); see("stands"); i.aiming = true; i.twist = 0.5; go(r, i, 0.6); see("aims"); i.twist = -1.1; go(r, i, 0.4); see("aims far round"); i.twist = 0; i.vz = 4.8; go(r, i, 0.9, () => see("runs and aims")); i.aiming = false; go(r, i, 0.6); go(r, i, 0.6, () => see("runs")); i.vz = 2.4; i.sneak = true; go(r, i, 0.6); go(r, i, 0.7, () => see("sneaks")); i.vz = 0; i.sneak = false; i.aiming = true; go(r, i, 0.5); for (let k = 0; k < 4; k++) { i.shots++; go(r, i, 0.3, () => see("fires")); }
     }
     all.sort((a, b) => a - b); console.log(`palm to grip over 20 x 10: worst ${(worst * 100).toFixed(2)} cm (${who}), 99 in 100 under ${(all[Math.floor(all.length * 0.99)] * 100).toFixed(2)} cm`); expect(worst).toBeLessThan(0.02);
+  });
+  it("whoever aims a gun with sights has an eye on them and the stock in the shoulder", () => {
+    const with_ = WEAPON_IDS.filter((g) => HOLDS[g].sight); expect(with_.length).toBeGreaterThan(4); let off = 0, high = 0;
+    for (const n of RINGER_IDS) for (const g of with_) for (const twist of [0, 0.7, -0.7]) {
+      const J = joints(n), r = new Rig(J, n), i = rigIn(), h = HOLDS[g], b = bodyOf(n); i.gun = g; i.aiming = true; i.twist = twist; go(r, i, 1); const m = r.gun.elements, d = r.rows, at = (p: readonly number[]) => [0, 1, 2].map((q) => m[q] * p[0] + m[4 + q] * p[1] + m[8 + q] * p[2] + m[12 + q]), on = (k: number, v: readonly number[]) => [0, 1, 2].map((q) => d[k * 12 + q * 4] * v[0] + d[k * 12 + q * 4 + 1] * v[1] + d[k * 12 + q * 4 + 2] * v[2] + d[k * 12 + q * 4 + 3]);
+      const eye = on(4, [-b.head.w * 0.33, b.head.y, b.head.z + b.head.d * 0.9]), s = at(h.sight!), L = Math.hypot(m[8], m[9], m[10]), f = [m[8] / L, m[9] / L, m[10] / L], v = s.map((q, k) => q - eye[k]), along = v[0] * f[0] + v[1] * f[1] + v[2] * f[2]; expect(along, `${n} ${g}`).toBeGreaterThan(0); off = Math.max(off, Math.hypot(...v.map((q, k) => q - f[k] * along)));
+      if (h.butt) { const p = at(h.butt), q = on(8, J[8]); high = Math.max(high, Math.abs(p[1] - q[1])); }
+    }
+    console.log(`eye to the line of the sights: at most ${(off * 100).toFixed(1)} cm; stock above or below the shoulder joint: at most ${(high * 100).toFixed(1)} cm`); expect(off).toBeLessThan(0.11); expect(high).toBeLessThan(0.14);
   });
   it("reloads for every weapon keep the right hand on, and take the left one away and back", () => {
     for (const g of WEAPON_IDS) for (const n of ["mara", "bram", "tilda"]) {

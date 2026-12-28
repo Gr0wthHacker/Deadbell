@@ -165,8 +165,8 @@ export const OUTFITS: Record<string, Outfit> = {
       { geo: lathe([[0.3, -0.14], [0.335, -0.12], [0.305, -0.06], [0.232, 0.0], [0.215, 0.02], [0.21, 0.05]], 18), ...cu, bone: CHEST, at: [0, n[1] + 0.03, 0.0], size: [1, 1, 0.76] },
       ...Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) / 8) * TAU; return { geo: lathe([[0.018, 0], [0.015, 0.012], [0, 0.016]], 6), ...br, bone: CHEST, at: [Math.sin(a) * 0.318, n[1] - 0.042, Math.cos(a) * 0.242] as V3, turn: [Math.cos(a) * 0.7, 0, -Math.sin(a) * 0.7] as V3 }; }),
       { geo: box(0.17, 0.12, 0.05), color: 0x7a868c, bone: CHEST, at: [0, n[1] - 0.225, 0.225], metal: 0.4, rough: 0.5, turn: [-0.05, 0, 0] },
-      ...[-3, -2, -1, 1, 2, 3].map((i) => { const a = i * 0.52 + (i > 0 ? -0.1 : 0.1); return { geo: box(0.1, 0.1, 0.05), color: 0x7a868c, bone: HIPS, at: [Math.sin(a) * 0.268, j[HIPS][1] + 0.0, Math.cos(a) * 0.215] as V3, turn: [0, Math.atan2(Math.sin(a) / 0.268, Math.cos(a) / 0.215), 0] as V3, metal: 0.4, rough: 0.5 }; }),
-      { geo: new THREE.CylinderGeometry(0.258, 0.262, 0.05, 18, 1, true), color: 0x5b3a24, bone: HIPS, at: [0, j[HIPS][1] + 0.0, 0.0], size: [1, 1, 0.8] },
+      ...[-3, -2, -1, 1, 2, 3].map((i) => { const a = i * 0.52 + (i > 0 ? -0.1 : 0.1); return { geo: box(0.1, 0.1, 0.05), color: 0x7a868c, bone: HIPS, at: [Math.sin(a) * 0.232, j[HIPS][1] + 0.0, Math.cos(a) * 0.188] as V3, turn: [0, Math.atan2(Math.sin(a) / 0.268, Math.cos(a) / 0.215), 0] as V3, metal: 0.4, rough: 0.5 }; }),
+      { geo: new THREE.CylinderGeometry(0.222, 0.226, 0.05, 18, 1, true), color: 0x5b3a24, bone: HIPS, at: [0, j[HIPS][1] + 0.0, 0.0], size: [1, 1, 0.8] },
     ]; },
   },
   // white linen, a straw hat, a veil that opens to a net in front, a smoker and a jar of honey

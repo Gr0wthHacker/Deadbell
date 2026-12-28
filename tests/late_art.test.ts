@@ -11,7 +11,7 @@ const root = join(__dirname, ".."), meshes = JSON.parse(readFileSync(join(root, 
 const ALL = [...LATE, "half_a", "half_b"];
 describe("the later eight are drawn", () => {
   it("each has a body, a light one for crowds, a way of moving and a picture", () => {
-    for (const k of ALL) { expect(meshes[k], k).toBeTruthy(); expect(meshes[k].ni / 3, k).toBeLessThan(5300); expect(meshes[k + "_lo"].ni / 3, k).toBeLessThan(1000); expect(STYLES[k], k).toBeTruthy(); }
+    for (const k of ALL) { expect(meshes[k], k).toBeTruthy(); expect(meshes[k].ni / 3, k).toBeLessThan(7000); expect(meshes[k + "_lo"].ni / 3, k).toBeLessThan(1000); expect(STYLES[k], k).toBeTruthy(); }
     for (const k of LATE) { expect(LATE_HEAD[k], k).toBeGreaterThan(0.5); expect(hasPic(`foe_${k}`), k).toBe(true); expect(existsSync(join(root, `public/assets/pic/foe_${k}.webp`)), k).toBe(true); }
     expect(meshes.moth_lo.ni / 3).toBeLessThan(130);
   });

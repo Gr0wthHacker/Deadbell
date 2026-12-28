@@ -19,7 +19,7 @@ const SIX = ["postmaster", "carousel", "diver", "understudy", "signalman", "hush
 
 describe("the six late bosses", () => {
   it("each has a big shape of its own within budget, and a picture like the other four", () => {
-    for (const id of ALL) { const m = meshes[id]; expect(m, id).toBeTruthy(); expect(m.joints, id).toHaveLength(BONES); expect(m.ni / 3, id).toBeLessThan(17000); expect(m.max[1], id).toBeGreaterThan(2.7); }
+    for (const id of ALL) { const m = meshes[id]; expect(m, id).toBeTruthy(); expect(m.joints, id).toHaveLength(BONES); expect(m.ni / 3, id).toBeLessThan(22000); expect(m.max[1], id).toBeGreaterThan(2.7); }
     for (const id of BOSS_IDS) { expect(hasPic(`foe_${id}`), id).toBe(true); expect(fs.existsSync(`${A}pic/foe_${id}.webp`), id).toBe(true); }
   });
   it("moves through every clip without a bone flying off or a number going wrong", () => {

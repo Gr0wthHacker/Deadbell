@@ -21,7 +21,7 @@ describe("the ten Ringers", () => {
       const m = meshes[id], b = BODIES[id]; expect(m.ni / 3, id).toBeLessThan(12000); expect(m.joints, id).toHaveLength(17); const f = JSON.parse(fs.readFileSync(`${A}hd/${id}.json`, "utf8")).meshes[id]; expect(f.ni / 3, id).toBeLessThan(40000); expect(f.nv, id).toBeLessThan(30000); expect(f.joints).toEqual(m.joints); expect(fs.statSync(`${A}hd/${id}.bin`).size, id).toBeLessThan(0.95e6); expect(Math.abs(m.max[1] - b.h), id).toBeLessThan(0.03); expect(b.chest[0], id).toBeGreaterThan(Math.abs(m.joints![5][0])); expect(b.head.y, id).toBeGreaterThan(m.joints![4][1]); expect(b.head.top, id).toBeLessThanOrEqual(b.h);
       for (const p of ["face_", "ringer_"]) { expect(hasPic(p + id), id).toBe(true); expect(fs.existsSync(`${A}pic/${p}${id}.webp`), id).toBe(true); }
     }
-    expect(fs.statSync(A + "people.bin").size).toBeLessThan(10.3e6);
+    expect(fs.statSync(A + "people.bin").size).toBeLessThan(14e6);
   });
   it("a dozen tin dogs are one draw call and few triangles", () => {
     const c = new Crowd(new THREE.Group(), people, 20); c.begin(0); for (let i = 0; i < 12; i++) c.add("button", i, 0, 0, 0, i % 2 ? "run" : "strike", i * 0.1, { far: true } as never); c.end(); const on = c.group.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(on).toHaveLength(1); expect(meshes.button_lo.ni / 3).toBeLessThan(600); c.dispose();

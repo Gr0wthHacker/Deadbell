@@ -123,7 +123,7 @@ export function padding(j: number[][], who: string, p: Pad): { props: Prop[]; cu
 
 // ------------------------------------------------------------------ people who ride along
 /** Where things lie on the two people the player saves: half width and half depth of what they wear at the chest and the belly */
-const BODY: Record<string, { w: number; d: number; hw: number; hd: number }> = { survivor_a: { w: 0.186, d: 0.138, hw: 0.186, hd: 0.14 }, survivor_b: { w: 0.262, d: 0.18, hw: 0.292, hd: 0.208 } };
+const BODY: Record<string, { w: number; d: number; hw: number; hd: number }> = { survivor_a: { w: 0.186, d: 0.138, hw: 0.186, hd: 0.14 }, survivor_b: { w: 0.2, d: 0.15, hw: 0.18, hd: 0.155 } };
 /** a flat strap that follows points on the body. n gives the way each point faces */
 const strap = (P: V3[], N: V3[], w: number, color: number, o: Partial<Prop> = {}): Prop => { const R = P.map((p, i) => { const a = new THREE.Vector3(...P[Math.max(0, i - 1)]), b = new THREE.Vector3(...P[Math.min(P.length - 1, i + 1)]), n = new THREE.Vector3(...N[i]).normalize(), x = b.sub(a).cross(n).normalize(); return ([[-1, -0.003], [-0.9, 0.006], [0.9, 0.006], [1, -0.003]] as const).map(([q, l]) => [p[0] + x.x * q * w + n.x * l, p[1] + x.y * q * w + n.y * l, p[2] + x.z * q * w + n.z * l] as V3); }); return { geo: grid(R, (_i, q) => [color, q === 0 || q === 3 ? 0.6 : 1], false, [0, P[0][1] - 0.2, 0]), color, ...hide, bone: CHEST, at: O, both: true, ...o }; };
 /** a loop from one shoulder to the other hip, in front and behind */
