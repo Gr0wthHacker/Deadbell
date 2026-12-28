@@ -41,7 +41,8 @@ describe("moving to an online record", () => {
   it("points on the season line and the free looks from it come along, the paid row does not", () => { const s = played(20); s.cosmetics.season!.free = [1, 3]; s.cosmetics.season!.paid = [1]; give(s, "plate_tin"); give(s, "mara_teal"); wear(s, "plate_tin", true); const r = moveSave(s, newSave(77, "Own"), NOW)!; expect(r.save.cosmetics.season).toEqual({ p: s.cosmetics.season!.p, free: [1, 3], paid: [] }); expect(r.save.cosmetics.owned).toEqual(["title:m_early", "plate_tin"]); expect(r.save.cosmetics.plate).toBe("plate_tin"); });
 });
 it("a look is a goal of some rides, and saving for it doesn't stop the climb", () => {
-  const seeds = [11, 48, 85, 122], save = seeds.map((s) => rides(s, SHARE, 60)), climb = seeds.map((s) => rides(s, 0, 60, null)), at = (line: number) => SCRAP_PRICE.plain / payNear(save, line) / SHARE;
+  // as many players as tools/scrap.ts looks at: four see too few rides near line 5 to tell
+  const seeds = Array.from({ length: 12 }, (_, i) => 11 + i * 37), save = seeds.map((s) => rides(s, SHARE, 60)), climb = seeds.map((s) => rides(s, 0, 60, null)), at = (line: number) => SCRAP_PRICE.plain / payNear(save, line) / SHARE;
   expect(at(15)).toBeGreaterThan(14); expect(at(15)).toBeLessThan(26); expect(at(20)).toBeGreaterThan(10); expect(at(5)).toBeGreaterThan(28); expect(at(30)).toBeGreaterThan(5);
   const k = firstAt(save, SCRAP_PRICE.plain); expect(k[k.length >> 1]).toBeGreaterThan(24); expect(k[k.length >> 1]).toBeLessThan(41); for (const r of [40, 100]) expect(lineAt(save, r)).toBeGreaterThan(lineAt(climb, r) - 0.6);
 }, 60000);

@@ -3,6 +3,7 @@
 import { BELL_IDS, RINGER_IDS, WEAPON_IDS, type WeaponId } from "../src/core/data";
 import { levelCap, levelCost, refineCost, SET_IDS, SLOT_IDS, tierCost, tierOfLine, type Item, type Tier } from "../src/core/gear";
 import { readTried, welcome } from "../src/core/ringers";
+import { scrapPay } from "../src/core/route";
 import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, STOP_XP, yieldAt, type Save } from "../src/core/meta";
 
 import { FREE, give, LOOK, payEarned, owns, ridePoints, scrapFor, stepAt, tidyLooks } from "../src/core/looks";
@@ -45,13 +46,14 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   // one new line or depth a run, at most
   s.lineOpen = cap(c.lineOpen, Math.min(31, 1 + runs, far), 1);
   s.deepest = s.lineOpen > 30 ? cap(c.deepest, Math.min(runs - 30, far - 31)) : 0;
-  for (let l = 1; l < s.lineOpen; l++) if (c.linesDone[l]) s.linesDone[l] = cap(c.linesDone[l], 6e5);
+  for (let l = 1; l < s.lineOpen; l++) if (c.linesDone[l]) { s.linesDone[l] = cap(c.linesDone[l], 6e5); s.lineMarks[l] = c.lineMarks[l] ?? 1; }
+  s.met = [...c.met];
   // the richest path: every run a full win on the highest line open by then, at top pay
   const most = { scrap: 60, bronze: 0, meds: 0, cores: 0, xp: 0, marks: 0 };
   const top = Math.min(30, s.lineOpen) + (s.deepest ? s.deepest + 1 : 0);
   for (let r = 1; r <= runs; r++) {
     const l = Math.min(top, r);
-    most.scrap += 4 * ZONE.scrap * yieldAt(l) * EXTRA + 400 * yieldAt(l);
+    most.scrap += 4 * ZONE.scrap * yieldAt(l) * Math.max(1, scrapPay(l)) * EXTRA + 400 * yieldAt(l);
     most.bronze += 4 * ZONE.bronze * bronzeAt(l) * EXTRA + 24 * bronzeAt(l);
     most.meds += 4 * ZONE.meds + 8; most.cores += l > 30 ? 2 : 1; most.marks += 60 + 60;
     most.xp += 4 * STOP_XP * (1 + 0.11 * (l - 1)) * ZONE.xp * EXTRA;

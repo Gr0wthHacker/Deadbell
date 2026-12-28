@@ -2,12 +2,15 @@
 import type { Stats, ZoneConfig, ZoneResult } from "./contract";
 import { GUN_AT } from "./loot";
 import { FLAT_STATS } from "./contract";
-import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { BELL_IDS, BIOMES, FOE_IDS, FOE_LINE, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type FoeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
 import { canTry, isSold, readTried, setTrial, wayTo, welcome } from "./ringers";
 import { ipow } from "./dmath";
+import { RULE_AT } from "./lines";
+import { placeAt } from "./levels";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
 import { payEarned, tidyLooks, type SeasonState, type Spend } from "./looks";
+import { readMarks } from "./marks";
 import { newModes, readModes, type ModeState } from "./modes";
 import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
@@ -122,7 +125,7 @@ export interface Save {
   /** a sold Ringer to ride with once, on the next line ride, and those who have had that ride */ trial?: RingerId | null; tried?: RingerId[];
   depot: Record<BuildingId, number>; rescued: number; helpers: string[];
   /** Power ranks paid so far, see ranks.ts */ ranked: number;
-  lineOpen: number; deepest: number; linesDone: Record<string, number>;
+  lineOpen: number; deepest: number; linesDone: Record<string, number>; /** marks of each line, see marks.ts */ lineMarks: Record<string, number>; /** kinds of Hushed seen in the street, so each is introduced once */ met: FoeId[];
   director: DirectorMemory;
   contracts: Contract[]; contractsDone: number;
   /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land; /** today's scrap shop and what is packed for the next line ride, see shop.ts */ shop: ShopState;
@@ -146,7 +149,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     items, equipped: { tool: 1, tool2: 4, bell: 2, coat: 3, boots: null, charm: null }, nextItem: 5, pity: 0,
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
-    ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
+    ranked: 0, lineOpen: 1, deepest: 0, linesDone: {}, lineMarks: {}, met: [],
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
     junk: [], bench: [], people: [], mate: null, nextPerson: 1, modes: newModes(),
     cosmetics: { owned: [], outfit: {}, bell: "", tram: "", gun: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] }, scrap: [] }, settings: defaultSettings(), tutorial: 0, told: [],
@@ -177,6 +180,7 @@ export function loadSave(text: string): Save | null {
   s.helpers = Array.isArray(s.helpers) ? s.helpers.filter((h) => HELPERS.some((x) => x.id === h)) : [];
   s.ringersOwned = RINGER_IDS.filter((r) => r === "mara" || (Array.isArray(s.ringersOwned) && s.ringersOwned.includes(r)));
   s.director = { last: (Array.isArray(s.director.last) ? s.director.last : []).filter((z) => z && Array.isArray(z.rules)).slice(-8), seen: nums(s.director.seen) };
+  s.lineMarks = readMarks(o.lineMarks, s.linesDone); s.met = FOE_IDS.filter((f) => Array.isArray(o.met) && o.met.includes(f));
   s.name = typeof s.name === "string" ? s.name : "Ringer"; s.cosmetics.owned = Array.isArray(s.cosmetics.owned) ? s.cosmetics.owned : []; payEarned(s); tidyLooks(s);
   const ids = new Set(s.items.map((i) => i.id));
   for (const sl of SLOT_IDS) if (s.equipped[sl] !== null && !ids.has(s.equipped[sl]!)) s.equipped[sl] = null;
@@ -189,6 +193,7 @@ export function loadSave(text: string): Save | null {
   s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); s.shop = readShop(o.shop); // saves from before the book get one from what they still know
   if (!RINGER_IDS.includes(s.ringer) || !s.ringersOwned.includes(s.ringer)) s.ringer = "mara";
   if (!GADGET_IDS.includes(s.gadget)) s.gadget = "firebomb";
+  if (Array.isArray(s.contracts) && s.contracts.some((c) => c && CONTRACT_BY_ID[c.id] && contractAt(c.id) > s.lineOpen)) { s.contracts = s.contracts.filter((c) => c && CONTRACT_BY_ID[c.id] && contractAt(c.id) <= s.lineOpen); fillContracts(s); } // one that no open line can finish is swapped
   if (!Array.isArray(s.contracts) || s.contracts.length < 3 || s.contracts.length > contractSlots(s) || s.contracts.some((c) => !c || !CONTRACT_BY_ID[c.id] || !(c.n >= 0))) { s.contracts = []; fillContracts(s); }
   s.told = Array.isArray(o.told) ? TOLD.filter((k) => o.told.includes(k)) : s.stats.runs ? TOLD.filter((k) => k !== "depot" && s[k] > 0) : []; // older players know what they already own
   return s;
@@ -501,12 +506,14 @@ export const CONTRACT_BY_ID: Record<string, ContractDef> = {};
   add("sexton", "Bring down the Sexton", 1, (r) => r.killsBy.sexton ?? 0, 2.6);
   add("crowd500", "Drop 500 Hushed in one zone", 1, (r) => (r.kills >= 500 ? 1 : 0), 1.8);
 }
+/** the line a contract can first be met on. Places and rules open with the lines */
+const contractAt = (id: string): number => { const [k, r] = id.split("_"); return k === "place" ? placeAt(r as BiomeId) : k === "rule" ? RULE_AT[r as RuleId] : k === "foe" ? FOE_LINE[r as FoeId] ?? 1 : FOE_AT[id] ?? 1; };
+const FOE_AT: Record<string, number> = { sexton: 4, rescue2: 2, rescue5: 2, rescue9: 2, hazard240: 3, hazard400: 6, hazard640: 10, score10000: 6, score18000: 14, peal50: 3, peal80: 7, peal120: 11, crowd500: 9, fast110: 5, take25: 3, loud5: 4 };
 export function fillContracts(s: Save): void {
   const g = new Rng(hashStr(s.id) ^ Math.imul(s.contractsDone + 1, 0x9e3779b1), "contract" + s.contracts.length);
-  const foeAt: Record<string, number> = { foe_listener: 2, foe_gob: 2, foe_crier: 3, foe_slab: 3, foe_echo: 4, foe_mender: 5, sexton: 2, hazard240: 3, hazard400: 6, hazard640: 10, score10000: 6, score18000: 14, peal50: 3, peal80: 7, peal120: 11, crowd500: 9, fast110: 5, take25: 3, loud5: 4 };
   while (s.contracts.length < contractSlots(s)) {
     const kinds = new Set(s.contracts.map((c) => c.id.replace(/[0-9._].*$/, "")));
-    const pool = CONTRACTS.filter((c) => !kinds.has(c.id.replace(/[0-9._].*$/, "")) && (foeAt[c.id] ?? 0) <= s.lineOpen
+    const pool = CONTRACTS.filter((c) => !kinds.has(c.id.replace(/[0-9._].*$/, "")) && contractAt(c.id) <= s.lineOpen
       && (!c.id.startsWith("tool_") || weaponPool(s).includes(c.id.slice(5) as WeaponId)));
     s.contracts.push({ id: g.pick(pool).id, n: 0 });
   }

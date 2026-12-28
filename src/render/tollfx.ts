@@ -76,7 +76,7 @@ export class TollFx {
   }
   clear() { this.drain = 0; this.stop.t = this.go.t = -9; this.line = null; this.jaw.clear(); this.ph.clear(); this.open.clear(); this.shut = []; this.waves = []; this.sheets.end(); this.roots.end(); this.fan.visible = false; if (this.tram) this.tram.visible = false; }
   /** the exposure to draw with, colors drained or not */
-  grade(exp: number, dt: number, s: Sim) { const want = s.stopT > 0.12 ? 1 : 0; this.drain = clamp(this.drain + (want ? dt * 3.6 : -dt * 7)); return drained(exp, ease(this.drain) * 0.93); }
+  grade(exp: number, dt: number, s: Sim, least = 0) { const want = s.stopT > 0.12 ? 1 : 0; this.drain = clamp(this.drain + (want ? dt * 3.6 : -dt * 7)); return drained(exp, Math.max(least, ease(this.drain) * 0.93)); }
   private wave(x: number, y: number, r: number, T: number, col: number, t: number) { this.waves.push({ x, y, r, t, T, col }); if (this.waves.length > 10) this.waves.shift(); }
 
   event(e: Ev, s: Sim, o: Hands): void {

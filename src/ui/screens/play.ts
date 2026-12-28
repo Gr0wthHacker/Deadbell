@@ -1,4 +1,8 @@
 import { isWall } from "../../core/climb";
+import { bossOf as whoWaits, lineOf, mixOf } from "../../core/lines";
+import { markCount, marksHeld } from "../../core/marks";
+import { bringChip, brings, faceOf, lineList, marksRows, marksWon, pips, seenFoe } from "./map";
+import { bestStep, fallPlate, type Step as Next } from "./fall";
 import { BIOMES, FOE_LINE, FOES, GADGET_IDS, GADGETS, JOBS, JOIN, MIXES, RINGERS, RINGER_IDS, RULES, type FoeId, type RingerId, type RuleId } from "../../core/data";
 import type { Prize } from "../../core/events";
 import { TITLES, titleOf } from "../../core/events";
@@ -12,7 +16,7 @@ import { stampsDue } from "../../core/book";
 import { HYBRID, PARTS, RECIPE, type PartId } from "../../core/parts";
 import { TRADES } from "../../core/people";
 import { part } from "../../play/art";
-import { isMode, MODES, openModes, type ModeId } from "../../core/modes";
+import { isMode, MODES, modesOf, openModes, type ModeId } from "../../core/modes";
 import { sideCard, sidePaid } from "./sides";
 import { gunArt } from "../../play/bench";
 import { badge } from "../../play/rating";
@@ -56,8 +60,9 @@ const newHaz = (z: ZoneSpec): string | null => { const l = teaches(z); return l?
 const small2 = (t: string) => t.charAt(0) + t.slice(1).toLowerCase();
 const small1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const RULE_IC: Record<RuleId, string> = { blackout: "endless", downpour: "volt", whiteout: "fire", spores: "greenhouse", thinwalls: "noise", restless: "stir", fog: "smoke", runners: "dash", scarce: "medkit", lasttram: "clock" };
-const BOSSES: FoeId[] = ["haulback", "choir", "lamplighter", "sexton"];
-const bossOf = (o: Offer): FoeId => BOSSES[o.spec.seed % 4]; // the same pick as sim.ts
+const bossOf = (o: Offer): FoeId => whoWaits(o.spec);
+/** "Line 5, Sawdust" */
+const lineName = (l: number) => `Line ${l}, ${lineOf(l).name}`;
 /** Picture of an item: the tool or bell itself, or its slot. */
 const thing = (i: Item) => i.kind || i.slot;
 const slotPic: Record<SlotId, string> = { tool: "nailer", tool2: "crossbow", bell: "hand", coat: "coat", boots: "boots", charm: "charm" };
@@ -169,7 +174,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
     h("div.base", null,
       h("div.lever", { "data-left": true },
         h("button.pullme", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
-          h("span.strip", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? planOf(next.spec).name : `Depth ${level - 30}`), h("span", null, back ? back.sub : first ? "Your first stop" : [h("i.fs", null, next ? `${place(next.spec.biome)}. ` : "First stop. "), `Needs ${n(need)} Power`])), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
+          h("span.strip", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? lineOf(level).name : `Depth ${level - 30}`), h("span", null, back ? back.sub : next ? lineOf(level).line : "Choose a rule"), !back && !first && h("span.needs", null, `Needs ${n(need)} Power`)), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
           h("span.main.go", null, ic("tram", 30), h("span", null, words)),
           !first && !back && h("span.pays", null, h("span", null, "Pays"), deep ? chip("core", "2 boss cores") : chip("core", "Boss core"), chip("chest", "4 gear"), pay >= 1.05 && h("b.good", null, `+${Math.round((pay - 1) * 100)}% for the risk`))),
         !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"),
@@ -193,15 +198,12 @@ export const rankedLabel = (left: number | null | undefined): string => (left ==
 /** Where today's Daily Bell or this week's line starts. The same for everyone, so it can be told before the ride. */
 export function startsAt(app: App, mode: "daily" | "weekly"): { pic: string; text: string } { const z = startRun(app.save, { mode, hall: app.hall, now: app.now() }).offers[0].spec, p = planOf(z); return { pic: `plan_${p.id}`, text: `${mode === "daily" ? "Today" : "Starts"} at ${p.name.replace(/^The /, "the ")}, ${place(z.biome)}` }; }
 // ------------------------------------------------------------------ every way to play: the route map
-const WIND = [160, 226, 262, 230, 160, 94, 58, 90]; // where the line runs, on a map 320 wide
-const ROW = 86;
 type Pick = { k: "line"; l: number } | { k: "daily" | "weekly" | "night" | "single" | "deep" };
-export function mountLines(root: HTMLElement, app: App): void {
+export function mountLines(root: HTMLElement, app: App, arg?: unknown): void {
   const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, top = Math.min(30, s.lineOpen), depth = s.deepest + 1;
-  const last = 30, at = (l: number) => ({ x: WIND[(l - 1) % WIND.length], y: 46 + (last - l) * ROW }), H = 46 + (last - 1) * ROW + 58;
   const dock = h("section.dock", { "aria-live": "polite" }), nodes = new Map<string, HTMLElement>();
   const tries: Partial<Record<"daily" | "weekly", number | null>> = {};
-  let rule: RuleId | null = deep ? deepRules(s, depth)[0] : null, now: Pick = deep ? { k: "deep" } : { k: "line", l: top };
+  let rule: RuleId | null = deep ? deepRules(s, depth)[0] : null, now: Pick = typeof arg === "number" && arg >= 1 && arg <= s.lineOpen && arg <= 30 ? { k: "line", l: arg } : deep ? { k: "deep" } : { k: "line", l: top };
   const key = (p: Pick) => (p.k === "line" ? `l${p.l}` : p.k);
   const choose = (p: Pick, slide = true) => {
     nodes.get(key(now))?.classList.remove("sel"); now = p; const el = nodes.get(key(p)); el?.classList.add("sel");
@@ -210,10 +212,11 @@ export function mountLines(root: HTMLElement, app: App): void {
   const ticket = (p: Pick): HTMLElement => {
     const card = (pics: HTMLElement, name: string, line: string, extra: (HTMLElement | false | null)[], label: string | null, go: () => void, stamp?: string, key = "mode:line", also: HTMLElement | null = null, kind = "") => h("div.fr-ticket.stub", null, h("div.r", null, pics, h("div.grow", null, h("h2.withq", null, name, mark(key)), h("p.small", null, line)), stamp && why("word:danger", `stamp ${HARD[stamp].cls}`, stamp)), extra, label && kind !== "same" && mateChip(app, "inrow"), label && h("div.gorow", null, also, h("button.main.go", { onclick: go }, ic("tram", 26), label)));
     if (p.k === "line") {
-      const l = p.l, need = recommendedPower(l), isOpen = l <= s.lineOpen, best = s.linesDone[l], m = matchup(pw, need), of = l === s.lineOpen ? startRun(s, { mode: "line", level: l, hall: app.hall, now: app.now() }).offers[0] : null;
-      if (!isOpen) return card(plate("job_boss", 60, 0, "lock"), `Line ${l}`, `Closed. Finish line ${l - 1} first`, [h("div", { class: "newhere" }, brings(l).map((b) => chip(b[0], b[2], 34))), pull(pw, need)], null, () => {});
-      return card(of ? h("div.photo", null, art(`plan_${planOf(of.spec).id}`, 96, "map")) : plate("mode_line", 64, 0, "tram"), `Line ${l}`, isWall(l) && !best ? "A hard one. Most people need a few tries" : best ? `Best ${n(best)} points` : of ? `First stop, ${planOf(of.spec).name}` : "Three stops and a boss",
-        [pull(pw, need), h("div.pays", null, chip("chest", `4 ${TIERS[tierOfLine(l)].name} gear`), chip("core", "Boss core"))], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word);
+      const l = p.l, L = lineOf(l), need = recommendedPower(l), isOpen = l <= s.lineOpen, best = s.linesDone[l], m = matchup(pw, need), photo = h("div.photo", null, art(`plan_${L.first}`, 96, "map")), help = isOpen && modesOf(s).line === l && modesOf(s).falls >= 2;
+      const waits = h("div.tkwho", { "aria-label": `${L.line}. ${seenFoe(s, L.boss) ? FOES[L.boss].name : "Someone new"} waits at the end` }, faceOf(s, L.foe, 32), faceOf(s, L.boss, 38, "red"), h("span", null, L.line)), sub = `Line ${l}${isWall(l) ? ", a hard one" : ""}`;
+      if (!isOpen) return card(photo, L.name, `${sub}. Finish line ${l - 1} first`, [waits, h("div", { class: "newhere" }, brings(l).slice(0, 4).map((b) => bringChip(s, b)))], null, () => {}, undefined, isWall(l) ? "word:wall" : "mode:line");
+      const rows = marksRows(s, l), marks = h("details.tkmarks", { open: (globalThis.innerHeight ?? 844) >= 900 }, h("summary", null, pips(s, l), `${markCount(s, l)} of 3 marks`, h("u", null, "Show")), rows);
+      return card(photo, L.name, best ? `${sub}. Best ${n(best)}` : sub, [waits, pull(pw, need), help && h("div.tkbox", null, art("chest", 34, "chest"), h("span", null, "A box waits at the first stop. Take one of two"), mark("word:helpbox")), marks], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word, isWall(l) ? "word:wall" : "mode:line");
     }
     if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "data-hint": `rule:${r}`, "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, art(`rule_${r}`, 40, RULE_IC[r]), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word, "board:deep"); }
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }), undefined, "board:night");
@@ -222,42 +225,22 @@ export function mountLines(root: HTMLElement, app: App): void {
     return card(plate(`mode_${id}`, 60, 0, id === "daily" ? "bell" : "flag"), id === "daily" ? "Daily Bell" : "Weekly Line", id === "daily" ? "One zone. Same Ringer and kit for all" : "Three zones and a boss. Same Ringer and kit for all", [h("div.onnow", null, h("div.photo", null, art(on.pic, 96, "map")), h("b", null, on.text)), h("p.small.tries", null, left === 0 ? "Ranked tries used. Practice as often as you like" : left ? `${left} ranked ${left === 1 ? "try" : "tries"} left` : "Your Power does not count here")], rankedLabel(left), async () => { const t = await app.provider.triesLeft(id, s, app.now()); app.play({ mode: id }, t === 0); }, undefined, `board:${id}`, left ? h("button.side.practise", { onclick: () => app.play({ mode: id }, true) }, "Practice first") : null, "same");
   };
   const mode = (p: Pick, pc: string, glyph: string, name: string, sub: string) => { const el = h("button.mode", { onclick: () => choose(p) }, h("span.shot", null, art(pc, 118, glyph)), h("b", null, name), h("span.under", null, sub)); nodes.set(key(p), el); return el; };
-  const path = (a: number, b: number) => { let d = ""; for (let l = a; l <= b; l++) { const q = at(l); if (l === a) { d = `M${q.x} ${q.y}`; continue; } const o = at(l - 1), my = (o.y + q.y) / 2; d += `C${o.x} ${my} ${q.x} ${my} ${q.x} ${q.y}`; } return d; };
-  const line = (cls: string, d: string, w: number, c: string, dash = "") => `<path class="${cls}" d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
-  const rails = h("div.rails"); rails.innerHTML = `<svg viewBox="0 0 320 ${H}" width="320" height="${H}" aria-hidden="true">${line("bed", path(1, last), 20, "#0a1213")}${line("off", path(1, last), 12, "#33464a")}${top > 1 ? line("lit", path(1, top), 12, "#e0a03e") + line("shine", path(1, top), 3, "#ffe2a0") : ""}${line("ties", path(1, last), 2, "#0a1213", "2 14")}</svg>`;
-  const map = h("ol.tram", { style: `height:${H}px`, "aria-label": "Lines" }, h("li.under", { "aria-hidden": "true" }, rails), Array.from({ length: last }, (_, i) => last - i).map((l) => {
-    const q = at(l), isOpen = l <= s.lineOpen, done = !!s.linesDone[l], here = l === s.lineOpen, m = matchup(pw, recommendedPower(l)), right = q.x > 160 || (q.x === 160 && l % 16 === 1), gift = brings(l)[0], fade = isOpen ? 1 : Math.max(0.55, 1 - (l - top) * 0.15);
-    const b = h("button.stop", { class: `${here ? "here" : done ? "done" : isOpen ? "open" : "shut"}`, style: `left:${q.x}px;top:${q.y}px;opacity:${fade}`, onclick: () => choose({ k: "line", l }), "aria-label": `Line ${l}, ${!isOpen ? "closed" : done ? `best ${n(s.linesDone[l])}` : m.word}` }, here ? face(s.ringer, 60) : isOpen ? h("b", null, String(l)) : ic("lock", 20));
-    nodes.set(`l${l}`, b);
-    return h("li", null, b, h("span.side1", { class: right ? "l" : "r", style: `${right ? `right:${320 - q.x + 42}px` : `left:${q.x + 42}px`};top:${q.y}px;opacity:${fade}` }, round(gift[0], here ? 50 : 42, gift[0] === "job_boss" ? "red" : "", gift[1]), h("span", null, h("b", null, here || !isOpen ? `Line ${l}` : gift[2]), h("i", { class: isOpen && !done ? HARD[m.word].cls : "" }, here ? m.word : !isOpen ? gift[2] : done ? n(s.linesDone[l]) : ""))));
-  }));
-  screen(root, app, { title: "All rides", sub: `You have ${n(pw)} Power`, back: "home", tab: "home", cls: "ride-map" },
+  const map = lineList(app, pw, face(s.ringer, 42), (l) => choose({ k: "line", l }), nodes);
+  screen(root, app, { title: "All rides", sub: marksHeld(s) ? `${n(pw)} Power. ${marksHeld(s)} of 90 marks` : `You have ${n(pw)} Power`, back: "home", tab: "home", cls: "ride-map" },
     h("div.modes", { role: "group", "aria-label": "Other rides" }, s.lineOpen < 2 ? null : [deep && mode({ k: "deep" }, "mode_deep", "noise", "Deep Line", `Depth ${depth}`), mode({ k: "daily" }, "mode_daily", "bell", "Daily Bell", "Same for all"), mode({ k: "weekly" }, "mode_weekly", "flag", "Weekly Line", "Same for all"), mode({ k: "night" }, "mode_night", "endless", "Long Night", "Your gear")], mode({ k: "single" }, "mode_single", "tram", "Single stop", "4 minutes"), openModes(s).length > 0 && h("button.mode", { onclick: () => app.go("sides") }, h("span.shot", null, art("job_lamps", 118, "star")), h("b", null, "Side rides"), h("span.under", null, `${openModes(s).length} open`)), s.lineOpen >= 2 && h("button.mode", { onclick: () => app.go("events") }, h("span.shot", null, art("mode_war", 118, "trophy")), h("b", null, "Contests"), h("span.under", null, "See prizes"))),
-    h("div.mapbox", null, map), dock);
+    h("div.mapwrap", null, map, dock));
   for (const id of ["daily", "weekly"] as const) void app.provider.triesLeft(id, s, app.now()).then((left) => { tries[id] = left; const u = nodes.get(id)?.querySelector(".under"); if (u && left !== null) u.textContent = left ? `${left} ${left === 1 ? "try" : "tries"} left` : "Practice"; if (now.k === id) choose({ k: id }, false); }).catch(() => {});
   choose(now, false);
   // once the caller has put the page at its top, bring the stop with your Ringer above the ticket
-  if (!deep) void Promise.resolve().then(() => nodes.get(`l${top}`)?.scrollIntoView?.({ block: "nearest" }));
+  if (now.k === "line") { const l = now.l; void Promise.resolve().then(() => nodes.get(`l${l}`)?.scrollIntoView?.({ block: "nearest" })); }
 }
-/** What a line opens, most exciting first: picture, line icon, words. Lines with nothing new show their boss. */
-function brings(l: number): [string, string, string][] {
-  const out: [string, string, string][] = [];
-  for (const id of RINGER_IDS) { const j = JOIN[id]; if (l > 1 && "line" in j && j.line === l) out.push([`face_${id}`, "person", RINGERS[id].name]); }
-  if (l === 3) out.push(["guildhall", "guild", "Guilds"]);
-  for (const [p, at] of Object.entries(PLACE_LINE)) if (at === l && l > 1) out.push([`place_${p}`, "map", place(p)]);
-  const a = gadgetPool({ lineOpen: l } as Save), b = gadgetPool({ lineOpen: l - 1 } as Save), g = a.find((x) => !b.includes(x)); if (g && l > 1) out.push([g, g, "New gadget"]);
-  const t = tierOfLine(l); if (l > 1 && t > tierOfLine(l - 1)) out.push(["chest", "gear", `${TIERS[t].name} gear`]);
-  for (const p of LAYOUTS) if (p.at === l && l > 1 && FIRST[p.biome] !== p.id) out.push([`plan_${p.id}`, "map", p.name]);
-  out.push(["job_boss", "boss", "Boss"]); return out;
-}
-
 // ------------------------------------------------------------------ route tickets, between stops
 const matchMedia1 = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 const TIMES = ["Dusk", "Evening", "Midnight", "Before dawn"];
 export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void): void {
   const s = app.save, mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
   const card = (o: Offer, i: number) => {
-    const z = o.spec, plan = planOf(z), mood = moodOf(z), neu = newHaz(z), first = !s.director.seen[`l:${plan.id}`] && !run.played.some((p) => planOf(p.offer.spec).id === plan.id), m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(MIXES[z.mix].w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level), known = boss || mast >= 1 || run.equal;
+    const z = o.spec, plan = planOf(z), mood = moodOf(z), neu = newHaz(z), first = !s.director.seen[`l:${plan.id}`] && !run.played.some((p) => planOf(p.offer.spec).id === plan.id), m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(mixOf(z).w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level).sort((a, b) => Number(b === z.foe) - Number(a === z.foe)), known = boss || mast >= 1 || run.equal;
     const pay = o.reward === "core" ? { p: "core", g: "core", t: 5, name: "Boss core", sub: "and gear" } : o.reward ? { p: slotPic[o.reward], g: o.reward, t: tierOfLine(Math.min(30, run.level)), name: slotName(o.reward), sub: `${TIERS[tierOfLine(Math.min(30, run.level))].name} or better` } : null;
     const twist = twistOf(plan.id), tw = twist ? TWISTS[twist] : null, helpsWith = helps(s, o, known ? foes : []), chipOf = (cls: string, icon: string, text: string, hint: string) => h("span.ttag", { class: cls, "data-hint": hint }, ic(icon, 18), h("b", null, text));
     const go = () => { if (taken) return; taken = true; el.classList.add("punched"); app.sound?.("uiconfirm"); soon(350, () => { if (root.contains(el)) pick(i); }); };
@@ -275,8 +258,8 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
       h("div.tfoot", null, info, h("button.board", { "aria-label": `Board for ${plan.name}`, onclick: go }, ic("tram", 22), "Board")), more, h("span.aboard", { "aria-hidden": "true" }, "Aboard"));
     return el;
   };
-  const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`;
-  const track = h("div.track", { role: "img", "aria-label": `${run.stop} of ${run.stops} stops done` }, Array.from({ length: run.stops }, (_, i) => { const p = run.played[i], end = i === run.stops - 1; return h("span", { class: i < run.stop ? "done" : i === run.stop ? "here" : "" }, p ? round(`plan_${planOf(p.offer.spec).id}`, 38, "", "check") : end ? round("job_boss", 38, "red") : i === run.stop ? face(run.ringer, 38) : h("span.coin.q", { style: "width:38px;height:38px" }, String(i + 1))); }));
+  const name = run.mode === "line" ? lineName(run.level) : `${MODE_NAME[run.mode]}${run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`;
+  const track = h("div.track", { role: "img", "aria-label": `${run.stop} of ${run.stops} stops done` }, Array.from({ length: run.stops }, (_, i) => { const p = run.played[i], end = i === run.stops - 1, end1 = end && run.mode === "line" ? faceOf(s, lineOf(run.level).boss, 38, "red") : null; return h("span", { class: i < run.stop ? "done" : i === run.stop ? "here" : "" }, p ? round(`plan_${planOf(p.offer.spec).id}`, 38, "", "check") : end ? end1 ?? round("job_boss", 38, "red") : i === run.stop ? face(run.ringer, 38) : h("span.coin.q", { style: "width:38px;height:38px" }, String(i + 1))); }));
   /** ending the ride is asked twice: it can't be taken back */
   const leaveNow = () => { let sure = false; const w = h("span", null, "End the ride here"), b = h("button.side.quiet1.endride", { onclick: () => { if (taken) return; if (sure) return home(); sure = true; b.classList.add("sure"); w.textContent = "Tap again to end the ride"; soon(3500, () => { sure = false; b.classList.remove("sure"); w.textContent = "End the ride here"; }); } }, ic("depot", 20), w); return b; };
   screen(root, app, { title: last ? "The terminus" : run.stops > 1 ? `Stop ${run.stop + 1} of ${run.stops}` : name, sub: `${run.stops > 1 ? `${name}. ` : ""}${last ? "Win here and the line is clear" : run.offers.length > 1 ? "Pick your ticket" : "Ready when you are"}`, cls: "ride-route" },
@@ -301,7 +284,7 @@ function lesson(app: App, run: Run, item1: (id: number) => void = (id) => app.go
   if (r && r.stirMax >= 4) return { pic: "siren", glyph: "stir", head: "It got too loud", text: "Use a quiet tool or creep until Stir drops, then fight." };
   if (o?.spec.rules.length) { const k = o.spec.rules[0]; return { pic: `rule_${k}`, glyph: RULE_IC[k], head: `${RULES[k].name} is hard`, text: run.equal ? `${RULES[k].brief}.` : `${RULES[k].brief}. Pick a ticket without it next time.` }; }
   if (r && r.kills > 20 && r.hazardKills < r.kills * 0.2) return { pic: "firebomb", glyph: "firebomb", head: "Let the city do it", text: "Ring your bell beside a drum or a car, then shoot that." };
-  const f = o && (Object.keys(MIXES[o.spec.mix].w) as FoeId[]).find((x) => x !== "drifter" && (FOE_LINE[x] ?? 1) <= run.level);
+  const f = o && (Object.keys(mixOf(o.spec).w) as FoeId[]).find((x) => x !== "drifter" && (FOE_LINE[x] ?? 1) <= run.level);
   return f && f !== "skitter" ? { pic: `foe_${f}`, glyph: "boss", head: `Watch for the ${FOES[f].name}`, text: `${FOES[f].line}.` } : { pic: "hand", glyph: "bell", head: "Bell first", text: "Throw it away from you, then walk the other way." };
 }
 type Stuff = "scrap" | "bronze" | "meds" | "cores" | "marks";
@@ -344,12 +327,19 @@ function newRecipes(s: Save, run: Run): { id: string; name: string }[] {
   const times: Record<string, number> = {}; for (const p of run.played) for (const k of new Set(p.result.welds ?? [])) times[k] = (times[k] ?? 0) + 1;
   return Object.keys(times).filter((k) => (s.book.weld[k] ?? 0) <= times[k]).map((id) => ({ id, name: HYBRID[id]?.name ?? RECIPE[id]?.name ?? "" })).filter((q) => q.name);
 }
-/** The piece of the line map between a cleared line and the one it opened. The rail lights up, then what is new there shows. */
-function railway(from: number): { el: HTMLElement; light: () => () => void } {
-  const to = from + 1, d = "M54 40C120 -6 200 86 266 40", gifts = brings(to), show = gifts.length > 1 ? gifts.slice(0, -1).slice(0, 3) : gifts, dot = (x: number, l: number, cls: string) => `<g class="${cls}"><circle cx="${x}" cy="40" r="24" fill="#fff3dc" stroke="#e0a03e" stroke-width="5"/><text x="${x}" y="49" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="27" fill="#4a2a08">${l}</text></g>`;
+/** The piece of the line map between a cleared line and the one it opened. The rail lights up, then its name and what is new there show. */
+function railway(s: Save, from: number): { el: HTMLElement; light: () => () => void } {
+  const to = from + 1, L = lineOf(to), d = "M54 40C120 -6 200 86 266 40", dot = (x: number, l: number, cls: string) => `<g class="${cls}"><circle cx="${x}" cy="40" r="24" fill="#fff3dc" stroke="${isWall(l) ? "#e2452a" : "#e0a03e"}" stroke-width="5"/><text x="${x}" y="49" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="27" fill="#4a2a08">${l}</text></g>`;
   const map = h("div.railpic", { "aria-hidden": "true" }); map.innerHTML = `<svg viewBox="0 0 320 80" width="320" height="80"><path d="${d}" fill="none" stroke="#0a1213" stroke-width="18" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#33464a" stroke-width="11" stroke-linecap="round"/><path class="litrail" d="${d}" pathLength="100" stroke-dasharray="100 200" fill="none" stroke="#f0b24a" stroke-width="11" stroke-linecap="round"/>${dot(54, from, "a1")}${dot(266, to, "b1")}</svg>`;
-  const gives = h("div.opens", null, h("b", null, `Line ${to} is open`), h("span.opened", null, show.map((g) => chip(g[0], g[2], 32)))), el = h("div.panel.fr-dark.railbox", null, map, gives), lit = map.querySelector<SVGPathElement>(".litrail")!, end = map.querySelector<SVGGElement>(".b1")!;
+  const gives = h("div.opens", null, h("div.nxcard", null, h("span.mshot", { "aria-hidden": "true" }, art(`plan_${L.first}`, 384, "map")), h("b", null, `Line ${to} is open`), h("p.nxname", null, L.name), h("p.nxline", null, `${L.line}${isWall(to) ? ". This one is hard" : ""}`)), h("span.opened", null, brings(to).slice(0, 4).map((g) => bringChip(s, g, 38)))), el = h("div.panel.fr-dark.railbox", null, map, gives), lit = map.querySelector<SVGPathElement>(".litrail")!, end = map.querySelector<SVGGElement>(".b1")!;
   return { el, light: () => { gives.style.visibility = "hidden"; end.style.opacity = ".3"; const stop = tween(650, (k) => { lit.setAttribute("stroke-dasharray", `${(k * 100).toFixed(1)} 200`); if (k >= 1) { gives.style.visibility = ""; end.style.opacity = "1"; gives.classList.add("come"); } }); return stop; } };
+}
+/** After a fall: the one step that helps most. */
+function afterFall(app: App, run: Run, look: (id: ScreenId, arg?: unknown) => void): HTMLElement | null {
+  const s = app.save, w = idea(s), u = upgrades(s, app.hall).find((q) => !q.short), other = w && typeof w.y === "number" ? s.items.find((i) => i.id === w.y)! : null, junk = w && !other ? s.junk[(w.y as { part: number }).part] : null;
+  const weld: Next | null = w ? { pic: "", glyph: "scrap", text: other ? `Weld two guns into one: ${w.name}` : `Weld the ${PARTS[junk!].name.toLowerCase()} to your ${w.on}`, label: "Bench", go: () => look("bench", { on: [w.x, w.y] }) } : null;
+  const up = u ? { pic: u.pic, glyph: u.glyph, text: `${u.name}: ${small1(u.what)}, +${n(u.gain)} Power`, label: u.kind === "build" ? "Depot" : "Open", share: u.gain / Math.max(1, power(s, app.hall)), go: () => (u.kind === "build" ? open(app, u) : look("item", u.id)) } : null, b = bestStep(app, run.level, { weld, up }); if (!b) return null;
+  return h("button.helprow", { onclick: b.go, "aria-label": `What helps most now: ${b.text}. ${b.label}` }, b === weld ? (other ? gunArt(buildOf(other), 44) : part(junk!, 44)) : plate(b.pic, 48, b === up ? u!.tier : 0, b.glyph), h("span.grow", null, h("small", null, "What helps most now"), h("b", null, b.text)), h("span.hr-go", null, b.label, ic("next", 18)));
 }
 /** The one thing at home that would help most on the next ride and can be done now: a weld, someone to bring, or an upgrade. */
 function helpRow(app: App, look: (id: ScreenId, arg?: unknown) => void, head = "Before you ride again"): HTMLElement | null {
@@ -376,13 +366,13 @@ const FIRST_CARDS: { id: string; pic: string; glyph: string; head: string; text:
 export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: () => void, won?: Prize, leave?: string, practice = false): void {
   const s = app.save, who = run.equal ? s.ringer : run.ringer, lv = levelFromXp(s.ringerXp[who]), down = run.over === "down", clear = run.over === "cleared", say = (name: string, quick: boolean, o?: { vol?: number; rate?: number; delay?: number }) => { if (!quick) app.sound?.(name, o); };
   const words = isMode(run.mode) && (clear || run.played.at(-1)?.result.died) ? (clear ? MODES[run.mode].won : MODES[run.mode].lost) : clear ? (run.mode === "night" ? "The night is over" : run.stops > 1 ? "Line clear" : "Stop clear") : run.over === "home" ? "Home safe" : run.played.at(-1)?.result.died === false ? "You left the zone" : "You went down";
-  const name = `${MODE_NAME[run.mode]}${run.mode === "line" ? ` ${run.level}` : run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`, cleared = run.played.filter((p) => p.result.cleared).length;
+  const name = run.mode === "line" ? lineName(run.level) : `${MODE_NAME[run.mode]}${run.mode === "deep" ? `, depth ${run.level - 30}` : ""}`, cleared = run.played.filter((p) => p.result.cleared).length;
   const steps: Step[] = [], top = x.ranks?.[x.ranks.length - 1], add = <T extends HTMLElement>(el: T, wait: number, show?: Step["show"]): T => { steps.push({ el, wait, show }); return el; };
   const redo: (() => void)[] = [], again = () => { const p = power(s, app.hall); plus.hidden = p <= x.power.before; plus.textContent = `+${n(p - x.power.before)}`; if (p !== shown) countUp(pwEl, shown, p); shown = p; seen.set(s.id, p); redo.forEach((f) => f()); }, look = (id: ScreenId, arg?: unknown) => sheetOver(el, app, (_, a) => a.go(id, arg), again);
 
   const banner = add(h("header.result", { class: down ? "lost" : "won" }, h("div.blind", null, h("h1", null, words), h("p", null, `${practice ? "Practice. " : ""}${name}${run.stops > 1 ? `. ${cleared} of ${run.stops} stops` : ""}`))), 330);
   const pts = h("b.big", null, n(x.score)), score = add(h("div.score", null, pts, h("span.cap", null, "points"), x.best && h("span.stamp.best", null, "Best yet"), mark("word:score")), 560, () => countUp(pts, 0, x.score, { ms: 650 }));
-  const from = partsRow(run), feats = featsRow(run); if (from) add(from, 160); if (feats) add(feats, 160);
+  const plate1 = down && !isMode(run.mode) ? fallPlate(app, run) : null, from = plate1 ? null : partsRow(run), feats = plate1 ? null : featsRow(run); if (from) add(from, 160); if (feats) add(feats, 160);
 
   // experience: the bar fills to its end, the number rolls, and the next level starts from nothing
   let shown = x.power.after; const pwEl = h("b.big", null, n(shown)), plus = h("span.plus", null, `+${n(x.power.after - x.power.before)}`); plus.hidden = x.power.after <= x.power.before;
@@ -398,9 +388,10 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const strength = add(h("div.panel.fr-screws.gain", null, h("div.r", null, art("power", 62, "damage"), h("div.grow", null, h("span.cap", null, "Power"), h("div.r", null, pwEl, plus))), h("div.r.lvl", null, face(who, 44), h("div.grow", null, h("div.r", null, lvEl, lvUp, h("span.right", null, `+${n(x.xp)} xp`)), lvBar))), 300 + legs.length * LEG, (quick) => { const a = countUp(pwEl, x.power.before, x.power.after), b = climb(quick); return () => { a(); b(); }; });
   seen.set(s.id, x.power.after);
 
-  const openedLine = clear && run.mode === "line" && x.opened.some((t) => t === `Line ${run.level + 1} is open`) ? railway(run.level) : null; if (openedLine) add(openedLine.el, 900, (quick) => { say("tramarrive", quick, { vol: 0.5 }); const e = openedLine.light(); if (quick) e(); return e; });
+  const openedLine = clear && run.mode === "line" && x.opened.some((t) => t === `Line ${run.level + 1} is open`) ? railway(s, run.level) : null; if (openedLine) add(openedLine.el, 900, (quick) => { say("tramarrive", quick, { vol: 0.5 }); const e = openedLine.light(); if (quick) e(); return e; });
   for (const id of x.lords ?? []) { const l = LOOK[`lord_${id}`]; add(h("div.panel.fr-screws.lordwon", { style: `--tint:${l.tint}`, role: "status" }, art(`ringer_lord_${id}`, 132, "star"), h("div.grow", null, h("span.cap", null, "Earned, never sold"), h("h2", null, `${l.name} is yours`), h("p.small", null, `${EARN[l.earn!].text}. Done. The armor, the arms, the bell and the car, for every Ringer you have.`), h("button.side", { onclick: () => look("store", l.id) }, ic("star", 20), "Look at it"))), 1100, (quick) => { say("peal_full", quick); return () => {}; }); }
-  const kept = down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear is yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), h("div.panel.fr-dark.tip1", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label)), t.go ? null : helpRow(app, look)), 300); })() : null;
+  const kept = plate1 ? add(h("div.lesson", null, plate1, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear is yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), afterFall(app, run, look)), 300) : down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear is yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), h("div.panel.fr-dark.tip1", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label)), t.go ? null : helpRow(app, look)), 300); })() : null;
+  if (plate1 && kept) { const i = steps.findIndex((q) => q.el === kept), [q] = steps.splice(i, 1); steps.splice(steps.findIndex((o) => o.el === strength), 0, q); } // why it ended comes before the sums
   // what the ride brought home for good: guns, junk and people. After a fall, what stayed behind
   const mateOut = x.mate && (x.mate.up || x.mate.person.hurt) ? x.mate : null, weakNow = () => weakHand(s), MOST = 3;
   const keepGun = (g: Haul["guns"][number]) => {
@@ -428,6 +419,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
     return add(h("div.fr-ticket-gold.news", null, art(t.startsWith("Guilds") ? "guildhall" : t.includes("Deep") || t.startsWith("Depth") ? "mode_deep" : "mode_line", 64, t.startsWith("Guilds") ? "guild" : "tram"), h("b", null, t)), 230); });
   if (x.opened.includes("Line 2 is open")) news.push(add(h("div.fr-ticket-gold.news", null, art("tab_boards", 64, "trophy"), h("div.grow", null, h("b", null, "Boards and contests are open"), h("p.small", null, "The Daily Bell is the same street for everyone."))), 230));
   const rank = top && add(h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${top.name}`), rankPays(rankPay(x.ranks)))), 300, (quick) => say("rally", quick, { vol: 0.6 }));
+  const mk = x.won ? add(marksWon(s, x.won), 320, (quick) => say("objective", quick, { vol: 0.6 })) : null;
   const paid = x.mode && add(sidePaid(x.mode), 420, (quick) => say("chime", quick, { vol: 0.7 }));
   const prize = won && add(h("div.fr-ticket-gold.news", null, art("marks", 64, "marks"), h("div.grow", null, h("b", null, `${n(won.marks)} marks won`), won.why.map((t) => h("p.small", null, t)), won.titles.map((t) => h("p.small", null, `New title: ${TITLES[t].name}`)))), 300);
   // small things earned, side by side
@@ -473,7 +465,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
 
   const card1 = s.stats.runs <= 6 && !leave ? FIRST_CARDS.find((c) => app.once?.(`card:${c.id}`)) : undefined, first1 = card1 && add(h("div.fr-ticket.news.newgad.first1", null, art(card1.pic, 56, card1.glyph), h("div.grow", null, h("b", null, card1.head), h("p.small", null, card1.text)), h("div.gadfoot", null, h("button.side", { onclick: () => look(card1.go, card1.arg), "aria-label": `${card1.head}. ${card1.label}` }, card1.label))), 200);
   const next = onward(app, run, done, leave), again1 = practice && (run.mode === "daily" || run.mode === "weekly" || run.mode === "night") ? { mode: run.mode } : null;
-  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, from, feats, strength, openedLine?.el, rank, gone, kept, nextUp, news, prize, paid, keptBox, earned.length > 0 && h("div.earns", null, earned),
+  const el = screen(root, app, { cls: "see ride-haul" }, banner, score, from, feats, plate1 && kept, strength, openedLine?.el, mk, rank, gone, plate1 ? null : kept, nextUp, news, prize, paid, keptBox, earned.length > 0 && h("div.earns", null, earned),
     loot.length > 0 && h("div.wearrow", null, bestBtn), loot.length > 0 && h("div.loots", { class: loot.length === 4 ? "k3" : "" }, loot), loot.length > 0 && x.pity < 8 && h("p.pity", null, `Better gear is certain within ${8 - x.pity} more ${8 - x.pity === 1 ? "stop" : "stops"}`),
     learn.length > 0 && h("div.learns", { role: "group", "aria-label": "New materials" }, learn), stuff.length > 0 && h("div.piles", null, stuff), jobs.length > 0 && [h("h2", null, "Contracts done"), jobs], first1,
     h("div.leave", null, again1 && h("button.side", { onclick: () => app.play(again1, true) }, ic("replay", 20), "Practice again"), !leave && h("button.side.quiet1", { onclick: done }, "Home"), h("button.main", { class: leave ? "" : "go", onclick: next.go, "aria-label": next.again ? `${next.words}: ${small1(next.again)}` : undefined }, !leave && ic(next.again ? "replay" : "tram", 26), next.again ? h("span.hb-two", null, h("b", null, next.words), h("small", null, next.again)) : next.words)));

@@ -108,10 +108,17 @@
 @media (min-aspect-ratio: 1/1) and (min-width: 600px) {
   .scr.mk, .scr.sl { padding-bottom: 12px; } .scr.see .mk-window { flex: 0 0 auto; min-height: 0; } .scr.see .mk-window > .air { display: none; } .scr.see .mk-lights { display: none; } .scr.see .mk-faces { position: static; flex: 1; min-width: 0; padding: 6px 5px; gap: 3px; -webkit-mask: none; mask: none; } .scr.see .mk-faces .plate { flex: 1 1 0; width: auto; min-width: 44px; max-width: 58px; height: 52px; } .scr.see .mk-purse { position: fixed; right: 18px; top: 16px; } .scr .mk-tabs button { flex: 1 1 0; min-width: 0; } .scr.see .mk-prev, .scr.see .mk-next { position: static; margin: 6px 12px; } .scr.see .mk-window:has(.mk-prev) { justify-content: space-between; } .scr .mk-band { position: static; padding: 8px 0; flex: 1; } .scr .wd-name { position: static; transform: none; margin: 4px 12px 8px; } .mk-rack { flex: 0 1 auto; } .scr.mk .mk-counter { margin-top: 4px; }
 }
+/* room for every tab in one row, and for the set beside it */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) { .scr.see.s-wardrobe:not(.none) > .mk-window { flex: none; } }
+@media (min-aspect-ratio: 1/1) and (min-width: 860px) { .scr.see.s-store:not(.home) .mk-tabs button { flex: 1 0 auto; padding-left: 6px; padding-right: 6px; white-space: nowrap; } .scr.see.s-store .mk-faces { flex: 1; } }
+@media (min-aspect-ratio: 1/1) and (min-width: 1100px) { .scr.see.s-store:not(.home) { max-width: 620px; } .scr.see.s-wardrobe:not(.home) { max-width: 540px; } }
 /* a phone on its side: shelves on the left, the window over its counter on the right */
 @media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 500px) {
   .scr.see.s-store:not(.home) { max-width: none; margin-right: 0; width: calc(100% - 90px); height: 100%; padding-bottom: 6px; padding-right: 330px; position: relative; } .scr.s-store .mk-tabs { margin-top: 0; } .scr.s-store .mk-rack { flex: 1 1 0; }
   .scr.see.s-store > .mk-window { position: absolute; right: 0; top: 0; width: 326px; bottom: 152px; min-height: 0; } .scr.see.s-store > .mk-counter { position: absolute; right: 8px; bottom: 8px; width: 310px; min-height: 138px; margin: 0; } .scr.see.s-store .mk-faces { position: absolute; padding: 4px 12px; gap: 6px; } .scr.see.s-store .mk-faces .plate { flex: none; width: 50px; height: 50px; } .scr.see.s-store .mk-purse { position: absolute; right: 10px; top: 8px; margin: 0; }
   .s-store .mk-tpic { display: none; } .scr.s-store .mk-tabs button { min-height: 46px; padding-top: 10px; } .scr.s-store .mk-tabs button.sel { min-height: 54px; padding-top: 14px; } .scr .mk-faces .plate { width: 50px; height: 50px; } .scr .mk-faces .plate img { width: 44px; height: 44px; }
+  /* tabs keep their words whole and slide; clothes on the left, whoever wears them on the right */
+  .scr.see.s-store .mk-tabs button { flex: 1 0 auto; padding-left: 9px; padding-right: 9px; white-space: nowrap; }
+  .scr.see.s-wardrobe:not(.home):not(.none) { max-width: 440px; height: 100%; min-height: 0; padding-bottom: 6px; } .scr.see.s-wardrobe:not(.none) .mk-window { flex: none; } .scr.see.s-wardrobe:not(.none) .mk-rack { flex: 1 1 0; min-height: 0; } .scr .wd-rack h2 { margin: 6px 8px 6px; }
 }
 .still .mk-reel i.go, .still .np-neon .flick { animation: none !important; } @media (prefers-reduced-motion: reduce) { .np-neon .flick { animation: none !important; } }

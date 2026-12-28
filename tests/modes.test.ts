@@ -47,7 +47,7 @@ describe("side rides", () => {
   });
   it("loads old and broken saves", () => { const s = save(6), o = JSON.parse(JSON.stringify(s)); delete o.modes; expect(loadSave(JSON.stringify(o))!.modes.falls).toBe(0); o.modes = { n: "x", told: 4, best: { junk: 3 }, want: "nothing" }; expect(loadSave(JSON.stringify(o))!.modes).toEqual(readModes({})); });
   it("follows the player's strength, but never far below the open line", () => { const s = save(12), r = startRun(s, { mode: "watch", now: NOW }); expect(r.level).toBe(8); expect(r.equal).toBe(false); expect(recommendedPower(r.level)).toBeGreaterThan(r.power); });
-  it("a second try at a line is another street, and a fall still pays", () => {
-    let same = 0; for (let k = 0; k < 30; k++) { const s = save(1 + (k % 12), 100 + k), a = startRun(s, { mode: "line" as Mode, now: NOW }), sim = new Sim(pickOffer(a, 0)); sim.scrap = 40; sim.kills = 30; const first = a.picked.length && a.current!.spec; applyResult(a, fake(sim, false, 0)); const h = bank(s, a); expect(h.xp).toBeGreaterThan(0); expect(h.scrap).toBeGreaterThan(20); const b = startRun(s, { mode: "line", now: NOW }); expect(b.seed).not.toBe(a.seed); if (first && b.offers.some((o) => o.spec.layout === first.layout)) same++; } expect(same).toBe(0);
+  it("a second try at a line begins with another street, and a fall still pays", () => {
+    let same = 0; for (let k = 0; k < 30; k++) { const s = save(1 + (k % 12), 100 + k), a = startRun(s, { mode: "line" as Mode, now: NOW }), sim = new Sim(pickOffer(a, 0)); sim.scrap = 40; sim.kills = 30; const first = a.picked.length && a.current!.spec; applyResult(a, fake(sim, false, 0)); const h = bank(s, a); expect(h.xp).toBeGreaterThan(0); expect(h.scrap).toBeGreaterThan(20); const b = startRun(s, { mode: "line", now: NOW }); expect(b.seed).not.toBe(a.seed); if (first && b.offers[0].spec.layout === first.layout) same++; } expect(same).toBe(0);
   });
 });

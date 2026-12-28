@@ -1,4 +1,5 @@
 /** 180 days of three players, with an estimated win model. Run: npx vite-node tools/power_sim.ts run */
+import { bossOf } from "../src/core/lines";
 import type { ZoneResult } from "../src/core/contract";
 import { bookBonus, EVENT_IDS, stampsHeld, takeStamps } from "../src/core/book";
 import { FOE_LINE, type FoeId } from "../src/core/data";
@@ -8,18 +9,20 @@ import { Act, bestUpgrade, computeStats, DEPOT, depotCost, helperSlots, HELPERS,
 import { applyResult, bank, pickOffer, rideHome, startRun, type Run } from "../src/core/route";
 import { hallLevel, hallBonus, newGuild, ROOM_IDS, upgradeRoom, roomCost, donate, startWeek, type Guild } from "../src/core/guild";
 import { attackValue, guardValue, levelCap, levelCost, SLOT_IDS, tierCost } from "../src/core/gear";
+import { isWall } from "../src/core/climb";
 import { Rng } from "../src/core/rng";
 
-/** measured with tools/balance.ts: an average player clears about 6 lines in 10 at even Power, 1 in 12 at 0.7, 9 in 10 at 1.4 */
-const LINE_AT_EVEN = 0.58, SLOPE = 6.5, ZONE_MIN = 4;
+/** Chance to finish a whole line at even Power, for an average player: tools/lines.ts, 180 rides, pooled into lines 1 to 6, 7 to 14, 16 to 29 and the walls, for six rides a line are too few to stand alone. The slope is from tools/balance.ts. Between two lines given here it runs straight */
+const EVEN: [number, number][] = [[1, 0.83], [6, 0.83], [7, 0.38], [14, 0.38], [16, 0.26], [30, 0.26]], WALL_EVEN = 0.21, SLOPE = 6.5, ZONE_MIN = 4;
+const evenAt = (line: number) => { if (isWall(line)) return WALL_EVEN; const l = Math.min(30, line); let i = 0; while (i < EVEN.length - 2 && EVEN[i + 1][0] <= l) i++; const [a, p] = EVEN[i], [b, q] = EVEN[i + 1]; return p + ((q - p) * (l - a)) / (b - a); };
 /** chance to clear a full line at Power ratio r, spread over four stops */
-const lineChance = (r: number, skill: number) => 1 / (1 + Math.exp(-(Math.log(LINE_AT_EVEN / (1 - LINE_AT_EVEN)) + SLOPE * Math.log(r) + skill)));
+const lineChance = (r: number, skill: number, line: number) => { const e = evenAt(line); return 1 / (1 + Math.exp(-(Math.log(e / (1 - e)) + SLOPE * Math.log(r) + skill))); };
 /** what falls in a zone and how often, measured with the human-like bots of balance.ts */
 const SHARE: [FoeId, number][] = [["drifter", 0.78], ["skitter", 0.14], ["blister", 0.03], ["crier", 0.012], ["listener", 0.008], ["gob", 0.007], ["echo", 0.006], ["mender", 0.005], ["slab", 0.003], ["low", 0.0015]];
 /** the things only the field book counts. It has its own dice, so the climb is the same with and without them */
 function met(g: Rng, r: ZoneResult, run: Run): ZoneResult {
   const spec = run.current!.spec; for (const [k, n] of SHARE) if ((FOE_LINE[k] ?? 0) <= spec.line) r.killsBy[k] = Math.round(r.kills * n * g.range(0.6, 1.4));
-  if (r.cleared && spec.job === "boss") r.killsBy[(["haulback", "choir", "lamplighter", "sexton"] as FoeId[])[spec.seed % 4]] = 1; if (r.cleared && spec.job === "hunt") r.killsBy.marked = 1; if (r.cleared && spec.job === "nest") r.killsBy.nest = 3;
+  if (r.cleared && spec.job === "boss") r.killsBy[bossOf(spec)] = 1; if (r.cleared && spec.job === "hunt") r.killsBy.marked = 1; if (r.cleared && spec.job === "nest") r.killsBy.nest = 3;
   r.finds = [...run.finds]; const fam = g.pick(Object.keys(FAMILIES) as (keyof typeof FAMILIES)[]); for (let i = 0; i < 3; i++) { const lean = FINDS.filter((f) => f.fam === fam || familyCount(r.finds, f.fam) > 1), f = g.pick(g.chance(0.45) ? lean : FINDS); if (r.finds.filter((x) => x === f.id).length < f.max) r.finds.push(f.id); }
   r.street = []; for (let i = 0; i < 2; i++) if (spec.line > 1 && g.chance(0.25)) r.street.push(g.pick(EVENT_IDS)); return r;
 }
@@ -92,9 +95,9 @@ export function simulate(kind: string, minutes: number, skill: number, guildSize
       const deep = s.lineOpen > 30; const top = deep ? 30 + s.deepest + 1 : s.lineOpen;
       let level = top;
       // step back when far too weak, as a person would
-      while (level > 1 && lineChance(pw / recommendedPower(level), skill) < 0.27) level--;
+      while (level > 1 && lineChance(pw / recommendedPower(level), skill, level) < (isWall(level) ? 0.12 : 0.27)) level--;
       const run = startRun(s, { mode: level > 30 ? "deep" : "line", level, now, hall, seed: g.u32() });
-      const each = Math.sqrt(Math.sqrt(lineChance(pw / recommendedPower(level), skill)));
+      const each = Math.sqrt(Math.sqrt(lineChance(pw / recommendedPower(level), skill, level)));
       while (!run.over && left > 0) {
         pickOffer(run, g.int(0, run.offers.length - 1));
         const ok = g.chance(each);

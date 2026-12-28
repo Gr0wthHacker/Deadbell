@@ -77,7 +77,7 @@ describe("a player can always finish the job", () => {
   it("a load dropped on the battery leaves it within reach", () => {
     let n = 0;
     for (let k = 0; k < 40 && n < 3; k++) {
-      const s = new Sim(setup(900 + k, "cell", [], {}, 8, "port")), h = s.haz.find((q) => q.k === "crane"), cell = s.sites.find((q) => q.k === "cell")!; if (!h) continue; n++;
+      const s = new Sim(setup(900 + k, "cell", [], {}, 12, "port")), h = s.haz.find((q) => q.k === "crane"), cell = s.sites.find((q) => q.k === "cell")!; if (!h) continue; n++;
       cell.x = h.x; cell.y = h.y; s.hurtHaz(h, 999, 0); for (let i = 0; i < 40; i++) { quiet(s); s.step(NO_INPUT); }
       expect(h.st).toBe(2); expect(s.solid[s.cell(cell.x, cell.y)]).toBe(0); expect(s.playerField[s.cell(cell.x, cell.y)]).toBeLessThan(65535);
     }

@@ -209,7 +209,7 @@ def reduce_mesh(v, f, tris, smooth=1):
 
 # ------------------------------------------------------------------ character
 # what a part is made of: src/render/crowd.ts gives each its own weave, grain or shine
-KIND = dict(plain=0, skin=1, cloth=2, knit=3, leather=4, hair=5, metal=6, fur=7, flesh=8, glass=9)
+KIND = dict(plain=0, skin=1, cloth=2, knit=3, leather=4, hair=5, metal=6, fur=7, flesh=8, glass=9, veil=10)
 
 
 class Char:

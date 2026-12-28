@@ -31,12 +31,12 @@ describe("audio files", () => {
     for (const p of ["oldtown", "rows", "port", "switchyard", "pinewood", "galleria", "rain", "blizzard", "spores"]) expect(bank.amb[p], p).toBeTruthy();
     for (const m of ["title", "zone_drone", "zone_pulse", "zone_perc", "zone_full", "boss", "draft", "victory", "defeat"]) expect(bank.music[m], m).toBeTruthy();
   });
-  it("points only at files that exist, and stays under 6 MB", () => {
+  it("points only at files that exist, and stays under 7 MB", () => {
     const files = new Set<string>();
     for (const g of ["sfx", "amb", "music"]) for (const v of Object.values(bank[g]) as [string][]) files.add(v[0]);
     let total = 0;
     for (const f of files) { expect(existsSync(join(DIR, f)), f).toBe(true); total += statSync(join(DIR, f)).size; }
-    expect(total).toBeLessThan(6_000_000);
+    expect(total).toBeLessThan(7_000_000);
   });
   it("keeps the zone layers the same length", () => {
     const d = ["zone_drone", "zone_pulse", "zone_perc", "zone_full"].map((n) => bank.music[n][2]);

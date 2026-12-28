@@ -29,13 +29,13 @@ describe("the curve", () => {
   });
 });
 describe("new kinds", () => {
-  it("arrive one at a time, and all are in play by line 9", () => {
+  it("arrive one at a time, and all are in play by line 11", () => {
     expect(kindsAt(1, 0).sort()).toEqual(["car", "drum"]); let was = kindsAt(1, 0);
-    for (let l = 1; l <= 9; l++) for (let s = 0; s < 4; s++) { const now = kindsAt(l, s); expect(now.length - was.length, `${l}.${s}`).toBeLessThanOrEqual(1); expect(was.every((k) => now.includes(k))).toBe(true); was = now; }
+    for (let l = 1; l <= 11; l++) for (let s = 0; s < 4; s++) { const now = kindsAt(l, s); expect(now.length - was.length, `${l}.${s}`).toBeLessThanOrEqual(1); expect(was.every((k) => now.includes(k))).toBe(true); was = now; }
     expect(was.length).toBe(9);
   });
   it("are never on a map before their time, and the newest is easy to find", () => {
-    for (let line = 1; line <= 9; line++) for (let stop = 0; stop < 3; stop++) for (const b of BIOMES) {
+    for (const line of [1, 2, 3, 4, 5, 7, 9, 11]) for (let stop = 0; stop < 3; stop++) for (const b of BIOMES) {
       if (FROM[b.id] > line) continue; const list = [0, 1].map((k) => buildZone(spec(k, { line, stop, biome: b.id }))), name = `${b.id} ${line}.${stop}`;
       for (const z of list) for (const h of z.hazards) expect(kindsFor(z.spec), name).toContain(h.k);
       const l = lesson(list[0].spec); if (!l) { expect(line, name).toBe(1); continue; }

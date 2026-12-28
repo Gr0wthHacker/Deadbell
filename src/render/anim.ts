@@ -1,6 +1,8 @@
 /** Character animation. Clips are written as code over a 17-bone body, solved with forward
  *  kinematics on each mesh's own joints, and stored as bone matrices in one texture. */
 import * as THREE from "three";
+import * as BA from "./bossanim";
+import { LATE_ACT, moth, type Act } from "./anim_late";
 
 export const BONES = 17;
 const TAU = Math.PI * 2;
@@ -11,7 +13,11 @@ export type ClipName =
   | "idle" | "creep" | "run" | "dash" | "aim" | "throw" | "takedown" | "hurt" | "fall" | "fallf" | "walk" | "rush" | "windup" | "strike"
   | "crawl" | "scream" | "spit" | "sway" | "burn" | "stagger" | "charge" | "carry" | "work" | "sit"
   // how the odd guns are held: at the hip, behind a shield, in the crook of the arm; and their own strokes
-  | "hip" | "shield" | "cradle" | "shove" | "swing" | "swingb" | "place";
+  | "hip" | "shield" | "cradle" | "shove" | "swing" | "swingb" | "place"
+  // the later ones: pulling a line in, near boiling, stepping over a wall, lowering the brass over a lamp
+  | "haul" | "boil" | "over" | "snuff"
+  // the late bosses, see bossanim.ts
+  | "rise" | "cast" | "bow" | "reel" | "brk" | "bfall";
 interface ClipDef { dur: number; fps: number; loop: boolean }
 export const CLIPS: Record<ClipName, ClipDef> = {
   idle: { dur: 2.4, fps: 15, loop: true }, creep: { dur: 1.0, fps: 30, loop: true }, run: { dur: 0.62, fps: 30, loop: true },
@@ -23,6 +29,8 @@ export const CLIPS: Record<ClipName, ClipDef> = {
   burn: { dur: 0.7, fps: 24, loop: true }, stagger: { dur: 0.7, fps: 24, loop: false }, charge: { dur: 0.5, fps: 30, loop: true },
   carry: { dur: 1.6, fps: 15, loop: true }, work: { dur: 1.0, fps: 24, loop: true }, sit: { dur: 3.0, fps: 12, loop: true },
   hip: { dur: 1.6, fps: 10, loop: true }, shield: { dur: 1.6, fps: 10, loop: true }, cradle: { dur: 1.6, fps: 10, loop: true }, shove: { dur: 0.36, fps: 30, loop: false }, swing: { dur: 0.42, fps: 30, loop: false }, swingb: { dur: 0.42, fps: 30, loop: false }, place: { dur: 0.45, fps: 30, loop: false },
+  haul: { dur: 0.9, fps: 24, loop: true }, boil: { dur: 0.4, fps: 30, loop: true }, over: { dur: 1.3, fps: 24, loop: true }, snuff: { dur: 1.1, fps: 20, loop: false },
+  rise: { dur: 1.8, fps: 24, loop: false }, cast: { dur: 1.0, fps: 30, loop: false }, bow: { dur: 0.6, fps: 24, loop: false }, reel: { dur: 2.0, fps: 15, loop: true }, brk: { dur: 0.95, fps: 24, loop: false }, bfall: { dur: 2.4, fps: 24, loop: false },
 };
 const HUMAN: ClipName[] = ["idle", "creep", "run", "dash", "aim", "throw", "takedown", "hurt", "fall", "stagger", "carry", "work", "sit", "hip", "shield", "cradle", "shove", "swing", "swingb", "place"];
 const FOE: ClipName[] = ["idle", "walk", "rush", "windup", "strike", "hurt", "fall", "fallf", "sway", "burn", "stagger"];
@@ -30,12 +38,14 @@ const ALIAS: Partial<Record<ClipName, ClipName[]>> = {
   creep: ["walk"], run: ["rush", "walk"], dash: ["rush"], aim: ["idle"], throw: ["strike"], takedown: ["strike"], carry: ["idle"], work: ["strike", "idle"],
   sit: ["idle"], walk: ["creep", "crawl"], rush: ["run", "crawl"], windup: ["throw"], strike: ["throw"], crawl: ["walk", "creep"], scream: ["windup", "hurt"], spit: ["windup", "hurt"],
   sway: ["idle"], burn: ["stagger"], charge: ["rush", "run"], fallf: ["fall"], stagger: ["hurt"],
-  hip: ["aim"], shield: ["aim"], cradle: ["aim"], shove: ["strike"], swing: ["strike"], swingb: ["strike"], place: ["strike"],
+  hip: ["aim"], shield: ["aim"], cradle: ["aim"], shove: ["strike"], swing: ["strike"], swingb: ["strike"], place: ["strike"], haul: ["strike"], boil: ["stagger"], over: ["walk"], snuff: ["windup"],
+  rise: ["scream", "windup"], cast: ["scream", "windup"], bow: ["windup"], reel: ["stagger", "sway"], brk: ["stagger", "hurt"], bfall: ["fall"],
 };
 
 /** How one body carries itself. Angles in radians. */
-interface Style {
-  kind?: "human" | "foe" | "crawl" | "choir" | "dog";
+export interface Style {
+  /** moves it itself and returns true, or leaves the clip to the usual body */ play?: BA.Play; /** what each bone hangs from, when that is not a person */ tree?: number[]; /** its feet do not stand on the ground */ free?: boolean;
+  /** changes a clip once the common part is set */ act?: Act; /** how high one leg can hop, in hip heights */ hop?: number; kind?: "human" | "foe" | "crawl" | "choir" | "dog" | "moth";
   hunch: number; head: number; headRoll: number; armF: [number, number]; armOut: number; elbow: [number, number];
   limp: number; lurch: number; twitch: number; stride: number; heavy: number; /** 0 loose knees to 1 locked */ stiff: number; extra?: ClipName[]; pole?: boolean;
   /** knee lift, 1 is usual */ high: number; /** how far each arm swings behind the body's own motion */ dangle: [number, number]; /** how loosely the head hangs and follows late, radians */ loll: number;
@@ -76,17 +86,31 @@ export const STYLES: Record<string, Style> = {
   low: S({ kind: "crawl", hunch: 0.1, twitch: 0.3, extra: ["crawl"] }),
   echo: S({ hunch: 0.3, headRoll: 0.6, armF: [0.3, 0.7], elbow: [0.6, 1.1], limp: 0.4, twitch: 0.7, dangle: [1.2, 0.5], loll: 0.2, tic: 0.7, extra: ["scream"] }),
   mender: S({ hunch: 0.75, head: -0.55, armF: [0.55, 0.7], armOut: 0.0, elbow: [1.3, 1.5], limp: 0.3, lurch: 0.08, stride: 0.72, low: 0.12, dangle: [0.3, 0.3], loll: 0.12, extra: ["scream"] }),
+  waxer: S({ hunch: 0.1, head: 0.04, armF: [0.55, 0.42], armOut: 0.08, elbow: [0.75, 0.6], lurch: 0.09, stiff: 0.6, stride: 0.82, roll: 0.08, dangle: [0.25, 0.25], loll: 0.02, heavy: 0.2, act: LATE_ACT.waxer }),
+  wether: S({ hunch: -0.08, head: 0.02, armF: [0.2, 0.2], armOut: 0.12, elbow: [0.7, 0.7], lurch: 0.05, stride: 0.95, high: 1.2, heavy: 0.3, dangle: [0.4, 0.4], loll: 0.05, act: LATE_ACT.wether, extra: ["scream"] }),
+  tether: S({ hunch: 0.16, head: -0.05, armF: [0.15, 0.2], armOut: -0.02, elbow: [0.2, 0.25], lurch: 0.12, stride: 0.95, dangle: [1.25, 1.1], loll: 0.12, limp: 0.12, act: LATE_ACT.tether, extra: ["haul"] }),
+  kettle: S({ hunch: 0.02, head: 0.08, armF: [0.3, 0.3], armOut: 0.3, elbow: [0.85, 0.85], lurch: 0.12, heavy: 0.7, stride: 0.7, roll: 0.15, low: 0.04, dangle: [0.5, 0.5], loll: 0.06, act: LATE_ACT.kettle, extra: ["boil"] }),
+  stilt: S({ hunch: 0.62, head: -0.12, armF: [0.55, 0.5], armOut: 0.05, elbow: [0.45, 0.5], lurch: 0.05, stiff: 0.45, stride: 0.72, high: 1.1, roll: 0.03, dangle: [0.8, 0.8], loll: 0.14, act: LATE_ACT.stilt, extra: ["over"] }),
+  moth: S({ kind: "moth" }),
+  halves: S({ hunch: 0.16, head: -0.1, headRoll: 0.12, armF: [0.95, 0.35], elbow: [0.35, 0.8], limp: 0.4, lurch: 0.2, roll: 0.06, dangle: [0.6, 1.3], loll: 0.2, tic: 0.4, act: LATE_ACT.halves }),
+  half_a: S({ hunch: 0.25, head: -0.1, armF: [0.6, 0.6], elbow: [0.4, 0.4], lurch: 0.1, dangle: [1, 1], loll: 0.25, hop: 0.2, act: LATE_ACT.half_a }), half_b: S({ hunch: 0.25, head: -0.1, armF: [0.6, 0.6], elbow: [0.4, 0.4], lurch: 0.1, dangle: [1, 1], loll: 0.25, hop: 0.2, act: LATE_ACT.half_b }),
+  snuffer: S({ hunch: 0.2, head: 0.1, armF: [0.95, 0.12], armOut: -0.02, elbow: [0.5, 0.15], lurch: 0.04, stride: 0.6, high: 0.5, dangle: [0.3, 0.4], loll: 0.05, act: LATE_ACT.snuffer, extra: ["snuff"] }),
   sexton: S({ hunch: 0.32, head: -0.1, armF: [0.3, 0.45], armOut: 0.05, elbow: [0.5, 0.75], limp: 0.15, lurch: 0.14, heavy: 1, stride: 0.95, roll: 0.06, dangle: [0.8, 0.5], loll: 0.1, extra: ["scream"] }),
   haulback: S({ hunch: 0.55, head: -0.4, armF: [0.35, 0.35], armOut: 0.25, elbow: [0.55, 0.55], lurch: 0.16, heavy: 1, stride: 0.8, roll: 0.1, dangle: [0.9, 0.9], loll: 0.08, extra: ["charge", "scream"] }),
   choir: S({ kind: "choir", hunch: 0.05, lurch: 0.1, heavy: 0.6, stride: 0.5, extra: ["scream"] }),
   lamplighter: S({ hunch: 0.3, head: -0.1, armF: [0.15, 0.95], armOut: -0.1, elbow: [0.3, 1.1], limp: 0.1, lurch: 0.08, stride: 0.95, stiff: 0.35, dangle: [1.1, 0.12], loll: 0.14, extra: ["scream"], pole: true }),
   marked: S({ hunch: 0.45, head: -0.3, armF: [0.35, 0.35], armOut: 0.2, elbow: [0.8, 0.8], lurch: 0.14, heavy: 0.5, stride: 1.1, dangle: [0.9, 0.9], loll: 0.12, tic: 0.3, extra: ["scream"] }),
+  postmaster: S({ play: BA.postmaster, hunch: 0.78, head: 0.1, armF: [0.35, 0.3], armOut: 0.12, elbow: [0.6, 0.45], limp: 0.2, lurch: 0.12, heavy: 1, stride: 0.85, roll: 0.09, dangle: [0.5, 0.35], loll: 0.1 }),
+  diver: S({ play: BA.diver, hunch: 0.26, head: 0.05, armF: [0.3, 0.35], armOut: 0.14, elbow: [0.45, 0.3], limp: 0.15, lurch: 0.12, heavy: 1, stride: 0.75, roll: 0.13, dangle: [0.6, 1.0], loll: 0.06 }),
+  understudy: S({ play: BA.understudy, hunch: 0.02, head: 0.02, headRoll: 0.12, armF: [0.35, 0.3], armOut: 0.18, elbow: [0.9, 0.7], lurch: 0.05, stride: 1.05, high: 1.5, roll: 0.03, dangle: [0.5, 0.5], loll: 0.14, tic: 0.35, extra: ["aim"] }),
+  carousel: S({ play: BA.carousel, free: true, tree: [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 2, 11, 12, 2, 14, 15] }), ridehorse: S({ play: BA.horse, free: true, tree: [-1, 0, 0, 2, 3, 0, 5, 6, 0, 8, 9, 0, 11, 12, 0, 14, 15] }),
+  signalman: S({ play: BA.signalman, free: true, tree: [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 2, 11, 11, 2, 14, 14] }), hush: S({ play: BA.hush, free: true }),
   dog: S({ kind: "dog", hunch: 0 }), button: S({ kind: "dog", hunch: 0, extra: ["strike"] }),
 };
 const FALLBACK = S({});
 
 /** Joint angles for one frame: x, y, z per bone, plus a root shift. */
-class Pose {
+export class Pose {
   r = new Float32Array(BONES * 3); ox = 0; oy = 0; oz = 0;
   clear() { this.r.fill(0); this.ox = this.oy = this.oz = 0; }
   a(b: number, x: number, y = 0, z = 0) { const i = b * 3; this.r[i] += x; this.r[i + 1] += y; this.r[i + 2] += z; }
@@ -102,14 +126,14 @@ const key = (t: number, ks: [number, number][]) => {
 };
 
 /** relaxed stance shared by every upright clip */
-function stance(p: Pose, s: Style, k = 1) {
+export function stance(p: Pose, s: Style, k = 1) {
   p.a(SPINE, s.hunch * 0.45 * k); p.a(CHEST, s.hunch * 0.55 * k);
   p.a(NECK, -s.hunch * 0.35 * k + s.head * 0.4, 0, s.headRoll * 0.4); p.a(HEAD, -s.hunch * 0.35 * k + s.head * 0.6, 0, s.headRoll * 0.6);
   p.a(ARML, -s.armF[0], 0, s.armOut); p.a(ARMR, -s.armF[1], 0, -s.armOut);
   p.a(FOREL, -s.elbow[0]); p.a(FORER, -s.elbow[1]);
 }
 /** two legs through one cycle. amp in radians, knee lift, u in [0,1) */
-function legs(p: Pose, u: number, amp: number, knee: number, crouch: number, limp = 0, h = 1) {
+export function legs(p: Pose, u: number, amp: number, knee: number, crouch: number, limp = 0, h = 1) {
   for (let i = 0; i < 2; i++) {
     const ph = TAU * (u + i * 0.5), T = i ? THIGHR : THIGHL, K = i ? SHINR : SHINL, F = i ? FOOTR : FOOTL;
     const drag = i ? 1 - limp * 0.65 : 1, dk = i ? 1 - limp * 0.85 : 1;
@@ -394,7 +418,7 @@ function dog(p: Pose, c: ClipName, u: number) {
 
 // ------------------------------------------------------------------ solve and bake
 const G = new Float64Array(BONES * 12);
-function solve(J: number[][], p: Pose, out: Float32Array, at: number) {
+function solve(J: number[][], p: Pose, out: Float32Array, at: number, tree = PARENT) {
   for (let b = 0; b < BONES; b++) {
     const x = p.r[b * 3], y = p.r[b * 3 + 1], z = p.r[b * 3 + 2];
     const cx = cos(x), sx = sin(x), cy = cos(y), sy = sin(y), cz = cos(z), sz = sin(z);
@@ -402,7 +426,7 @@ function solve(J: number[][], p: Pose, out: Float32Array, at: number) {
     const r00 = cy * cz + sy * sx * sz, r01 = -cy * sz + sy * sx * cz, r02 = sy * cx;
     const r10 = cx * sz, r11 = cx * cz, r12 = -sx;
     const r20 = -sy * cz + cy * sx * sz, r21 = sy * sz + cy * sx * cz, r22 = cy * cx;
-    const P = PARENT[b], o = b * 12;
+    const P = tree[b], o = b * 12;
     let tx: number, ty: number, tz: number;
     if (P < 0) {
       tx = J[0][0] + p.ox; ty = J[0][1] + p.oy; tz = J[0][2] + p.oz;
@@ -428,7 +452,7 @@ function solve(J: number[][], p: Pose, out: Float32Array, at: number) {
 }
 
 /** clips where at least one foot is on the ground, with how high the body leaves it mid-stride */
-const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, hip: 0, shield: 0, cradle: 0, shove: 0, swing: 0, swingb: 0, place: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0 };
+const PLANT: Partial<Record<ClipName, number>> = { idle: 0, creep: 0, run: 0.06, rush: 0.045, charge: 0.03, dash: 0, aim: 0, throw: 0, takedown: 0, hurt: 0, hip: 0, shield: 0, cradle: 0, shove: 0, swing: 0, swingb: 0, place: 0, walk: 0, windup: 0, strike: 0, scream: 0, spit: 0, sway: 0, burn: 0.03, stagger: 0, carry: 0, work: 0, haul: 0, boil: 0.02, over: 0, snuff: 0, rise: 0, cast: 0, bow: 0, reel: 0, brk: 0 };
 /** moves the whole body so its lowest foot rests on the ground */
 function plant(J: number[][], d: Float32Array, at: number, dog: boolean, air: number) {
   let low = 9;
@@ -477,7 +501,8 @@ export const PER_ROW = 20;
 
 export function clipsFor(name: string): ClipName[] {
   const s = STYLES[name] ?? FALLBACK;
-  if (s.kind === "human") return HUMAN;
+  if (s.kind === "human") return HUMAN; if (s.play) return s.extra ? [...BA.BOSS_CLIPS, ...s.extra] : BA.BOSS_CLIPS;
+  if (s.kind === "moth") return ["idle", "walk", "rush", "windup", "strike", "hurt", "fall"];
   if (s.kind === "dog") return ["idle", "creep", "run", "sit", "hurt", "fall", ...(s.extra ?? [])];
   const base = s.kind === "crawl" ? FOE.filter((c) => c !== "walk") : FOE;
   return s.extra ? [...base, ...s.extra] : base;
@@ -503,15 +528,17 @@ export function bake(meshes: Record<string, { joints: number[][]; lie?: number }
       for (let f = 0; f < t.n; f++) {
         const u = t.loop ? f / t.n : f / (t.n - 1);
         p.clear();
-        if (s.kind === "crawl") crawler(p, c as ClipName, u, hip);
+        if (s.play?.(p, c as ClipName, u, hip, s)) { /* it moved itself */ }
+        else if (s.kind === "crawl") crawler(p, c as ClipName, u, hip);
         else if (s.kind === "choir") choir(p, c as ClipName, u, hip);
         else if (s.kind === "dog") dog(p, c as ClipName, u);
-        else upright(p, c as ClipName, u, s, hip);
+        else if (s.kind === "moth") moth(p, c as ClipName, u);
+        else { upright(p, c as ClipName, u, s, hip); s.act?.(p, c as ClipName, u, hip, { stance: (k) => stance(p, s, k), legs: (a, b, d, e) => legs(p, a, b, d, e, 0, hip), ease, bump, key }); }
         const at = (t.start + f) * BONES * 12;
-        solve(J, p, data, at); if (s.kind === "human" && OTHER[c as ClipName]) support(J, data, at, OTHER[c as ClipName]);
+        solve(J, p, data, at, s.tree); if ((s.kind === "human" || c === "aim") && OTHER[c as ClipName]) support(J, data, at, OTHER[c as ClipName]);
         const air = (s.skate && c === "run" ? 0 : PLANT[c as ClipName]) ?? (s.kind === "dog" && c === "sit" ? 0 : undefined);
         if (s.kind === "crawl") rest(J, data, at);
-        else if (air !== undefined && s.kind !== "choir") plant(J, data, at, s.kind === "dog", air * hip * sin(TAU * u) ** 2);
+        else if (air !== undefined && s.kind !== "choir" && s.kind !== "moth" && !s.free && !(s.play === BA.diver && (c === "rise" || c === "bow"))) plant(J, data, at, s.kind === "dog", s.hop && t.loop ? (c === "walk" || c === "rush" ? s.hop * hip * Math.max(0, -cos(2 * TAU * u)) : 0) : air * hip * sin(TAU * u) ** 2);
       }
     }
     // clips a mesh lacks fall back to the nearest one it has

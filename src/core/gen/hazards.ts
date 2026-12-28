@@ -13,7 +13,7 @@ export const isTrigger = (k: HazardKind) => k !== "cable" && k !== "wall";
 /** The stop each kind first turns up at. One at a time, with room to learn it before the next. */
 export const ARRIVES: { k: HazardKind; line: number; stop: number }[] = [
   { k: "drum", line: 1, stop: 0 }, { k: "car", line: 1, stop: 0 }, { k: "wall", line: 1, stop: 1 }, { k: "oil", line: 2, stop: 0 }, { k: "hydrant", line: 2, stop: 2 },
-  { k: "cable", line: 3, stop: 1 }, { k: "fall", line: 4, stop: 1 }, { k: "gas", line: 5, stop: 2 }, { k: "crane", line: 7, stop: 0 },
+  { k: "cable", line: 3, stop: 1 }, { k: "fall", line: 4, stop: 1 }, { k: "gas", line: 5, stop: 2 }, { k: "crane", line: 11, stop: 0 },
 ];
 const STOPS = 4, at = (line: number, stop: number) => (line - 1) * STOPS + Math.max(0, Math.min(STOPS - 1, stop));
 /** a stop that doesn't say which it is counts as the second one */
@@ -34,7 +34,7 @@ export const MENU: Record<BiomeId, Partial<Record<Made, number>>> = {
 };
 /** The one kind a stop teaches: the newest this place has. fresh: it came within the last four stops. */
 export function lesson(s: ZoneSpec): { k: Made; fresh: boolean } | null {
-  if (s.job === "boss" || s.line > 9) return null;
+  if (s.job === "boss" || (s.line > 9 && s.line !== 11)) return null; // the last one comes with the port
   const now = at(s.line, stopOf(s)), a = ARRIVES.filter((q) => q.k !== "car" && q.k !== "drum" && q.k !== "wall" && MENU[s.biome][q.k] && at(q.line, q.stop) <= now).at(-1);
   return a ? { k: a.k as Made, fresh: now - at(a.line, a.stop) < STOPS } : null;
 }

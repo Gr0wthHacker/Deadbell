@@ -7,6 +7,8 @@ Everything here is synthesized from code. No samples or outside recordings are u
 | `lib.py` | Oscillators, filters, bells, felt piano, bowed strings, reverb, leveling |
 | `sfx.py` | 172 one-shot sounds and 16 mono loops |
 | `guns.py` | The twelve odd guns: 39 one-shots and 4 loops, one of them the gramophone's own waltz. Kept in `guns.mp3` and `gunloops.mp3`; `build.py --guns` makes only these |
+| `foes.py` | The later eight: how each sounds when it is near and when it strikes, 39 one-shots in `foes8.mp3`. `python foes.py` makes only these |
+| `bosses.py` | The six late bosses: voices, blows, and one note of each one's own instrument, in `bosses6.mp3`. `python bosses.py` makes only these |
 | `ambience.py` | Six place backgrounds and three weathers, 16 seconds each |
 | `music.py` | Title, zone (four layers), boss, draft, victory, defeat |
 | `build.py` | Renders, levels, packs sprites, encodes MP3, writes `sfx.json` |
@@ -18,6 +20,8 @@ Run: `python -m venv v && v/bin/pip install numpy scipy numba matplotlib`, then 
 ## Music
 
 D minor. The motif is D A F G, answered by C A F D. The title states it on cello, the zone layers share it between piano and strings, the music box bell plays it, the Galleria speakers half remember it, and the boss has it in low brass at half speed. The victory sting ends it in D major.
+
+Each late boss has its own instrument over the boss music: post horn, band organ, sonar, plucked strings that repeat the motif a beat late, crossing bells, glass. `src/play/bosssound.ts` holds the six parts as notes and keeps them on the beat of the running track.
 
 Zone layers are 16 bars at 80 bpm (48 s) and the same number of samples long: drone, pulse (Stir 0.35 to 1.2), percussion (1.6 to 2.6), full (3.1 to 4.2).
 

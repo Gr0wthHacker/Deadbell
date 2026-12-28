@@ -1,7 +1,7 @@
 /** The field book: what a player has met and done, page by page. Filled in from finished zones, so it needs nothing the game does not already count.
  *  Each entry has steps. A reached step waits in the book as a stamp to collect: it pays a little, and every stamp adds a sliver of Power for good. */
 import type { ZoneResult } from "./contract";
-import { BELL_IDS, BIOMES, FOE_IDS, FOE_LINE, GADGET_IDS, MIXES, ROUTE_JOBS, WEAPON_IDS, type BellId, type BiomeId, type FoeId, type GadgetId, type JobId, type WeaponId } from "./data";
+import { BELL_IDS, BIOMES, BOSS_IDS, FOE_IDS, FOE_LINE, GADGET_IDS, MIXES, ROUTE_JOBS, WEAPON_IDS, type BellId, type BiomeId, type FoeId, type GadgetId, type JobId, type WeaponId } from "./data";
 import { FAMILIES, familyCount, FIND_BY_ID, FINDS, type Family } from "./finds";
 import type { ZoneSpec } from "./gen/zone";
 import { HYBRIDS, RECIPES } from "./parts";
@@ -44,7 +44,7 @@ const STEPS: Record<FoeId, readonly number[]> = {
   marked: [1, 20, 150], nest: [3, 60, 400], sexton: [1, 15, 120], haulback: [1, 15, 120], choir: [1, 15, 120], lamplighter: [1, 15, 120],
   waxer: [10, 60, 200], wether: [10, 60, 200], tether: [10, 60, 200], kettle: [10, 60, 200], stilt: [10, 60, 200], moth: [10, 60, 200], halves: [10, 60, 200], snuffer: [10, 60, 200], postmaster: [1, 5, 15], carousel: [1, 5, 15], diver: [1, 5, 15], understudy: [1, 5, 15], signalman: [1, 5, 15], hush: [1, 5, 15]
 };
-export const isBoss = (id: FoeId) => id === "sexton" || id === "haulback" || id === "choir" || id === "lamplighter";
+export const isBoss = (id: FoeId) => BOSS_IDS.includes(id);
 const E = (page: PageId, kind: Kind, id: string, steps: readonly number[]): Entry => ({ key: `${kind === "boss" ? "foe" : kind}:${id}`, page, kind, id, steps });
 export const ENTRIES: Entry[] = [
   ...FOE_IDS.map((id) => E("foes", isBoss(id) ? "boss" : "foe", id, STEPS[id])),
@@ -83,25 +83,25 @@ export const FOE_NOTES: Record<FoeId, Note> = {
   echo: { lore: "It learned one word. The last one you made.", weak: "Go quiet and it has nothing to say", hint: "From line 4" },
   mender: { lore: "It cannot leave a body alone.", weak: "Drop it first. It needs the fallen close by", hint: "From line 5" },
   marked: { lore: "Somebody painted it, and ran.", weak: "It has no trick. Bring fuel drums and bells", hint: "Take a Hunt, from line 4" },
-  nest: { lore: "The street is growing something.", weak: "It can't move. Fire works while you walk away", hint: "Take a Clear the nest stop, from line 2" },
+  nest: { lore: "The street is growing something.", weak: "It can't move. Fire works while you walk away", hint: "Take a Clear the nest stop, from line 5" },
   sexton: { lore: "It buried half the city and is not done.", weak: "It smashes bells, then stands dazed. Hit it then", hint: "Waits at the end of some lines" },
   haulback: { lore: "Every noise is a tram to catch.", weak: "Let it charge into a wall. The crash cracks its armor", hint: "Waits at the end of some lines" },
   choir: { lore: "Three throats that forgot how to stop.", weak: "Ring a bell beside it. Only then can you hurt it", hint: "Waits at the end of some lines" },
   lamplighter: { lore: "It used to light them.", weak: "Light. Fight it under a lamp, or set it on fire", hint: "Waits at the end of some lines" },
-  waxer: { lore: "", weak: "", hint: "" },
-  wether: { lore: "", weak: "", hint: "" },
-  tether: { lore: "", weak: "", hint: "" },
-  kettle: { lore: "", weak: "", hint: "" },
-  stilt: { lore: "", weak: "", hint: "" },
-  moth: { lore: "", weak: "", hint: "" },
-  halves: { lore: "", weak: "", hint: "" },
-  snuffer: { lore: "", weak: "", hint: "" },
-  postmaster: { lore: "", weak: "", hint: "" },
-  carousel: { lore: "", weak: "", hint: "" },
-  diver: { lore: "", weak: "", hint: "" },
-  understudy: { lore: "", weak: "", hint: "" },
-  signalman: { lore: "", weak: "", hint: "" },
-  hush: { lore: "", weak: "", hint: "" },
+  waxer: { lore: "It heard enough, and poured.", weak: "It only has eyes. Break its line of sight, then take it from behind", hint: "From line 5, more of them on Sawdust" },
+  wether: { lore: "Someone hung the bell on it. The rest just followed.", weak: "Drop it and its pack stands dazed. The first hard hit rings its bell, and that pulls them in", hint: "From line 7, always with others" },
+  tether: { lore: "It worked the docks, and never let go of a rope.", weak: "Step aside when it throws. If it has you, dash, or put a wall between you", hint: "From line 9, at the back of the crowd" },
+  kettle: { lore: "Somebody left it on.", weak: "Finish it fast, or stop shooting and let it cool. Water and cold work too", hint: "From line 11" },
+  stilt: { lore: "It changed every bulb in Harrow. It never looked down.", weak: "Knock it over: a shove, a blast, or a dash between its legs. Down, it takes double", hint: "From line 13, where there are walls to cross" },
+  moth: { lore: "The last warm thing they knew was a lamp.", weak: "Hold your fire and step out of the light. Any fire you leave behind draws them in", hint: "In clouds from line 16" },
+  halves: { lore: "It never could decide.", weak: "End it with fire, a blast, a takedown, or something heavy. Then it stays down", hint: "From line 19" },
+  snuffer: { lore: "It has slept badly since the lamps came in.", weak: "Fight it under a lamp or by a fire. In the light it is slow", hint: "From line 22, wherever a lamp still burns" },
+  postmaster: { lore: "It still has your letter. It never says which one.", weak: "Shove its parcels back at it: dash into one. Three under it, and the bag splits", hint: "Waits on the school line, from line 15" },
+  carousel: { lore: "The music stopped years ago. Nobody told the horses.", weak: "Stop a horse. Ring a bell beside the ring and its rider leans out: shoot that one", hint: "Waits at the end of Matinee, from line 6" },
+  diver: { lore: "They paid by the hour, and never called it up.", weak: "When it is under you, stand by a car, a drum or a live wire, then step away", hint: "Waits where the water is, from line 11" },
+  understudy: { lore: "It knows every one of your lines. It has never been asked to go on.", weak: "It plays the gun you hold. Swap guns and it loses the part for a moment", hint: "Waits at the Grand Hotel, from line 16" },
+  signalman: { lore: "Every tram that never came, it still has.", weak: "Step off the lit lane and let it follow. Its own tram hits hardest", hint: "Waits at the Turntable, from line 9" },
+  hush: { lore: "Before the bell there was only this.", weak: "Ring a bell a few steps from its footprints. Fire, smoke, water and paint show it too", hint: "Waits on Black Lake, and at the last stop" },
 };
 export const STREET_HINT: Record<StreetId, string> = {
   runaway: "Something heavy on the loose, on rails or a long street", window: "Listen for a voice in a building", organ: "Follow the music", surge: "Wait near a block full of hazards",

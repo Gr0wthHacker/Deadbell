@@ -5,7 +5,7 @@ import os, pickle, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cast import *  # noqa
 from cast import BUILD
-import cast_ringers, cast_ringers2, cast_hushed, cast_bosses  # noqa
+import cast_ringers, cast_ringers2, cast_hushed, cast_bosses, cast_late, cast_bosses2  # noqa
 from cast_hushed import LO
 LO["button"] = 520
 
@@ -21,6 +21,7 @@ def main():
     done = []
     for n, fn in BUILD.items():
         p = os.path.join(cache, n + ".pkl")
+        if ALONE and want and n not in want: continue
         if (want and n not in want) and os.path.exists(p):
             done += pickle.load(open(p, "rb")); continue
         t = time.time()

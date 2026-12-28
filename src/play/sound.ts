@@ -4,6 +4,8 @@ import type { GameAudio } from "../audio/audio";
 import { S } from "../core/gen/zone";
 import { streetLoops, streetSound } from "./eventsui";
 import { TollSound } from "./tollsound";
+import { LateSound } from "./latesound";
+import { BossSound } from "./bosssound";
 
 const BELL: Record<string, string> = { hand: "handbell", tin: "tinalarm", musicbox: "", siren: "", flare: "flarebell" };
 /** weight under each shot: pitch it starts and ends at, length, level */
@@ -16,13 +18,13 @@ const note = (i: number) => 392 * 2 ** ((STEP[i % 5] + 12 * Math.floor(i / 5)) /
 export class Sounds {
   private chain = 0; private chainAt = -9; private lately = -9; private run = 0; private odell = 0; private rumT = 0;
   private huntT = 0; private groan = 2; private stomp = 0; private left = 0; private last = ""; private record = -9; private key = 0; private chat = 0;
-  private tolls: TollSound;
-  constructor(private a: GameAudio) { this.tolls = new TollSound(a); }
+  private tolls: TollSound; private late: LateSound; private boss: BossSound;
+  constructor(private a: GameAudio) { this.tolls = new TollSound(a); this.late = new LateSound(a); this.boss = new BossSound(a); }
   start(s: Sim) { const r = s.cfg.spec; this.a.stopLoops(); this.a.ambience(r.biome, r.rules.includes("downpour") ? "rain" : r.rules.includes("whiteout") ? "blizzard" : r.rules.includes("spores") ? "spores" : ""); this.a.music(r.job === "boss" ? "boss" : "zone"); this.a.setStir(0); this.a.wake(); }
   private floor(s: Sim, x: number, y: number) { const k = s.zone.surf[s.cell(x, y)]; return k === S.grass || k === S.dirt ? "grass" : k === S.wood ? "wood" : k === S.gravel ? "gravel" : k === S.tile ? "tile" : "stone"; }
   events(evs: Ev[], s: Sim) {
     const a = this.a, p = (n: string, e?: Ev, vol = 1, rate = 1) => a.play(n, e && e.x !== undefined ? { x: e.x, y: e.y, vol, rate } : { vol, rate });
-    let fell = 0, struck = 0; for (const e of evs) if (!this.tolls.event(e, s)) switch (e.t) {
+    let fell = 0, struck = 0; for (const e of evs) if (!this.tolls.event(e, s) && !this.boss.event(e, s) && !this.late.event(e, s)) switch (e.t) {
       case "fire": { const q = THUD[e.k!]; if (q) a.tone({ f0: q[0], f1: q[1], dur: q[2], vol: q[3] }); if (e.k === "scattergun" || e.k === "thumper") { a.duck(0.22, 0.08); a.gust({ f0: 2600, f1: 240, dur: 0.34, vol: 0.3 }); } if (s.t < this.odell) a.tone({ f0: note(this.run++ % 10) * 0.5, dur: 0.12, vol: 0.12, type: "triangle" }); } if (e.k === "spiker") { a.duck(0.35, 0.12); a.gust({ f0: 4200, f1: 260, dur: 0.4, vol: 0.32 }); } if (e.k === "gramophone" && s.t - this.record > 0.7) p("gramophone", e); if (e.k === "gramophone") this.record = s.t; if (STEADY.has(e.k!)) break; if (e.k !== "burner") p(e.k!, e); else a.play("burner", { x: e.x, y: e.y, vol: 0.5 }); break;
       case "allyfire": p("nailer", e, 0.5); break; case "reload": p("reload", undefined, 0.7); break; case "swap": p("reload", undefined, 0.5, 1.3); break;
       case "step": p(`step_${this.floor(s, e.x!, e.y!)}_${e.n === 2 ? "hard" : "soft"}`, e, e.n === 2 ? 0.55 : 0.3); break;
@@ -92,7 +94,7 @@ export class Sounds {
   drop() { const a = this.a; a.duck(0.75, 0.35); a.tone({ f0: 150, f1: 29, dur: 0.85, vol: 1 }); a.gust({ f0: 3200, f1: 120, dur: 0.6, vol: 0.35 }); }
   /** loops follow whatever is still going */
   frame(s: Sim, dt: number) {
-    this.tolls.frame(s); const a = this.a; a.listener(s.x, s.y); a.setStir(s.stir); a.setHidden(!!s.zone.room[s.cell(s.x, s.y)]); a.setHurt(s.hp < s.maxHp * 0.28 && s.hp > 0 && !s.over);
+    this.tolls.frame(s); this.late.frame(s, dt); this.boss.frame(s, dt); const a = this.a; a.listener(s.x, s.y); a.setStir(s.stir); a.setHidden(!!s.zone.room[s.cell(s.x, s.y)]); a.setHurt(s.hp < s.maxHp * 0.28 && s.hp > 0 && !s.over);
     this.stomp -= dt; if (this.stomp < 0 && !s.over) for (const f of s.foes) if ((f.d.boss || f.k === "marked") && f.st > 0 && f.stun <= 0) { const v = f.vx * f.vx + f.vy * f.vy; if (v > 0.4) { a.play("sexton_step", { x: f.x, y: f.y, vol: 0.75, rate: f.d.boss ? 1 : 1.25 }); this.stomp = Math.max(0.24, Math.min(0.7, 1.5 / Math.sqrt(v))); break; } }
     this.left -= dt; this.groan -= dt; if (this.groan < 0) { let near = null as null | { x: number; y: number }, n = 0; for (const f of s.foes) { const d = (f.x - s.x) ** 2 + (f.y - s.y) ** 2; if (d < 200) { n++; if (!near || Math.random() < 1 / n) near = f; } } if (near) a.play("groan", { x: near.x, y: near.y, vol: 0.55, rate: 0.85 + Math.random() * 0.3 }); this.groan = Math.max(0.5, 3.2 - n * 0.08) * (0.6 + Math.random() * 0.8); }
     if (s.t < this.drums && !s.over) { this.drumT -= dt; if (this.drumT <= 0) { const k = 1 - (this.drums - s.t) / Math.max(0.5, this.drums - this.drumFrom), q = this.drumAt; a.tone({ f0: 84, f1: 40, dur: 0.3, vol: 0.3 + 0.5 * k, ...q }); a.tone({ f0: 84, f1: 44, dur: 0.22, vol: 0.18 + 0.35 * k, delay: 0.17, ...q }); this.drumT = 0.95 - 0.42 * k; } }

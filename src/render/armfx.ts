@@ -18,6 +18,8 @@ export const WELDED: Record<string, number> = { tramdoor: 0.5, gramophone: 0.62,
 export const REST: Record<string, [number, number, number, number]> = { tramdoor: [-0.36, -0.3, -0.05, 0.86], gramophone: [-0.14, -0.2, 0.04, 0.88], flock: [-0.05, -0.1, 0, 1] };
 /** loose pieces, built once while the loading words are up */
 export const PIECES = ["x_hilt", "x_link", "x_hook", "x_treadle", "x_tread_head", "x_tread_wheel", "x_tread_needle", "x_harpoon", "x_hosereel", "x_ball", "x_tar", "x_bird", "x_wing", "x_spike", "x_peg"];
+/** the ones that belong to a gun and wear its finish. true: small ones that come many at a time, painted but with no ornament on each */
+export const WORN: Record<string, boolean> = { x_hilt: false, x_link: true, x_hook: true, x_hosereel: true, x_treadle: false, x_tread_head: true, x_tread_wheel: true, x_harpoon: true, x_spike: true, x_bird: true, x_wing: true };
 
 interface Copies { add(x: number, y: number, z: number, ry?: number, s?: number, rx?: number, rz?: number, tint?: number): void; mat(m: THREE.Matrix4): void }
 export interface Hands { d(name: string): Copies; fx: Fx; G: Glows; T: number; dt: number; low: boolean; flash: boolean; /** share of the usual number of bits */ k: number; on(n: number): boolean; many(n: number): number; fit(n: number): number; shake(v: number): void; kick(a: number, m: number): void; light(x: number, z: number, r: number, col: number, a: number, T: number): void; near(x: number, z: number): number; loose(x: number, z: number): number }

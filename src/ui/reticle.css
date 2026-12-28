@@ -9,4 +9,5 @@
 .reticle.over .o { stroke: #ff5a3c; } .reticle.far .r { opacity: .5; stroke-dasharray: 2 5; } .reticle.aim .o { stroke: #ffcf62; } .reticle.idle .r { opacity: .4; }
 .reticle .x { visibility: hidden; } .reticle.told .x { visibility: visible; } .reticle .o.x { stroke: #fff; stroke-width: 3.2; } .reticle.kill .o.x { stroke: #ff4326; stroke-width: 4.4; } .reticle.kill .u.x { stroke-width: 7.5; }
 .reticle .lb { stroke: rgba(8, 14, 14, .5); stroke-width: 5; } .reticle .ld { stroke: #fff; stroke-width: 2.8; }
+.reticle .wb { stroke: rgba(8, 14, 14, .78); stroke-width: 9; } .reticle .wd { stroke: #ffb347; stroke-width: 5; } .reticle .wd.full { stroke: #fff3c4; stroke-width: 6; }
 .stepping .hud .draft :is(button, input):focus, .stepping .over :is(button, input, summary):focus { outline: 3px solid #ffd45a; outline-offset: 2px; }

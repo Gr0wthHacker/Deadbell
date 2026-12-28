@@ -22,7 +22,7 @@ export type { App, ScreenId } from "./app";
 export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: unknown): void {
   switch (id) {
     case "home": return mountHome(root, app);
-    case "lines": return mountLines(root, app);
+    case "lines": return mountLines(root, app, arg);
     case "gear": return mountGear(root, app);
     case "item": return mountItem(root, app, arg as number);
     case "depot": return mountDepot(root, app);

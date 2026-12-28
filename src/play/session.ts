@@ -19,6 +19,7 @@ import { Sounds } from "./sound";
 import { lordSound } from "../render/lordfx";
 import type { Choice } from "./marks";
 import { area, Picker, spots, type Spot } from "./targets";
+import { charge } from "./charge";
 import { Reticle } from "./reticle";
 
 /** how high a mouse aims at people, m */
@@ -101,7 +102,7 @@ export function playZone(cfg: ZoneConfig, d: PlayDeps, zone?: Sim["zone"]): Prom
     const sight = (dt: number) => {
       const free = !sim.held && !sim.over && !paused && !d.watch, on = free && !ctl.touch && !ctl.pads && ctl.mouse.used && onStreet; view.prey = free && ctl.auto && !on && !ctl.firing && !sim.carry ? sim.target() : null;
       const w = sim.weapon; let over = false; if (on && !ctl.aim) sim.near(sim.x + ctl.mouse.dx, sim.y + ctl.mouse.dy, 1.4, (f, d2) => { if (d2 < (f.d.r + 0.3) ** 2) over = true; });
-      const me = view.project(sim.x, sim.y, CHEST), D = Math.hypot(mx - me.x, my - me.y), m = Math.hypot(ctl.mouse.dx, ctl.mouse.dy); ret.frame({ on, x: mx, y: my, gap: D * Math.tan(Math.min(0.6, w.spread)) + Math.max(0, 0.12 - sim.lastShot) * 60, over, far: m > ctl.range() + 0.4, load: sim.reload > 0 ? 1 - sim.reload / Math.max(0.1, w.reload * sim.mods.reload) : -1, aim: !!ctl.aim, carry: sim.carry }, dt);
+      const me = view.project(sim.x, sim.y, CHEST), D = Math.hypot(mx - me.x, my - me.y), m = Math.hypot(ctl.mouse.dx, ctl.mouse.dy); ret.frame({ on, x: mx, y: my, gap: D * Math.tan(Math.min(0.6, w.spread)) + Math.max(0, 0.12 - sim.lastShot) * 60, over, far: m > ctl.range() + 0.4, load: sim.reload > 0 ? 1 - sim.reload / Math.max(0.1, w.reload * sim.mods.reload) : -1, wind: charge(sim), aim: !!ctl.aim, carry: sim.carry }, dt);
     };
     const tick = (at: number) => {
       raf = requestAnimationFrame(tick); const real = Math.max(0, (at - last) / 1000); last = at; ctl.poll(); if (paused || lost) return;

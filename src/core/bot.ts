@@ -7,6 +7,8 @@ import type { FoeE, Sim } from "./sim";
 import { St } from "./sim";
 import { tryWeld } from "./parts";
 import { jobPoint, PIT, RING } from "./jobs";
+import { bossTip } from "./bossbot";
+import { hidden } from "./bosses";
 
 export interface BotStyle { name: string; quiet: number; greed: number; skill: number }
 export const BOTS: BotStyle[] = [
@@ -193,27 +195,29 @@ function roomy(s: Sim, x: number, y: number): boolean { const dx = x - s.x, dy =
 const gdExit = (s: Sim) => Math.sqrt((s.zone.exit.x - s.x) ** 2 + (s.zone.exit.y - s.y) ** 2);
 /** Half the ground a phone shows, in meters. */
 export const VIEW = { x: 5.6, y: 8.6 };
-interface Seen { id: number; x: number; y: number; vx: number; vy: number; sp: number; reach: number; r: number; st: St; big: boolean; ranged: boolean; foe: boolean }
+interface Seen { id: number; x: number; y: number; vx: number; vy: number; sp: number; reach: number; r: number; st: St; big: boolean; ranged: boolean; foe: boolean; k: FoeE["k"]; /** what its body shows: heat, or a trick under way */ heat: number; act: number; left: number; hp: number }
 const WANTED = new Set(["bigbore", "overclock", "thickcoat", "secondwind", "scartissue", "oiled", "spare", "fortissimo", "sharptongue", "copper", "whitehot", "quickhands", "applause", "longnote", "firewatch"]);
 
 /** Plays like a person: reacts late, overlooks things, wobbles, and wanders off for loot. The same seed always plays the same way. */
 export class HumanBot {
   private r: number; private snaps: { tick: number; seen: Seen[] }[] = []; private warned = new Map<string, number>();
   private field: Uint16Array = new Uint16Array(0); private key = ""; private fieldAt = 0; private goalAt = 0; private g: Goal | null = null; private soft = false; private bellTo: { x: number; y: number } | null = null; private nextGoal = 0;
-  private next = 0; private out: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }; private a = 0; private dashAt = -1; private bellAt = -1; private toolAt = -1; private trigAt = -1; private dropAt = -1; private recall = 90; private lostTo = 0; private lostA = 0; private nearest = 1e9; private gainAt = 0; private woundSeen = new Map<number, number>();
+  private next = 0; /** a dash aimed on purpose, and fire held on purpose until then */ private through = -1; private quiet = 0; private out: Input = { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick: 0 }; private a = 0; private dashAt = -1; private bellAt = -1; private toolAt = -1; private trigAt = -1; private dropAt = -1; private recall = 90; private lostTo = 0; private lostA = 0; private nearest = 1e9; private gainAt = 0; private woundSeen = new Map<number, number>();
   private skip = new Set<string>(); private stuckAt = 0; private sx = 0; private sy = 0; private wig = 0; private seed: number; private hp = 1;
   constructor(public st: HumanStyle, seed = 1) { this.seed = (seed * 7919 + 17) >>> 0; this.r = this.seed; }
   private f() { this.r = (Math.imul(this.r, 1664525) + 1013904223) >>> 0; return (this.r >>> 4) / 268435456; }
   private rng(a: number, b: number) { return a + (b - a) * this.f(); }
 
+  /** have they a boss's trick in mind right now? Comes and goes every few seconds */
+  private sharp(s: Sim): boolean { const h = (Math.imul(Math.floor(s.t / 5) * 613 + this.seed, 2654435761) >>> 8) / 16777216; return h < 0.1 + this.st.tools * 0.9; }
   private look(s: Sim) {
     const seen: Seen[] = [];
     for (const f of s.foes) {
-      if (Math.abs(f.x - s.x) > VIEW.x || Math.abs(f.y - s.y) > VIEW.y) continue;
+      if (Math.abs(f.x - s.x) > VIEW.x || Math.abs(f.y - s.y) > VIEW.y || (f.b && hidden(f))) continue;
       // attention: some of a crowd slips by for a second or so. Bosses do not.
       const big = !!f.d.boss || f.k === "marked";
       if (!big) { const h = (Math.imul(f.id * 31 + Math.floor(s.t / 1.3) * 977 + this.seed, 2654435761) >>> 8) / 16777216; if (h < this.st.miss) continue; }
-      seen.push({ id: f.id, x: f.x, y: f.y, vx: f.vx, vy: f.vy, sp: f.sp, reach: f.d.reach, r: f.d.r, st: f.st, big, ranged: f.k === "gob", foe: f.k !== "nest" });
+      seen.push({ id: f.id, x: f.x, y: f.y, vx: f.vx, vy: f.vy, sp: f.sp, reach: f.k === "tether" ? 1.2 : f.d.reach, r: f.d.r, st: f.st, big, ranged: f.k === "gob", foe: f.k !== "nest", k: f.k, heat: f.heat, act: f.act, left: f.t, hp: f.hp / f.max });
     }
     this.snaps.push({ tick: s.tick, seen }); if (this.snaps.length > 6) this.snaps.shift();
   }
@@ -256,10 +260,10 @@ export class HumanBot {
       return { dir: 0, mag: 0, b: 0, aim: 0, dist: 0, pick };
     }
     if (s.tick % 3 === 0) this.look(s);
-    o.b = this.soft ? B.hold : 0; o.aim = 0; o.dist = 0;
+    o.b = this.soft || s.tick < this.quiet ? B.hold : 0; o.aim = 0; o.dist = 0;
     if (s.tick >= this.next) this.plan(s);
     // fingers: things decided a moment ago
-    if (this.dashAt >= 0 && s.tick >= this.dashAt) { this.dashAt = -1; if (s.dashCd <= 0 && !s.carry) o.b |= B.dash; }
+    if (this.dashAt >= 0 && s.tick >= this.dashAt) { this.dashAt = -1; if (s.dashCd <= 0 && !s.carry) { o.b |= B.dash; if (this.through >= 0) { o.dir = Math.round((this.through / TAU) * 64) & 63; o.mag = 2; } } this.through = -1; }
     if (this.bellAt >= 0 && s.tick >= this.bellAt) {
       this.bellAt = -1; if (s.canShatter) o.b |= B.bell; else if (s.bellCharges > 0) { o.b |= B.bell; if (this.f() < st.badBell) { o.aim = Math.floor(this.f() * 64) * 4; o.dist = Math.round((3 + Math.floor(this.f() * 6)) * 4.2); } else if (this.bellTo) throwAt(s, o, this.bellTo); } this.bellTo = null;
     }
@@ -274,23 +278,28 @@ export class HumanBot {
     let snap = this.snaps[0]; for (const q of this.snaps) if (q.tick <= s.tick - lag * 30) snap = q; if (!snap) return;
     const age = (s.tick - snap.tick) / 30, seen = snap.seen;
     // what the player believes is around, moved on by how long ago they saw it
-    let hunted = 0, close = 0, calm = 0, nd = 99; const P: { x: number; y: number; e: number; sp: number; w: number }[] = [];
+    let hunted = 0, close = 0, calm = 0, nd = 99, deaf = 0, moths = 0, hot = false, dim = false; const knows = this.f() < st.tools, P: { x: number; y: number; e: number; sp: number; w: number }[] = [];
     for (const f of seen) {
       if (!f.foe) continue;
       const guess = 0.35 + 0.6 * st.care, x = f.x + f.vx * age * guess, y = f.y + f.vy * age * guess, d = Math.sqrt((x - s.x) ** 2 + (y - s.y) ** 2) - f.r, on = f.st === St.hunt || f.st === St.wind;
-      if (on) { hunted++; if (d < 2.2) close++; if (d < nd) nd = d; } else if (f.st !== St.lure) calm++;
+      if (on) { hunted++; if (d < 2.2) close++; if (d < nd) nd = d; if (f.k === "waxer") deaf++; else if (f.k === "moth") moths++; else if (f.k === "snuffer") dim = true; else if (f.k === "kettle" && f.heat > 0.45 && f.hp > 0.3) hot = true; } else if (f.st !== St.lure) calm++;
       P.push({ x, y, e: f.reach + f.r * 0.5 + (f.big ? 1.1 : 0.35), sp: on ? f.sp : f.st === St.lure ? f.sp * 0.4 : 0.2, w: (f.ranged ? 0.25 : 1) * (on ? 1 : 0.45) * (f.big ? 2.2 : 1) });
       // a wind-up they noticed
-      if (f.st === St.wind && !f.ranged && d < f.reach + 0.9 && !this.woundSeen.has(f.id)) { this.woundSeen.set(f.id, s.tick); if (this.f() < st.dodge && s.dashCd <= 0 && this.dashAt < 0) this.dashAt = s.tick + (this.f() < st.late ? 5 + Math.floor(this.f() * 8) : 0); }
+      if (f.k === "tether" && f.act === 1) { if (f.st === St.wind && !this.woundSeen.has(f.id)) { this.woundSeen.set(f.id, s.tick); if (this.f() < st.dodge * (0.4 + 0.6 * st.tools) && s.dashCd <= 0.4 && this.dashAt < 0) this.dashAt = s.tick + Math.max(0, Math.round((f.left - age) * 30) + (this.f() < st.late ? 6 : 2)); } continue; }
+      if (f.k === "stilt" && f.st === St.wind && d < 2.6 && knows && s.dashCd <= 0 && this.dashAt < 0 && !this.woundSeen.has(f.id)) { this.woundSeen.set(f.id, s.tick); this.dashAt = s.tick; this.through = (datan2(y - s.y, x - s.x) + TAU) % TAU; continue; } // between its legs
+      if (f.st === St.wind && !f.ranged && d < f.reach + 0.9 + 0.7 * st.tools && !this.woundSeen.has(f.id)) { this.woundSeen.set(f.id, s.tick); if (this.f() < st.dodge && s.dashCd <= 0 && this.dashAt < 0) this.dashAt = s.tick + (this.f() < st.late ? 5 + Math.floor(this.f() * 8) : 0); }
     }
     for (const [k, v] of this.woundSeen) if (s.tick - v > 40) this.woundSeen.delete(k);
     const hurt = s.hp < this.hp - s.maxHp * 0.04; this.hp = s.hp; const low = s.hp < s.maxHp * 0.4;
+    if (s.late.hooked && s.late.hookT > lag && s.dashCd <= 0 && this.dashAt < 0 && this.f() < 0.2 + 0.7 * st.tools) this.dashAt = s.tick + 1; // cut the line
+    if (knows && ((hot && hunted < 6) || (moths >= 4 && moths > hunted * 0.6)) && close < 2) this.quiet = s.tick + 14; // let it cool, or let the lamps have them
     if (close >= 4 && hurt && s.dashCd <= 0 && this.dashAt < 0 && this.f() < st.dodge) this.dashAt = s.tick + 2;
 
     // put the cell down to fight; most people hang on too long
     if (s.carry && this.dropAt < 0 && (gdExit(s) > 5 || close >= 4) && (close >= 2 || (hurt && hunted > 1)) && this.f() < 0.25 + st.care * 0.5) this.dropAt = s.tick + Math.floor(this.rng(3, 12));
     if (!this.g || s.tick >= this.nextGoal || (this.g.k[0] === "c" && s.caches.some((c) => c.open && "c" + c.x === this.g!.k))) { this.g = this.goal(s, hunted); this.nextGoal = s.tick + 14 + Math.floor(this.f() * 14); }
-    const g = this.g;
+    // a boss they have met before: what works on it, when they think of it
+    const boss = s.foes.find((f) => f.b && f.st !== St.sleep && Math.abs(f.x - s.x) < VIEW.x * 2 && Math.abs(f.y - s.y) < VIEW.y * 1.6), tip = boss ? bossTip(s, boss, this.sharp(s)) : null; let g = this.g; if (tip?.go) g = { ...tip.go, k: `ptip${Math.round(tip.go.x)},${Math.round(tip.go.y)}` }; else if (tip?.lost && g.k.startsWith("jboss")) g = { ...g, stay: 5 };
     if (g.k !== this.key || s.tick - this.fieldAt > 300) { if (g.k !== this.key) { this.goalAt = this.gainAt = s.t; this.nearest = 1e9; if (g.k[0] !== "p" && !s.md && this.f() < st.lost) { this.lostTo = s.t + this.rng(1, 3.5); this.lostA = this.f() * TAU; } } this.key = g.k; this.fieldAt = s.tick; const [cx, cy] = open(s, g.x, g.y); this.field = walk(s.solid, s.w, s.h, cx, cy, this.field.length ? this.field : undefined);
       if ("cps".includes(g.k[0]) && this.field[Math.floor(s.y) * s.w + Math.floor(s.x)] > 150 + 22 * Math.sqrt((g.x - s.x) ** 2 + (g.y - s.y) ** 2)) { this.skip.add(g.k); this.nextGoal = 0; } } // the long way round: leave it
     if (s.t > this.recall) { this.recall = s.t + 90; this.skip.clear(); }
@@ -312,12 +321,13 @@ export class HumanBot {
     // circles on the ground, fire, live cable, rails: seen, but not at once
     const bad: { x: number; y: number; r: number; w: number }[] = [];
     for (const q of s.danger) { const k = `${q.x.toFixed(1)},${q.at.toFixed(1)}`; if (!this.warned.has(k)) this.warned.set(k, s.t); if (s.t - this.warned.get(k)! < lag) continue; bad.push({ x: q.x, y: q.y, r: q.r + 0.5, w: 5 }); if ((q.x - s.x) ** 2 + (q.y - s.y) ** 2 < q.r * q.r && q.at - s.t < 0.35 && s.dashCd <= 0 && this.dashAt < 0 && this.f() < st.dodge) this.dashAt = s.tick; }
-    if (this.warned.size > 60) this.warned.clear();
+    if (this.warned.size > 60) this.warned.clear(); if (tip) bad.push(...tip.bad);
     for (const q of s.fires) if ((q.x - s.x) ** 2 + (q.y - s.y) ** 2 < 40) bad.push({ x: q.x, y: q.y, r: q.r + 0.3, w: push ? 0.2 : 2.5 * (0.4 + st.care) });
     for (const h of s.haz) if (h.k === "cable" && h.st === 0 && (h.x - s.x) ** 2 + (h.y - s.y) ** 2 < 40) bad.push({ x: h.x, y: h.y, r: s.on("downpour") ? 3.5 : 2.6, w: push ? 0.1 : 2 * (0.4 + st.care) });
     if (hunted > 1 && st.care > 0.6) for (const h of s.haz) if (((h.k === "drum" && h.st < 2) || (h.k === "car" && h.st < 4)) && (h.x - s.x) ** 2 + (h.y - s.y) ** 2 < 49) bad.push({ x: h.x, y: h.y, r: h.k === "car" ? 5.7 : 4.7, w: 0.55 * st.care * st.care });
     for (const h of s.haz) if (h.k === "gas" && h.st === 1 && (h.x - s.x) ** 2 + (h.y - s.y) ** 2 < 150) for (let q = 1; q < 8; q += 1.6) bad.push({ x: h.x + dcos(h.r) * q, y: h.y + dsin(h.r) * q, r: 1.5, w: 2 * (0.4 + st.care) });
     for (const c of s.spores) if ((c.x - s.x) ** 2 + (c.y - s.y) ** 2 < 64) bad.push({ x: c.x, y: c.y, r: 4.1, w: 1.2 * st.care });
+    if (knows && (dim || moths > 3)) s.zone.lamps.forEach((l, i) => { if (s.lampsOn[i] && (l.x - s.x) ** 2 + (l.y - s.y) ** 2 < 64) bad.push({ x: l.x, y: l.y, r: 5, w: dim ? -0.9 : 0.6 }); }); // light is good against one, and bad against the other
 
     // weigh sixteen ways to go, and standing still
     const run = 4.8 * s.mods.run * s.cfg.stats.run * (s.carry ? 0.75 : 1), T = [0.22, st.look * 0.55, st.look], fear = (0.55 + st.care * 0.6) * (low ? 1.5 : 1), works = gd <= g.stay && !fire, haste = s.md?.cave && !s.md.cave.rest ? 1.9 : 1; // no time to be careful
@@ -346,13 +356,14 @@ export class HumanBot {
 
     // tools
     const lure = (s.job === "gather" || s.job === "endless") && g.k[0] === "h" && gd < 10 && gd > 5 && calm + hunted >= 5;
-    if (s.bellCharges > 0 && this.bellAt < 0 && (hunted >= (s.md?.quiet ? 1 : st.bellAt) || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
+    if (s.bellCharges > 0 && this.bellAt < 0 && (hunted - (knows ? deaf : 0) >= (s.md?.quiet ? 1 : st.bellAt) || (hunted >= 3 && low) || (hurt && close >= 3) || lure || (fire && hunted >= 1 && gd < 9) || (s.job === "vault" && s.sites.some((q) => q.k === "vault" && q.foe === 1))) && this.f() < 0.25 + st.tools * 0.5) this.bellAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.canShatter && this.bellAt < 0) { let n = 0; for (const q of s.bells) if (!q.small) for (const f of seen) if ((f.x - q.x) ** 2 + (f.y - q.y) ** 2 < 11) n++; if (n >= 5 && this.f() < st.tools * 0.25) this.bellAt = s.tick + Math.floor(this.rng(2, 9)); } // a full bell is worth breaking
     const jam = (s.jb.hold?.begun && s.jb.hold.crowd >= 4) || (s.jb.cart && s.jb.cart.crowd >= 3); if (s.bellCharges > 0 && this.bellAt < 0 && (g.bell || jam) && this.f() < 0.2 + st.tools * 0.5) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = g.bell ?? null; }
     if (s.gadget && s.gadgets > 0 && this.toolAt < 0 && (s.gadget === "medkit" ? s.hp < s.maxHp * 0.5 : hunted >= 5 && nd > 1.2) && this.f() < st.tools * 0.5) this.toolAt = s.tick + Math.floor(this.rng(2, 9));
     if (s.hint && this.trigAt < 0 && s.hint.n >= (st.care > 0.8 ? 4 : 3)) { const h = s.haz[s.hint.i], hd = Math.sqrt((h.x - s.x) ** 2 + (h.y - s.y) ** 2), safe = (h.k === "car" ? 6.1 : h.k === "gas" || h.k === "hydrant" ? 1.2 : h.k === "fall" ? 2.4 : 5.6) - (this.f() < st.badBell * 0.5 ? 1.5 : 0); if ((hd > safe || s.hint.label === "alarm") && this.f() < st.tools * 0.6) this.trigAt = s.tick + Math.floor(this.rng(2, 8)); }
     if (s.weapons.length > 1 && s.ammo[s.wi] <= 0 && hunted > 1 && s.ammo[s.wi ^ 1] > 0 && this.f() < st.tools * 0.4) this.out.b |= B.swap;
     { const q = handy(s, hunted, nd); if (q.stand && this.f() < 0.35 + st.care * 0.6) mag = 0; if (q.swap && this.f() < 0.2 + st.tools * 0.5) this.out.b |= B.swap; }
+    if (tip) { if (tip.swap && this.f() < 0.35) this.out.b |= B.swap; if (tip.bell && s.bellCharges > 0 && this.bellAt < 0 && this.f() < 0.15 + st.tools * 0.4) { this.bellAt = s.tick + Math.floor(this.rng(2, 9)); this.bellTo = tip.bell; } if (tip.dash !== undefined && this.dashAt < 0 && s.dashCd <= 0 && (!tip.out || this.f() < st.dodge * 0.6)) { this.a = tip.dash + this.rng(-st.wobble, st.wobble); mag = 2; this.dashAt = s.tick; } }
     this.out.dir = Math.round((this.a / TAU) * 64) & 63; this.out.mag = mag; this.out.pick = 0;
   }
 }

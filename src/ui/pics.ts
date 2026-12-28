@@ -5,6 +5,8 @@ export const PIC_NAMES = [
   "ringer_mara", "ringer_wren", "ringer_odell", "ringer_ash", "face_mara", "face_wren", "face_odell", "face_ash",
   "ringer_juno", "ringer_bram", "ringer_tilda", "ringer_hollis", "ringer_vesper", "ringer_cass", "face_juno", "face_bram", "face_tilda", "face_hollis", "face_vesper", "face_cass", "group_ten",
   "foe_drifter", "foe_skitter", "foe_listener", "foe_blister", "foe_slab", "foe_gob", "foe_crier", "foe_low", "foe_echo", "foe_mender", "foe_sexton", "foe_haulback", "foe_choir", "foe_lamplighter", "foe_marked", "foe_nest",
+  "foe_waxer", "foe_wether", "foe_tether", "foe_kettle", "foe_stilt", "foe_moth", "foe_halves", "foe_snuffer",
+  "foe_postmaster", "foe_carousel", "foe_diver", "foe_understudy", "foe_signalman", "foe_hush",
   "place_oldtown", "place_rows", "place_port", "place_switchyard", "place_pinewood", "place_galleria",
   "build_workshop", "build_foundry", "build_infirmary", "build_mast", "build_greenhouse", "build_bunkhouse",
   "room_armory", "room_infirmary", "room_belltower", "room_foundry", "room_library", "room_kitchen", "room_maproom", "room_trophies", "guildhall",

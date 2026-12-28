@@ -1,5 +1,7 @@
 /** Turns a ZoneSpec into a finished, checked zone. Same spec, same zone, on every device. */
-import { FOE_LINE, FOES, MIXES, type BiomeId, type FoeId } from "../data";
+import { FOE_LINE, FOES, type BiomeId, type FoeId } from "../data";
+import { MOST } from "../late";
+import { mixOf } from "../lines";
 import { dcos, dsin, TAU } from "../dmath";
 import { Rng } from "../rng";
 import { twistOf } from "../levels";
@@ -352,19 +354,19 @@ export function attempt(spec: ZoneSpec, t: number): { zone: Zone; rep: Report } 
 
   // sleepers and wanderers
   const foes: Zone["foes"] = [];
-  const mix = MIXES[spec.mix] ?? MIXES[0];
+  const mix = mixOf(spec), has: Partial<Record<FoeId, number>> = {}, few = (f: FoeId) => { const n = (has[f] = (has[f] ?? 0) + 1); return n > (MOST[f] ?? 999) * 0.5 ? "drifter" : f; };
   const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= spec.line);
   let budget = opening ? 45 : 84 + Math.min(80, spec.line * 5) + (spec.job === "endless" ? -30 : 0); const plain = budget, nap = twist === "full" ? 0.643 : twist === "open" ? 0.333 : 0.5; if (twist === "full") budget *= 1.4; else if (twist === "open") budget *= 0.75;
   if (twist === "rich") for (let k = 0, more = plain * 0.35; k < 400 && more > 0 && caches.length; k++) { // someone sits on all that
     const c = g.pick(caches), x = c.x + g.range(-6, 6), y = c.y + g.range(-6, 6), a = Math.floor(x), b = Math.floor(y); if (!inMain(a, b) || d.solid[d.i(a, b)] || (c.x - x) ** 2 + (c.y - y) ** 2 < 4 || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156) continue;
-    let f = g.weighted(ids, (z) => mix.w[z]!); if (f === "low") f = "drifter"; foes.push({ k: f, x, y, sleep: g.chance(0.6) }); more -= FOES[f].cost;
+    let f = g.weighted(ids, (z) => mix.w[z]!); if (f === "low" || f === "moth") f = "drifter"; f = few(f); foes.push({ k: f, x, y, sleep: g.chance(0.6) }); more -= FOES[f].cost;
   }
   for (let k = 0; k < 900 && budget > 0; k++) {
     const p = spot(0, 0, 1, null, 40); if (!p) continue;
     if ((p.x - start.x) ** 2 + (p.y - start.y) ** 2 < 14 * 14) continue;
     let f = g.weighted(ids, (z) => mix.w[z]!);
     if (spec.rules.includes("runners") && f === "drifter" && g.chance(0.34)) f = "skitter";
-    const pack = f === "drifter" ? g.int(1, 4) : f === "skitter" ? g.int(2, 3) : 1;
+    const pack = f === "drifter" ? g.int(1, 4) : f === "skitter" ? g.int(2, 3) : f === "moth" ? 5 : 1; f = few(f);
     for (let q = 0; q < pack; q++) {
       const x = p.x + 0.5 + (q ? g.range(-1.6, 1.6) : 0), y = p.y + 0.5 + (q ? g.range(-1.6, 1.6) : 0);
       if (!inMain(Math.floor(x), Math.floor(y)) || d.solid[d.i(Math.floor(x), Math.floor(y))] || (x - start.x - 0.5) ** 2 + (y - start.y - 0.5) ** 2 < 156) continue;

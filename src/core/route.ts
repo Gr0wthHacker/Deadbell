@@ -1,5 +1,7 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
 import { climb } from "./climb";
+import { bossAt, JOB_AT, LINES, lineOf, RULE_AT } from "./lines";
+import { payMarks, type Won } from "./marks";
 import { copyKit, gunOf, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
 import { verdict } from "./compare";
 import { newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
@@ -7,7 +9,7 @@ import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./cont
 import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
 import { noteZone, stampsDue } from "./book";
-import { FIRST, layoutsAt, MOOD_IDS, MOODS, type MoodId } from "./levels";
+import { FIRST, LAYOUT, layoutsAt, MOOD_IDS, MOODS, placeAt, type MoodId } from "./levels";
 import { payRanks, type PowerRank } from "./ranks";
 import { addPoints, payEarned, ridePoints } from "./looks";
 import { Rng, hashStr } from "./rng";
@@ -36,7 +38,7 @@ export interface Run {
   played: { offer: Offer; result: ZoneResult; inputs: string }[];
   current: Offer | null; over: "" | "cleared" | "home" | "down";
   /** Deep Line: rule the player chose for this depth */
-  extraRule: RuleId | null; routeRerolls: number;
+  extraRule: RuleId | null; routeRerolls: number; /** streets offered so far, so a line shows new ones first */ dealt?: string[]; /** the box the depot sends ahead after falls in a row, see fell.ts */ help?: number;
   /** supplies from the scrap shop used on this ride. Line rides only */ pack?: SupplyId[];
 }
 
@@ -58,45 +60,49 @@ export function weekday(ms: number): number { return (new Date(ms).getUTCDay() +
 export function msToNextDay(ms: number): number { return 864e5 - (ms % 864e5); }
 
 // ------------------------------------------------------------------ variety director
-const jobAt: Partial<Record<JobId, number>> = { power: 1, cell: 1, gather: 1, escort: 2, nest: 2, vault: 3, still: 3, hunt: 4, hold: 2, lamps: 3, cart: 4, pit: 5, quiet: 6 };
-const biomeAt: Record<BiomeId, number> = { oldtown: 1, rows: 1, pinewood: 1, port: 3, switchyard: 4, galleria: 5 };
-const mixAt = [1, 1, 2, 2, 3, 2, 3, 5];
+const biomeAt = Object.fromEntries(BIOMES.map((b) => [b.id, placeAt(b.id)])) as Record<BiomeId, number>;
+const mixAt = [1, 1, 2, 2, 3, 2, 3, 5, 5, 7, 9, 11, 13, 16, 19, 22];
 export function emptyMemory(): DirectorMemory { return { last: [], seen: {} }; }
 export function remember(m: DirectorMemory, s: ZoneSpec): void {
   m.last.push({ biome: s.biome, job: s.job, rules: [...s.rules], mix: s.mix, time: s.time, layout: s.layout, mood: s.mood });
   if (m.last.length > 8) m.last.shift();
   for (const k of [`b:${s.biome}`, `l:${s.layout ?? FIRST[s.biome]}`, `j:${s.job}`, `m:${s.mix}`, ...s.rules.map((r) => `r:${r}`)]) m.seen[k] = Math.min(999, (m.seen[k] ?? 0) + 1);
 }
-export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSpec[], force?: { job?: JobId; rule?: RuleId | null }): ZoneSpec {
+/** What a zone has to be. Whatever is left out is dealt by chance. */
+export interface Wish { job?: JobId; rule?: RuleId | null; biome?: BiomeId; layout?: string; mood?: MoodId; /** goals it leans on */ jobs?: readonly JobId[]; /** not in this place */ away?: BiomeId; /** streets and goals this ride has had */ not?: readonly string[]; had?: readonly JobId[] }
+export function pickZone(g: Rng, m: DirectorMemory, level: number, taken: ZoneSpec[], force?: Wish): ZoneSpec {
   const last2 = m.last.slice(-2).map((z) => z.biome), last6 = m.last.slice(-6);
   const fresh = (k: string) => (m.seen[k] ? 1 / (1 + 0.12 * m.seen[k]) : 3);
   const recent = (f: (z: DirectorMemory["last"][number]) => boolean) => m.last.reduce((n, z, i) => (f(z) ? n + (i + 1) / m.last.length : n), 0);
   const inTaken = (b: BiomeId) => taken.some((t) => t.biome === b);
-  let biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && !last2.includes(b.id) && !inTaken(b.id));
-  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && m.last.at(-1)?.biome !== b.id && !inTaken(b.id));
-  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level && m.last.at(-1)?.biome !== b.id);
-  if (!biomes.length) biomes = BIOMES.filter((b) => biomeAt[b.id] <= level);
-  const biome = g.weighted(biomes, (b) => fresh(`b:${b.id}`) / (1 + recent((z) => z.biome === b.id))).id;
-  let jobs = ROUTE_JOBS.filter((j) => jobAt[j]! <= level && !last6.some((z) => z.biome === biome && z.job === j) && !taken.some((t) => t.job === j));
-  if (!jobs.length) jobs = ROUTE_JOBS.filter((j) => jobAt[j]! <= level);
-  const job = force?.job ?? g.weighted(jobs, (j) => fresh(`j:${j}`) / (1 + 1.5 * recent((z) => z.job === j)));
+  const not = force?.not ?? [], can = BIOMES.filter((b) => biomeAt[b.id] <= level && b.id !== force?.away && !(force?.rule && clash(force.rule, [], b.id, "power")) && layoutsAt(b.id, level).some((l) => !not.includes(l.id)));
+  let biomes = can.filter((b) => !last2.includes(b.id) && !inTaken(b.id));
+  if (!biomes.length) biomes = can.filter((b) => m.last.at(-1)?.biome !== b.id && !inTaken(b.id));
+  if (!biomes.length) biomes = can.filter((b) => m.last.at(-1)?.biome !== b.id);
+  if (!biomes.length) biomes = can.length ? can : BIOMES.filter((b) => biomeAt[b.id] <= level);
+  const biome = (force?.layout ? LAYOUT[force.layout].biome : force?.biome) ?? g.weighted(biomes, (b) => fresh(`b:${b.id}`) / (1 + recent((z) => z.biome === b.id))).id;
+  const fits = (j: JobId) => JOB_AT[j]! <= level && !(force?.rule && clash(force.rule, [], biome, j)) && !(force?.mood && moodFits(force.mood, biome, "power", force.layout) && !moodFits(force.mood, biome, j, force.layout)); // a mood this street can't have says nothing about its goals
+  let jobs = ROUTE_JOBS.filter((j) => fits(j) && !last6.some((z) => z.biome === biome && z.job === j) && !taken.some((t) => t.job === j) && !force?.had?.includes(j));
+  if (!jobs.length) jobs = ROUTE_JOBS.filter((j) => fits(j) && !taken.some((t) => t.job === j) && !force?.had?.includes(j));
+  if (!jobs.length) jobs = ROUTE_JOBS.filter((j) => fits(j) && !taken.some((t) => t.job === j)); if (!jobs.length) jobs = ROUTE_JOBS.filter((j) => JOB_AT[j]! <= level);
+  const job = force?.job ?? g.weighted(jobs, (j) => ((force?.jobs?.includes(j) ? 4 : 1) * fresh(`j:${j}`)) / (1 + 1.5 * recent((z) => z.job === j)));
   const mix = g.weighted(MIXES.map((_, i) => i).filter((i) => mixAt[i] <= level), (i) => fresh(`m:${i}`) / (1 + 1.5 * recent((z) => z.mix === i)));
-  const pRule = level <= 1 ? 0 : level < 4 ? 0.35 : level < 9 ? 0.6 : 0.8;
-  const rules: RuleId[] = force?.rule ? [force.rule] : [];
+  const known = RULE_IDS.filter((r) => RULE_AT[r] <= level).length, pRule = (level < 9 ? 0.6 : 0.8) * Math.min(1, known ? 0.35 + 0.16 * known : 0); // while there are few rules, most streets have none
+  const rules: RuleId[] = force?.rule && !clash(force.rule, [], biome, job) ? [force.rule] : [];
   const n = (g.chance(pRule) ? 1 : 0) + (level >= 9 && g.chance(0.28) ? 1 : 0);
   while (rules.length < n) {
-    const ok = RULE_IDS.filter((r) => !rules.includes(r) && !clash(r, rules, biome, job));
+    const ok = RULE_IDS.filter((r) => RULE_AT[r] <= level && !rules.includes(r) && !clash(r, rules, biome, job)); if (!ok.length) break;
     rules.push(g.weighted(ok, (r) => fresh(`r:${r}`) / (1 + 2 * recent((z) => z.rules.includes(r)))));
   }
   const times = [0, 1, 2, 3];
   const time = rules.includes("blackout") ? 3 : g.weighted(times, (t) => 1 / (1 + 1.5 * recent((z) => z.time === t)));
-  const open = layoutsAt(biome, level), unused = open.filter((l) => !taken.some((t) => (t.layout ?? FIRST[t.biome]) === l.id)), rested = unused.filter((l) => !m.last.slice(-3).some((z) => (z.layout ?? FIRST[z.biome]) === l.id)), plans = rested.length ? rested : unused.length ? unused : open, layout = plans.length ? g.weighted(plans, (l) => (fresh(`l:${l.id}`) * (l.at >= level - 1 && level > 1 ? 1.6 : 1)) / (1 + 3 * recent((z) => z.layout === l.id))).id : FIRST[biome];
-  const odd = MOOD_IDS.filter((k) => k !== "plain" && MOODS[k].at <= level && !taken.some((t) => t.mood === k) && moodFits(k, biome, job)); // a street with a character of its own, on about a third of the cards
-  const mood = odd.length && g.chance(level < 6 ? 0.25 : 0.38) ? g.weighted(odd, (k) => 1 / (1 + 2 * recent((z) => z.mood === k))) : "plain";
+  const every = layoutsAt(biome, level), open = every.some((l) => !not.includes(l.id)) ? every.filter((l) => !not.includes(l.id)) : every, unused = open.filter((l) => !taken.some((t) => (t.layout ?? FIRST[t.biome]) === l.id)), rested = unused.filter((l) => !m.last.slice(-3).some((z) => (z.layout ?? FIRST[z.biome]) === l.id)), plans = rested.length ? rested : unused.length ? unused : open, layout = force?.layout ? force.layout : plans.length ? g.weighted(plans, (l) => (fresh(`l:${l.id}`) * (l.at >= level - 1 && level > 1 ? 1.6 : 1)) / (1 + 3 * recent((z) => z.layout === l.id))).id : FIRST[biome];
+  const odd = MOOD_IDS.filter((k) => k !== "plain" && MOODS[k].at <= level && !taken.some((t) => t.mood === k) && moodFits(k, biome, job, layout)); // a street with a character of its own, on about a third of the cards
+  const mood = force?.mood && moodFits(force.mood, biome, job, layout) ? force.mood : odd.length && g.chance(0.38 * Math.min(1, 0.4 + 0.15 * MOOD_IDS.filter((k) => MOODS[k].at <= level).length)) ? g.weighted(odd, (k) => 1 / (1 + 2 * recent((z) => z.mood === k))) : "plain";
   return { seed: g.u32(), biome, job, rules, line: level, mix, time, layout, mood };
 }
 /** a big gather needs things to set off, and some places have no pipes or no parked cars */
-const moodFits = (k: MoodId, b: BiomeId, j: JobId) => !(k === "bare" && (j === "gather" || j === "boss")) && !(k === "jam" && (b === "pinewood" || b === "galleria")) && !(k === "pipes" && b === "pinewood") && !(k === "wet" && b === "pinewood");
+const moodFits = (k: MoodId, b: BiomeId, j: JobId, l?: string) => !(k === "bare" && (j === "gather" || j === "boss")) && !(k === "jam" && (b === "pinewood" || (b === "galleria" && l !== "garage"))) && !(k === "pipes" && b === "pinewood") && !(k === "wet" && b === "pinewood");
 function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
   const pair = (a: RuleId, b: RuleId) => (r === a && have.includes(b)) || (r === b && have.includes(a));
   if (pair("downpour", "whiteout") || pair("blackout", "fog") || pair("restless", "lasttram")) return true;
@@ -105,12 +111,35 @@ function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
   return false;
 }
 /** Share of all setups that repeat the one before. Used by the tests. */
-export function makeOffers(run: Run): Offer[] { const out = draw(run); for (const o of out) o.spec.stop = run.stop; return out; }
+export function makeOffers(run: Run): Offer[] {
+  const out = draw(run), l = run.level;
+  for (const { spec: z } of out) { z.stop = run.stop; if (z.job === "boss") z.boss = run.mode === "line" ? lineOf(l).boss : bossAt(l, z.seed); if (run.mode === "line" || run.mode === "single") z.foe = lineOf(l).foe; else if (run.mode === "deep") z.foe = LINES[z.seed % LINES.length].foe; }
+  if (run.mode === "line") run.dealt = [...(run.dealt ?? []), ...out.map((o) => o.spec.layout!)]; return out;
+}
+/** The stops of a line. It begins on its own street and ends at home, in a street kept back for its boss; most cards between are at home too, one is elsewhere. Its rule and its mood are on the first card and on one later stop. Which streets, goals and stops is up to the seed. */
+function dealLine(run: Run, g: Rng): ZoneSpec[] {
+  const L = lineOf(run.level), p = new Rng(run.seed, "line"), had = run.played.map((q) => q.offer.spec.layout ?? FIRST[q.offer.spec.biome]), jobs = run.played.map((q) => q.offer.spec.job), homes = layoutsAt(L.home, run.level).map((l) => l.id), rest = homes.filter((l) => l !== L.first);
+  const end = rest.length ? p.pick(rest) : "", apart = p.int(1, 2), ruled = p.int(1, 2), moody = p.int(1, 2), out: ZoneSpec[] = [], all = BIOMES.flatMap((b) => layoutsAt(b.id, run.level).map((l) => l.id)), dealt = run.dealt ?? [];
+  if (run.stop === run.stops - 1) {
+    const left = homes.filter((l) => !had.includes(l)), layout = left.includes(end) ? end : left.includes(L.first) ? L.first : left[0] ?? all.find((l) => !had.includes(l));
+    return [pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss", not: had, ...(layout ? { layout } : {}), ...(L.rule && p.chance(0.4) ? { rule: L.rule } : {}) })];
+  }
+  let held = [...had, end]; if (all.filter((l) => !held.includes(l)).length < Math.min(2, run.cards)) held = had;
+  const n = Math.min(run.cards, all.filter((l) => !held.includes(l)).length);
+  for (let i = 0; i < n; i++) {
+    const not = [...held, ...out.map((z) => z.layout!)], free = homes.filter((l) => !not.includes(l)), unseen = free.filter((l) => !dealt.includes(l)), at = unseen.length ? unseen : free, own = !run.stop && i === (run.memory.seen[`l:${L.first}`] ? n - 1 : 0), away = own ? false : run.stop ? run.stop === apart && i === n - 1 : homes.length < 5;
+    const home = own ? L.first : !away && at.length ? g.weighted(at, (l) => (run.memory.seen[`l:${l}`] ? 1 / (1 + 0.12 * run.memory.seen[`l:${l}`]) : 3)) : "", w: Wish = { jobs: L.jobs, not, had: jobs };
+    if (L.rule && (own || run.stop === ruled)) w.rule = L.rule; if (L.mood && (own || run.stop === moody)) w.mood = L.mood;
+    if (home) w.layout = home; else if (BIOMES.some((b) => b.id !== L.home && layoutsAt(b.id, run.level).some((l) => !not.includes(l.id)))) w.away = L.home;
+    out.push(pickZone(g, run.memory, run.level, out, w));
+  }
+  return out;
+}
 function draw(run: Run): Offer[] {
   const g = new Rng(run.seed, `stop${run.stop}.${run.routeRerolls}`);
   const boss = run.stop === run.stops - 1 && (run.mode === "line" || run.mode === "deep" || run.mode === "weekly");
   if (run.mode === "raid" || boss) {
-    const z = pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss" });
+    const z = run.mode === "line" ? dealLine(run, g)[0] : pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss" });
     return [{ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : "core" }];
   }
   if (isMode(run.mode)) {
@@ -126,6 +155,7 @@ function draw(run: Run): Offer[] {
   const out: Offer[] = [], slots = g.shuffle([...SLOT_IDS]);
   // the very first stop teaches: breakers, no rule, plain crowds
   if (run.mode === "line" && run.level === 1 && run.stop === 0 && !run.memory.last.length) { const z = pickZone(g, run.memory, 1, [], { job: "power", rule: null }); z.biome = "oldtown"; z.layout = "square"; z.mood = "plain"; z.time = 0; z.mix = 0; return [{ spec: z, rec: recommendedPower(1), reward: slots[0] }]; }
+  if (run.mode === "line") return dealLine(run, g).map((z, i) => ({ spec: z, rec: recommendedPower(run.level), reward: slots[i % slots.length] }));
   for (let i = 0; i < run.cards; i++) {
     const z = pickZone(g, run.memory, run.level, out.map((o) => o.spec), run.extraRule && i >= 0 ? { rule: run.extraRule } : undefined);
     out.push({ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : slots[i % slots.length] });
@@ -185,6 +215,7 @@ export function startRun(save: Save, o: StartOptions): Run {
     extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
   };
   if (!equal) { run.kit = { ...newKit([]), builds: hands }; run.took = took; if (pal) run.mate = { id: pal.id, name: pal.name, look: pal.look, trade: pal.trade, lv: pal.lv }; }
+  if (o.mode === "line") { const m = modesOf(save); if (m.line === level && m.falls >= 2) run.help = Math.min(2, m.falls - 1); }
   if (guest) run.trial = true; if (o.mode === "line") packRun(run, save.shop.kit);
   run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
   return run;
@@ -212,7 +243,7 @@ export function configFor(run: Run, o: Offer): ZoneConfig {
   const flat = run.equal ? 1 + 0.12 * run.stop : 0; // equal-kit runs use fixed strength
   return {
     spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.took && !run.equal ? { keeps: true } : {}), ...(run.mate && !run.mateDown && !run.equal ? { mate: { ...run.mate } } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
-    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool],
+    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool], ...(run.help && !run.stop ? { help: run.help } : {}),
   };
 }
 /** Folds a finished zone into the run. Sets run.over when the run ends. */
@@ -246,7 +277,7 @@ export interface Haul {
   /** guns found on the ride that are yours now, and your own that came back changed */ guns: { item: Item; name: string; isNew: boolean; better: boolean }[];
   /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number };
   /** the one who rode along, after the ride */ mate: { person: Person; up: boolean } | null;
-  contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
+  contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; /** marks of a line earned on this ride */ won?: Won; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
 /** Guns and junk after a ride. What was carried at the end of a finished stop comes home for good. A fall or an early end costs only what was found or welded since. */
 function keepFinds(save: Save, run: Run, h: Haul): void {
@@ -290,6 +321,8 @@ function paySide(save: Save, run: Run, h: Haul): void {
   if (p.person) { save.rescued++; if (save.people.length < PEOPLE_ROOM) { const q = newPerson(g, save.nextPerson++, run.level, save.people); save.people.push(q); h.people.push(q); } else { p.person = false; p.meds = 6; h.meds += 6; save.meds += 6; } }
   if (p.padded) { const d = makeDrop(run.seed, "side", Math.min(30, run.level), g.chance(0.6) ? "coat" : "boots", save.pity, save.nextItem++, weaponPool(save), bellPool(save), 1); save.pity = d.pity; save.items.push(d.item); h.items.push({ item: d.item, name: itemName(d.item), slot: slotName(d.item.slot), lucky: d.lucky }); }
 }
+/** Later lines are finished less often, so what is picked up there is worth more: a little less than picked up to line 5, nearly half as much again from line 12 on. Kept so that a 5,000 look is about 21 rides of spare scrap near line 15, see tools/scrap.ts */
+export const scrapPay = (level: number): number => 0.94 + 0.51 * Math.min(1, Math.max(0, (level - 5) / 7));
 /** bronze one good stop pays on line 1 */
 const SIDE_BRONZE = 4;
 /** Pays a finished run into the save. Call once. */
@@ -307,7 +340,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   run.played.forEach((p, i) => {
     const r = p.result, keep = r.cleared || run.mode === "night" ? 1 : 0.8;
     h.xp += zoneXp(level, r) * xpMul;
-    h.scrap += r.scrap * yieldAt(level) * keep * lootMul; h.bronze += r.bronze * bronzeAt(level) * keep * lootMul; h.meds += r.meds * keep;
+    h.scrap += r.scrap * yieldAt(level) * keep * scrapPay(level) * lootMul; h.bronze += r.bronze * bronzeAt(level) * keep * lootMul; h.meds += r.meds * keep;
     h.rescued += r.cleared ? r.rescued : 0;
     if (r.cleared) {
       h.marks += 15;
@@ -328,7 +361,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   h.xp = Math.round(h.xp); h.scrap = Math.round(h.scrap); h.bronze = Math.round(h.bronze); h.meds = Math.round(h.meds);
   save.scrap += h.scrap; save.bronze += h.bronze; save.meds += h.meds; save.cores += h.cores; save.marks += h.marks; save.rescued += h.rescued;
   if (!run.equal) keepFinds(save, run, h);
-  if (isMode(run.mode)) paySide(save, run, h); else if (run.mode === "line") noteLine(save, run.level, run.over, run.stop);
+  if (isMode(run.mode)) paySide(save, run, h); else if (run.mode === "line") { noteLine(save, run.level, run.over, run.stop); const w = payMarks(save, run); if (w) h.won = w; }
   keepPeople(save, run, h);
   const who = run.equal ? save.ringer : run.ringer;
   save.ringerXp[who] += Math.round(h.xp * catchUp); save.totalXp += h.xp;

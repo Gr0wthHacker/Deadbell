@@ -1,4 +1,5 @@
-import { BIOMES, FOES, JOBS, RULES, type FoeId } from "../../core/data";
+import { BIOMES, BOSS_IDS, FOES, JOBS, RULES, type FoeId } from "../../core/data";
+import { bossOf } from "../../core/lines";
 import { EARNED } from "../../core/ringers";
 import { BANNER_PARTS, BRACKETS, canDo, CATCH_UP_LEVELS, guildBracket, guildPower, GUILD_LINE, GUILD_MAX, hallBonus, hallLevel, MOTTOS, RAID_PAY, ROOM_IDS, ROOM_MAX, roomCost, roomGives, roomNext, ROOMS, SIGNALS, stopTotal, tenure, voteTally, WAR_PAY, WAR_TRIES, warStops, warTally, WEEKLY_MARKS, RAID_TRIES, type Banner, type Door, type Guild, type Member, type Role, type RoomId } from "../../core/guild";
 import type { GuildAct } from "../../core/boards";
@@ -144,9 +145,9 @@ function roomSheet(root: HTMLElement, app: App, g: Guild, at: RoomId, close: () 
 function poster(o: { key: string; pic: string; name: string; chip: string; line: string; cls?: string; body?: Parameters<typeof h>[2]; go: string; on: () => void; main?: boolean }): HTMLElement {
   return h("section.g-card", { class: o.cls ?? "fr-plate", "aria-label": o.name }, h("div.g-art", null, pic(o.pic, 112)), h("div.g-words", null, h("h2.withq", null, o.name, mark(o.key)), clockChip(o.chip), h("p", null, o.line)), h("div.g-all", null, o.body, h("button", { class: o.main ? "main" : "side", onclick: o.on }, o.go)));
 }
-export const BOSSES: FoeId[] = ["haulback", "choir", "lamplighter", "sexton"];
+export const BOSSES: FoeId[] = BOSS_IDS;
 /** Who waits in this week's raid. Read from the same run the fight starts, so the picture is always right. */
-function raidBoss(app: App, g: Guild): FoeId { try { return BOSSES[startRun(app.save, { mode: "raid", now: app.now(), raid: { bracket: guildBracket(g), tier: g.raid!.tier } }).offers[0].spec.seed % 4]; } catch { return "haulback"; } }
+function raidBoss(app: App, g: Guild): FoeId { try { return bossOf(startRun(app.save, { mode: "raid", now: app.now(), raid: { bracket: guildBracket(g), tier: g.raid!.tier } }).offers[0].spec); } catch { return "haulback"; } }
 function week(root: HTMLElement, app: App, g: Guild): (Node | null)[] {
   const now = app.now(), day = weekday(now), tonight = msToNextDay(now), monday = tonight + (6 - day) * 864e5, w = day >= 3 && g.war ? g.war : null, r = g.raid, raidOn = day <= 2 && !!r && !r.broken, id = app.save.id;
   const raidLeft = r ? RAID_TRIES - (r.tries[`${id}|${dayKey(now)}`] ?? 0) : 0, warLeft = w ? WAR_TRIES - (w.tries[id] ?? 0) : 0, t = w ? warTally(w) : null, done = g.goals.filter((q) => q.paid).length, boss = r ? FOES[raidBoss(app, g)] : FOES.haulback;

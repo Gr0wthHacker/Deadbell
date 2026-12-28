@@ -1,17 +1,23 @@
 /** What a gun is worth next to another one. One place for it, so the card on the ground, the bag, the bench and the trader all say the same.
  *  The two damage numbers are fitted to what guns really do in the simulation: twelve seconds against one tough foe, and against sixteen walking in. See tests/compare.test.ts. */
+import type { WeaponId } from "./data";
 import { isArm, type ArmKind, type Gun } from "./parts";
 
 export type StatId = "damage" | "crowd" | "reach" | "quiet" | "reload";
-export interface Rating { /** damage a second to one foe, reloads counted */ damage: number; /** the same to a whole crowd */ crowd: number; /** m */ reach: number; /** how far it is heard, m */ noise: number; /** s */ reload: number; mag: number; /** what it is worth beside damage: pushing back, freezing, stopping blows. On the scale of might() */ hold: number }
+export interface Rating { /** damage a second to one foe, reloads counted */ damage: number; /** the same to a whole crowd */ crowd: number; /** m */ reach: number; /** how far it is heard, m */ noise: number; /** s */ reload: number; mag: number; /** what it is worth beside damage: pushing back, freezing, stopping blows. On the scale of might() */ hold: number; /** and what a minute in a crowd says of its kind that no sum of damage does: reach, a machine that works alone, having to come close */ worth: number }
 export type Word = "Better" | "Worse" | "About even" | "Different";
 export interface Verdict { word: Word; /** why, in a few words */ why: string }
 const cache = new WeakMap<Gun, Rating>(), sat = (x: number, most: number) => (x * most) / (x + most);
 
 /** What the later kinds of gun do with a point of damage a second, on one foe and on a crowd, and how many one shot catches in a crowd. Measured with tools/fitpairs.ts */
-const ARMS: Record<ArmKind, [one: number, many: number, n: number]> = { sweep: [0.68, 4.9, 4.5], bash: [0.6, 5.4, 4], spray: [0.86, 2.7, 3], wire: [1.05, 4.5, 3.5], sentry: [1, 1.2, 1], hook: [1.3, 2.3, 2], tune: [2.45, 11, 5], roll: [1.7, 6, 4], tar: [1.4, 16, 4], birds: [2.8, 2.7, 1], drive: [1.4, 2.1, 2.5] };
+const ARMS: Record<ArmKind, [one: number, many: number, n: number]> = { sweep: [0.95, 4.9, 4.5], bash: [1.6, 5.4, 4], spray: [0.86, 2.7, 3], wire: [0.75, 4.5, 3.5], sentry: [1, 1.2, 1], hook: [1.3, 2.3, 2], tune: [2.45, 11, 5], roll: [1.7, 6, 4], tar: [2, 16, 4], birds: [2.8, 2.7, 1], drive: [1.4, 2.1, 2.5] };
 /** worth beside damage */
 const HOLD: Partial<Record<string, number>> = { hose: 0.4, tramdoor: 0.35, icebox: 0.2, wiregun: 0.12 };
+/** What a minute in a crowd says of each gun beside its damage, on the scale of might(): reach, quiet, a machine that works alone, having to come close or stand still. Measured with tools/builds.ts */
+const WORTH: Partial<Record<WeaponId, number>> = { nailer: 0.31, crossbow: -0.04, repeater: -0.03, scattergun: 0.11, burner: -0.71, arcrod: -0.19, sawcaster: -0.50, thumper: -0.88, whip: -0.61, tramdoor: -0.88, icebox: -0.31, wiregun: -0.07, treadle: -0.45, harpoon: -0.52, hose: -0.41, gramophone: -0.68, kegler: -0.83, tarpot: -0.43, flock: 0.20, spiker: -1.00 };
+/** the same for two guns in one: as the body, and as what is joined to it */
+const PAIRED: Partial<Record<WeaponId, [number, number]>> = { nailer: [-0.36, -0.01], crossbow: [-0.30, -0.00], repeater: [-0.20, -0.08], scattergun: [-0.60, 0.04], burner: [0.11, -0.36], arcrod: [0.03, -0.03], sawcaster: [-0.14, -0.14], thumper: [0.01, -0.31], whip: [-0.05, -0.20], tramdoor: [-0.23, -0.09], icebox: [-0.15, -0.11], wiregun: [-0.36, 0.03], treadle: [0.73, -0.25], harpoon: [-0.10, -0.09], hose: [-0.23, -0.07], gramophone: [0.06, -0.57], kegler: [-0.25, -0.21], tarpot: [-0.25, -0.06], flock: [-0.14, 0.02], spiker: [0.07, -0.42] };
+const worthOf = (g: Gun) => { const id = g.id, m = g.mate; return m ? (WORTH[id] ?? 0) + (PAIRED[id]?.[0] ?? 0) + (PAIRED[m]?.[1] ?? 0) : WORTH[id] ?? 0; };
 const holdOf = (g: Gun) => (HOLD[g.id] ?? 0) + (g.guard && g.kind !== "bash" ? 0.08 : 0) + (g.chill ? Math.min(0.1, g.chill * 0.04) : 0);
 /** what a second gun of the later kinds adds beside the shots: to one, and to a crowd */
 function beside(g: Gun, sps: number, hits: number): [number, number] {
@@ -26,14 +32,14 @@ function rateArm(g: Gun): Rating {
   const most = (x: number) => (g.kind === "sweep" || g.kind === "bash" || g.kind === "tune" ? x * Math.min(1, (190 / Math.max(1, x)) ** 0.35) : x);
   const [one, many, n] = ARMS[g.kind as ArmKind], hard = 1 + g.luck * 2, soft = g.paint ? 1.25 : 1, spin = 1 + g.spin * 0.6, machine = g.kind === "sentry", slow = g.kind === "drive" ? 0.8 : 1;
   const sps = machine ? g.rate * spin * 1.7 : (g.mag / (g.mag / (g.rate * spin) + g.reload)) * slow, whole = g.kind === "roll" || g.kind === "birds" || g.kind === "spray" || g.kind === "tar" || g.kind === "drive", p = whole ? g.pellets : 1 + sat(g.pellets - 1, 5) * (machine ? 0.5 : 0.75);
-  const plus = g.kind === "sweep" || g.kind === "spray" || g.kind === "tune" || g.kind === "bash" ? 1 + sat(g.pierce, 4) * 0.08 : 1, dps = g.dmg * p * sps * hard * soft * plus * (1 + g.grow * 0.5) * (1 + g.still * (g.kind === "drive" ? 0.9 : 0.3)), wide = Math.sqrt(g.range / RANGE[g.kind as ArmKind]);
+  const plus = g.kind === "sweep" || g.kind === "spray" || g.kind === "tune" || g.kind === "bash" ? 1 + sat(g.pierce, 4) * 0.08 : 1, dps = g.dmg * (machine && g.mate ? 0.55 : 1) * p * sps * hard * soft * plus * (1 + g.grow * 0.5) * (1 + g.still * (g.kind === "drive" ? 0.9 : 0.3)), wide = Math.sqrt(g.range / RANGE[g.kind as ArmKind]);
   const more = g.kind === "birds" ? 1 + sat(g.pierce, 3) * 0.3 : g.kind === "wire" || g.kind === "hook" || g.kind === "sentry" ? 1 + sat(Math.max(0, g.pierce - (g.kind === "hook" ? 2 : 0)), 4) * 0.12 : 1, back = g.ret ? (g.kind === "sweep" || g.kind === "bash" ? 1.3 : g.kind === "roll" || g.kind === "spray" ? 1.2 : 1.1) : 1;
   const a = dps * one * back * (machine && g.knock > 0.9 ? 0.5 : 1), b = most(dps * many * more * back * wide * (1 - g.grow * 0.2)), hits1 = Math.min(6, sps * (machine ? 1 : 1)), hitsN = Math.min(9, sps * n), per = g.kind === "spray" ? 0.5 : 1; // a spray carries its extras on every fifth drop, a little stronger
   const burn = g.burn ? Math.min(1, g.burn * hits1 * 0.9) * (g.hot || 13) * soft : 0, blade = (g.blade ? Math.min(2, (machine ? 0.9 : sps) / g.blade) : 0) * Math.max(20, Math.min(60, g.dmg * g.pellets) * 0.8), spare = g.bounce && g.kind !== "roll" && g.kind !== "wire" ? Math.min(1.1, machine ? (g.rate * 1.7) / 12 : sps / Math.max(2, 5 - g.bounce)) * Math.max(16, Math.min(80, g.dmg * 0.8)) : 0;
   const fan = g.fan ? Math.min(1, (machine ? 0.9 : sps) / g.fan) * Math.max(9, g.dmg * 0.6) : 0, bolts = g.storm ? Math.min(0.38, (hitsN + 1) / g.storm) * 70 : 0, clock = g.tick ? Math.min(0.36, (hitsN + 1) / g.tick) * 60 : 0, pop = a * (g.pop ? g.popK : 0) * per, [s1, sN] = beside(g, machine ? 0.9 : sps, hitsN), drop = Math.min(2.4, 0.35 + b / 90);
   const damage = a + pop * (machine || g.kind === "tune" ? 0.2 : 0.7) + burn + blade * 0.5 + spare * 0.7 + bolts * 0.4 + clock * 0.4 + s1;
   const crowd = b * (1 + g.home * 0.5) + (g.jump ? b * sat(g.jump, 5) * g.jumpK * 0.68 * per : 0) + (g.pop ? b * g.popK * (0.4 + g.pop * 0.55) * per : 0) + (g.split ? dps * g.split * 0.4 : 0) + burn * Math.min(4, 1.2 + n * 0.5) + blade * 1.6 + spare * 2.2 + fan * 5 + bolts * 1.6 + clock * 2.2 + sN + (g.kind === "roll" ? b * sat(g.bounce, 4) * 0.12 : 0) + drop * (g.bang ? 42 * g.bang : 0) + drop * (g.haunt * 45 + g.topple * 70) + (g.thorn ? 60 : 0);
-  return { damage, crowd, reach: g.range, noise: g.noise, reload: g.reload, mag: g.mag, hold: holdOf(g) };
+  return { damage, crowd, reach: g.range, noise: g.noise, reload: g.reload, mag: g.mag, hold: holdOf(g), worth: worthOf(g) };
 }
 const RANGE: Record<ArmKind, number> = { sweep: 3.6, bash: 2.6, spray: 7.5, wire: 10, sentry: 9, hook: 14, tune: 8, roll: 18, tar: 11, birds: 13, drive: 20 };
 
@@ -52,18 +58,20 @@ export function rate(g: Gun): Rating {
   const waste = Math.min(1, Math.sqrt(80 / Math.max(1, g.dmg)));
   const mass = (saw ? shot * 6.4 : flame ? shot * 4.6 : lob ? shot * (2 + (g.blast ?? 0) * 1.1) : shot * (1 + through + spray + wall)) + shot * (on + jump + split * 0.8) + pop * (0.6 + g.pop * 0.9);
   const drop = Math.min(2.2, 0.35 + shot / 70), crowd = sN + mass * held * (lob ? 1 : waste) * (1 + g.home * 0.5) * (g.ret && !lob && !arc ? 1.3 : 1) + burn * 2 + lit * 6 + blade * 1.6 + fan * 5 + bolts * 1.6 + clock * 2.2 + drop * (g.bang ? 42 * g.bang : 0) + drop * (g.haunt * 45 + g.topple * 70) + (g.thorn ? 60 : 0);
-  const r = { damage, crowd, reach: g.range, noise: g.noise, reload: g.reload, mag: g.mag, hold: holdOf(g) }; cache.set(g, r); return r;
+  const r = { damage, crowd, reach: g.range, noise: g.noise, reload: g.reload, mag: g.mag, hold: holdOf(g), worth: worthOf(g) }; cache.set(g, r); return r;
 }
 /** one number for how strong it is, on a log scale: a crowd counts for more, for that is what the street sends */
-export const might = (g: Gun): number => { const r = rate(g); return 0.4 * Math.log(r.damage) + 0.6 * Math.log(r.crowd) + r.hold; };
+export const might = (g: Gun): number => { const r = rate(g); return 0.4 * Math.log(r.damage) + 0.6 * Math.log(r.crowd) + r.hold + r.worth; };
 /** the gun a new one should take the place of: strength first, then reach and quiet. The first of two that are the same */
 export function weakest(guns: readonly Gun[]): number { const v = guns.map((g) => might(g) + 0.15 * Math.log(g.range) - 0.12 * Math.log(g.noise)); let i = 0; v.forEach((x, n) => { if (x < v[i] - 1e-9) i = n; }); return i; }
 
 const EVEN = 0.18, FAR = 0.7, big = (t: string) => t[0].toUpperCase() + t.slice(1);
 /** The new gun next to the one it would replace. Different: it wins on one thing and loses on another in a way that shows in play. Turned round, Better reads Worse. */
 export function verdict(a: Gun, b: Gun): Verdict {
-  const x = rate(a), y = rate(b), one = Math.log(x.damage / y.damage), many = Math.log(x.crowd / y.crowd), m = 0.4 * one + 0.6 * many + x.hold - y.hold, pro: string[] = [], con: string[] = [];
+  const x = rate(a), y = rate(b), one = Math.log(x.damage / y.damage), many = Math.log(x.crowd / y.crowd), m = 0.4 * one + 0.6 * many + x.hold - y.hold + x.worth - y.worth, pro: string[] = [], con: string[] = [];
   if (one * many < 0 && Math.min(Math.abs(one), Math.abs(many)) > 0.3) { pro.push(many > 0 ? "better on crowds" : "better one on one"); con.push(many > 0 ? "weaker one on one" : "weaker on crowds"); }
+  // much the same damage, and yet one keeps its owner alive longer: a machine that works alone, or a gun that wants you close
+  else if (Math.abs(m) > EVEN && (m > 0 ? Math.max(one, many) < EVEN : Math.min(one, many) > -EVEN)) (m > 0 ? pro : con).push(m > 0 ? "easier to stay alive with" : x.reach < y.reach * 0.75 ? "keeps you close to them" : "harder to stay alive with");
   else if (m > EVEN) pro.push(many < EVEN ? "better one on one" : one < EVEN ? "better on crowds" : m > FAR ? "hits much harder" : "hits harder");
   else if (m < -EVEN) con.push(many > -EVEN ? "weaker one on one" : one > -EVEN ? "weaker on crowds" : m < -FAR ? "much weaker" : "weaker");
   const reach = x.reach / y.reach; if (reach >= 1.35) pro.push("reaches further"); else if (reach <= 1 / 1.35) con.push("short reach");

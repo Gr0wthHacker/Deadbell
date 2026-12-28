@@ -3,6 +3,7 @@ import "./ui/kit.css"; import "./ui/look.css"; import "./ui/look-ride.css"; impo
 import { GameAudio } from "./audio/audio";
 import { LocalProvider, type KV, type Submitted } from "./core/boards";
 import { Net } from "./net";
+import { FOE_IDS, type FoeId } from "./core/data";
 import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, padded, type Save } from "./core/meta";
 import { generatedName as randomName } from "./core/names";
@@ -48,7 +49,7 @@ async function boot() {
   { const fit = () => view.resizeTo(), turned = () => { fit(); setTimeout(() => dispatchEvent(new Event("resize")), 350); }; addEventListener("resize", fit); addEventListener("orientationchange", turned); window.visualViewport?.addEventListener("resize", fit); document.addEventListener("gesturestart", (e) => e.preventDefault()); }
   { let t = 0; const wait = () => { t = window.setTimeout(() => (document.hidden ? wait() : fail("This device stopped drawing the game. Your run is kept from the last stop.")), 9000); }; canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); clearTimeout(t); wait(); }); canvas.addEventListener("webglcontextrestored", () => clearTimeout(t)); }
   const provider = new Net(new LocalProvider(kv), kv, import.meta.env.VITE_API); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", clear = false, toastT = 0, run: Run | null = null, busy = false, shown = set0;
-  let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ }
+  let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ } const known = () => [...new Set([...met, ...app.save.met])], meet = (k: string) => { if (FOE_IDS.includes(k as FoeId) && !app.save.met.includes(k as FoeId)) { app.save.met.push(k as FoeId); store(); } };
   // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
   const VIEW: Partial<Record<ScreenId, StageView>> = { home: "home", gear: "gear", item: "gear", ringers: "ringers", depot: "depot", guild: "guild" }, calm = matchMedia("(prefers-reduced-motion: reduce)");
   const see = () => { const el = ui.firstElementChild as HTMLElement | null; clear = !!el && (el.classList.contains("see") || el.classList.contains("home")); ui.classList.toggle("clear", clear); if (clear && el) { const b = (el.querySelector("[data-left]") ?? el).getBoundingClientRect(), wide = innerWidth > innerHeight; stage.column = wide && b.right > innerWidth * 0.62; stage.setLeft(wide && !stage.column ? b.right : 430); } };
@@ -96,7 +97,7 @@ async function boot() {
     async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; stage.set(app.save, app.guild); },
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
     applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; stage.motion = s.motion && !calm.matches; view.still = !stage.motion; stage.lord.calm = s.reduced || !stage.motion; stage.onLord = (set) => lordSound(audio, set); if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
-    badge: (id) => { if (id !== screen) return news.badge(app, id); news.open(app, id); return false; }, once: (k) => news.once(k), sound: (name, o) => audio.play(name, o), relearn: () => { met.length = 0; kv.set("deadbell.met", "[]"); app.save.tutorial = 0; store(); },
+    badge: (id) => { if (id !== screen) return news.badge(app, id); news.open(app, id); return false; }, once: (k) => news.once(k), sound: (name, o) => audio.play(name, o), relearn: () => { met.length = 0; app.save.met = []; kv.set("deadbell.met", "[]"); app.save.tutorial = 0; store(); },
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
     watch(b, key, row) { void watch(b, key, row); }, music(track) { audio.tune(track); },
   };
@@ -130,7 +131,7 @@ async function boot() {
     const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("title"); audio.ambience(""); };
     try {
-      const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met, onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
+      const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met: known(), onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); meet(k); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
       over(); applyResult(cur, res.result, res.inputs); starts = 0; store(); keep(cur, practice); if (cur.over) await home(practice); else route(practice);
     } catch (e) { console.error(e); over(); fail("Something broke in that zone. Your run is kept from the last stop."); }
   }

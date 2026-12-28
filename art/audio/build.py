@@ -4,7 +4,7 @@ Usage: python build.py [OUT_DIR] [--guns]   Then: python check.py [OUT_DIR]
 import json, os, pickle, subprocess, sys, tempfile
 from lib import *
 from scipy.io import wavfile
-import sfx, ambience, music, guns
+import sfx, ambience, music, guns, foes, bosses
 
 ONLY = "--guns" in sys.argv
 if ONLY: sys.argv.remove("--guns")
@@ -84,6 +84,7 @@ def main():
         total += encode(wrap_pad(y) if lo else y, f"mus_{n}.mp3", ["-b:a", kb, "-joint_stereo", "1"], 32000)
         mus[n] = [f"mus_{n}.mp3", PAD if lo else 0, round(y.shape[1] / SR, 6), int(lo)]; ref["mus_" + n] = y
     total += odd({"cal": CAL, "sfx": spr, "amb": amb, "music": mus}, ref)
+    total += foes.pack(OUT) + bosses.pack(OUT)
     print(f"total {total/1e6:.2f} MB")
     for f in sorted(os.listdir(OUT)):
         print(f"  {f:24s} {os.path.getsize(os.path.join(OUT, f))/1000:7.0f} KB")

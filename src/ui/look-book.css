@@ -52,3 +52,8 @@
 /* ways in from the depot and from home */
 .scr .tolands, .scr .tobook { position: relative; } .scr .tolands .dot, .scr .tobook .dot { position: absolute; right: -7px; top: -8px; }
 .scr.book .duo { position: relative; display: block; } .scr.book .duo > * { position: absolute; left: 0; top: 0; } .scr.book .duo > :last-child { left: auto; top: auto; right: 0; bottom: 0; } .scr.book .unmet .gunart, .scr.book .unmet .duo { filter: brightness(0); opacity: 0.55; } .scr.book .trk { display: grid; place-items: center; }
+/* a phone on its side: the pages in one row and the count in one line, so that the guns to pick from are on the screen */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 500px) {
+  .scr.book:not(.see):not(.home) { max-width: 740px; } .scr.book .pagetiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } .scr.book .tally { margin-bottom: 6px; padding-top: 4px; padding-bottom: 5px; } .scr.book .count { margin-bottom: 3px; } .scr.book .count b { font-size: 1.4em; } .scr.book .gives b, .scr.book .gives span { display: inline; font-size: calc(20px * var(--t)); } .scr.book .gives span { margin-left: 5px; }
+  .scr.book .cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 4px; align-items: start; } .scr.book .cols > .detail { order: 2; margin-top: 0; } .scr.book .hintrow { order: 3; } .scr.book .pagebody h2 { margin: 6px 14px 4px; } .scr.book .gunpick { grid-template-rows: auto; } .scr.book .gunpick button { min-height: 52px; } .scr.book .benchseg { margin-bottom: 2px; }
+}

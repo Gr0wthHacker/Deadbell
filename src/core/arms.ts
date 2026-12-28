@@ -4,7 +4,9 @@
 import { DT, type WeaponId } from "./data";
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
 import { OPEN, WALL } from "./gen/zone";
+import { daze, shoved, takes } from "./numb";
 import { gunOf, isArm, plain, type Gun } from "./parts";
+import { trip } from "./late";
 import { St, type FoeE, type Haz, type Shot, type Sim } from "./sim";
 
 /** A wire strung from one end to the other. left: how many more it catches. taut: 0 to 1, just strung or just hit */
@@ -20,8 +22,12 @@ export interface Wet { id: number; x: number; y: number; r: number; until: numbe
 interface Reel { f: FoeE; until: number; dmg: number; gun: Gun; hits: number[] }
 interface Flung { f: FoeE; until: number; dmg: number; gun: Gun }
 /** What the gun in hand has built up. wind: the spike driver, 0 to 1. tune: the gramophone, 0 to 1. grow: a gun welded to one */
-export interface ArmState { wind: number; tune: number; tuneT: number; grow: number; gun: Gun | null; reels: Reel[]; flung: Flung[]; /** the cold spray itself is hitting: that alone never breaks the ice */ icing: boolean }
-export const newArm = (): ArmState => ({ wind: 0, tune: 0, tuneT: 9, grow: 0, gun: null, reels: [], flung: [], icing: false });
+export interface ArmState { wind: number; tune: number; tuneT: number; grow: number; gun: Gun | null; /** health that whoever drops may still give back, in points of a hundred */ sips: number; reels: Reel[]; flung: Flung[]; /** the cold spray itself is hitting: that alone never breaks the ice */ icing: boolean }
+/** Drinking has its measure: this much at once, and this much more each second */
+export const SIP = { most: 9, back: 0.42 } as const;
+/** what a drop still gives of n points of health */
+export function sip(s: Sim, n: number): number { const k = Math.min(n, s.arm.sips); s.arm.sips -= k; return k; }
+export const newArm = (): ArmState => ({ wind: 0, tune: 0, tuneT: 9, grow: 0, gun: null, sips: SIP.most, reels: [], flung: [], icing: false });
 
 export { isArm };
 /** guns that put something down at a spot, so a hand-aimed one goes where the hand says */
@@ -29,8 +35,8 @@ export const AT_SPOT = new Set<string>(["wire", "sentry", "tar"]);
 export const ARM_SHOTS = new Set<string>(["spray", "roll", "tar", "spike"]);
 /** seconds and counts that belong to one kind */
 export const ARM = {
-  wires: 3, wireLife: 10, wireCatch: 5, wireHold: 1.25, sentries: 2, sentryLife: 15, sentryEvery: 1.1, tars: 4, tarLife: 9, tarR: 2.3, birds: 8, birdLife: 9, wets: 14, wetLife: 6,
-  tuneFull: 3, windFull: 0.75, frozen: 2.4, guard: 0.8, guardWide: 1.15,
+  wires: 3, wireLife: 10, wireCatch: 5, wireHold: 1.25, sentries: 2, sentryLife: 12, /** a machine with a second gun in it works alone and never misses, so each stitch is worth less */ sentryJoined: 0.55, sentryEvery: 1.1, tars: 4, tarLife: 9, tarR: 2.3, birds: 7, birdLife: 7.5, wets: 14, wetLife: 6,
+  tuneFull: 2.4, tuneKeep: 1.5, windFull: 0.62, frozen: 2.4, guard: 0.8, guardWide: 1.15,
 } as const;
 const in2 = (a: number, b: number, r: number) => a * a + b * b < r * r, sat = (x: number, most: number) => (x * most) / (x + most);
 
@@ -77,13 +83,13 @@ export function arm(s: Sim, w: Gun, a: number, f: FoeE | null, d: number, dm: nu
     case "sweep": {
       const half = Math.min(2.6, 1.15 + (w.pellets - 1) * 0.08 + w.home * 1.5), got = wedge(s, a, R, half), side = s.shotN % 2 ? 1 : -1, hit = dm * more * (1 + sat(w.pierce, 4) * 0.08);
       s.emit({ t: "sweep", x: s.x, y: s.y, a, r: R, n: half, id: side });
-      for (let i = 0; i < got.length; i++) { const q = got[i], b = datan2(q.y - s.y, q.x - s.x); strike(s, q, hit, b, "shot", w, i === 0); if (q.dead || bigOne(q)) continue; const v = (5 * m.knock * w.knock) / q.d.heavy; q.kx += dcos(b + side * 1.25) * v; q.ky += dsin(b + side * 1.25) * v; q.stun = Math.max(q.stun, 0.42); }
+      for (let i = 0; i < got.length; i++) { const q = got[i], b = datan2(q.y - s.y, q.x - s.x); strike(s, q, hit, b, "shot", w, i === 0); trip(s, q); if (q.dead || bigOne(q)) continue; const v = (5 * m.knock * w.knock * q.give) / q.d.heavy; shoved(q, w.knock); q.kx += dcos(b + side * 1.25) * v; q.ky += dsin(b + side * 1.25) * v; daze(q, 0.42); }
       if (w.ret) for (const q of got.slice(0, 6)) if (!q.dead) s.onHit(q, hit * 0.35, a, "blade", w, NONE);
       tap(s, a, R, half, 6); return;
     }
     case "bash": {
       const half = Math.min(1.7, 0.8 + (w.pellets - 1) * 0.07 + w.home), got = wedge(s, a, R, half), hit = dm * more * (1 + sat(w.pierce, 4) * 0.1); s.emit({ t: "bash", x: s.x, y: s.y, a, r: R, n: got.length });
-      for (let i = 0; i < got.length; i++) { const q = got[i], b = a + angDiff(a, datan2(q.y - s.y, q.x - s.x)) * 0.6; strike(s, q, hit, b, "blade", w, i === 0); if (q.dead || q.d.boss || q.k === "nest") continue; q.stun = Math.max(q.stun, 0.5); fling(s, q, hit * (1 + w.slam), w); }
+      for (let i = 0; i < got.length; i++) { const q = got[i], b = a + angDiff(a, datan2(q.y - s.y, q.x - s.x)) * 0.6; strike(s, q, hit, b, "blade", w, i === 0); trip(s, q); if (q.dead || q.d.boss || q.k === "nest") continue; daze(q, 0.5); fling(s, q, hit * (1 + w.slam), w); }
       if (w.ret) for (const q of got) if (!q.dead) s.onHit(q, hit * 0.35, a, "blade", w, NONE);
       for (const h of s.haz) if (h.k === "drum" && !h.st && !h.vx && !h.vy && in2(h.x - s.x, h.y - s.y, 1.9) && Math.abs(angDiff(a, datan2(h.y - s.y, h.x - s.x))) < half) drumOff(s, h, a); tap(s, a, R, half, 4); return;
     }
@@ -93,12 +99,12 @@ export function arm(s: Sim, w: Gun, a: number, f: FoeE | null, d: number, dm: nu
     case "wire": string(s, w, s.x + dcos(a) * clamp(f ? d - 0.7 : d, 1.3, R), s.y + dsin(a) * clamp(f ? d - 0.7 : d, 1.3, R), a, dm * more); return;
     case "sentry": {
       s.fireCd = Math.max(s.fireCd, ARM.sentryEvery / (1 + w.spin * s.wound)); const D = clamp(s.firing ? d : 1.1, 0.9, 3), o = s.landing(s.x + dcos(a) * D, s.y + dsin(a) * D), most = sentriesOf(w); while (s.sentries.length >= most) endSentry(s, 0);
-      const q: Sentry = { id: s.nid++, x: o.x, y: o.y, a, hp: 1, until: s.t + ARM.sentryLife, born: s.t, cd: 0.35, n: 0, dmg: dm * (1 + sat(w.pellets - 1, 5) * 0.5), gun: w, fed: false }; s.sentries.push(q); s.emit({ t: "sentry", x: q.x, y: q.y, id: q.id, a }); return;
+      const q: Sentry = { id: s.nid++, x: o.x, y: o.y, a, hp: 1, until: s.t + ARM.sentryLife, born: s.t, cd: 0.35, n: 0, dmg: dm * (w.mate ? ARM.sentryJoined : 1) * (1 + sat(w.pellets - 1, 5) * 0.5), gun: w, fed: false }; s.sentries.push(q); s.emit({ t: "sentry", x: q.x, y: q.y, id: q.id, a }); return;
     }
     case "hook": hook(s, w, a, R, dm * more); return;
     case "tune": {
-      A.tune = A.gun === w && A.tuneT < 0.6 ? Math.min(1, A.tune + (1 + w.spin * 0.6) / (w.rate * ARM.tuneFull)) : 0; A.tuneT = 0; A.gun = w; const n = A.tune, half = Math.min(1.5, 0.55 + (w.pellets - 1) * 0.05 + w.home * 0.8), got = wedge(s, a, R, half), hit = dm * more * (0.55 + 2.1 * n) * (1 + sat(w.pierce, 4) * 0.08), shake = n >= 1 && s.shotN % 4 === 0;
-      s.emit({ t: "tune", x: s.x, y: s.y, a, r: R, n }); for (let i = 0; i < got.length; i++) { const q = got[i]; strike(s, q, hit, datan2(q.y - s.y, q.x - s.x), "blade", w, i === 0 && s.shotN % 3 === 0); if (shake && !q.dead) q.stun = Math.max(q.stun, q.d.boss ? 0.12 : 0.5); }
+      A.tune = A.gun === w && A.tuneT < ARM.tuneKeep ? Math.min(1, A.tune + (1 + w.spin * 0.6) / (w.rate * ARM.tuneFull)) : 0; A.tuneT = 0; A.gun = w; const n = A.tune, half = Math.min(1.5, 0.55 + (w.pellets - 1) * 0.05 + w.home * 0.8), got = wedge(s, a, R, half), hit = dm * more * (0.55 + 2.1 * n) * (1 + sat(w.pierce, 4) * 0.08), shake = n >= 1 && s.shotN % 4 === 0;
+      s.emit({ t: "tune", x: s.x, y: s.y, a, r: R, n }); for (let i = 0; i < got.length; i++) { const q = got[i]; strike(s, q, hit, datan2(q.y - s.y, q.x - s.x), "blade", w, i === 0 && s.shotN % 3 === 0); if (shake && !q.dead) daze(q, q.d.boss ? 0.12 : 0.5); }
       if (shake && w.ret) for (const q of got.slice(0, 8)) if (!q.dead) s.onHit(q, hit, a, "blade", w, NONE); return;
     }
     case "roll": { const n = Math.min(3, 1 + (w.pellets >> 2)); for (let i = 0; i < n; i++) { const q = shotOf(s, "roll", w, a + (i - (n - 1) / 2) * 0.24, w.speed, R / w.speed, (dm * w.pellets) / n, 0.5, crit); q.bounce += 1; s.shots.push(q); } return; }
@@ -108,10 +114,10 @@ export function arm(s: Sim, w: Gun, a: number, f: FoeE | null, d: number, dm: nu
     }
     case "birds": { const n = Math.min(3, 1 + (w.pellets >> 2)); for (let i = 0; i < n; i++) release(s, w, a + (i - (n - 1) / 2) * 0.6, (dm * w.pellets) / n); return; }
     case "drive": {
-      const full = A.wind >= 0.85, k = full ? 1 : 0.5 + 0.35 * A.wind, n = Math.min(3, 1 + (w.pellets >> 2)); A.wind = 0; if (!full) s.fireCd = Math.max(s.fireCd, 0.5); s.emit({ t: "wind", x: s.x, y: s.y, n: 0 });
+      const full = A.wind >= 0.85, k = full ? 1 : 0.45 + 0.35 * A.wind, n = Math.min(3, 1 + (w.pellets >> 2)); A.wind = 0; if (!full) s.fireCd = Math.max(s.fireCd, 0.5); s.emit({ t: "wind", x: s.x, y: s.y, n: 0 });
       for (let i = 0; i < n; i++) { const q = shotOf(s, "spike", w, a + (i - (n - 1) / 2) * 0.09, w.speed, R / w.speed, ((dm * w.pellets) / n) * k, full ? 0.65 : 0.2, crit); q.pierce = full ? 99 : 1 + w.pierce; q.T = full ? 1 : 0; s.shots.push(q); }
       // the kick of a full one throws back whoever has come too near
-      if (full) s.near(s.x, s.y, 1.9, (q) => { if (bigOne(q)) return; const b = datan2(q.y - s.y, q.x - s.x), v = 13 / q.d.heavy; q.kx += dcos(b) * v; q.ky += dsin(b) * v; q.stun = Math.max(q.stun, 0.35); }); return;
+      if (full) s.near(s.x, s.y, 1.9, (q) => { if (bigOne(q)) return; const b = datan2(q.y - s.y, q.x - s.x), v = 13 / q.d.heavy; q.kx += dcos(b) * v; q.ky += dsin(b) * v; daze(q, 0.35); }); return;
     }
   }
 }
@@ -155,8 +161,8 @@ export function shatter(s: Sim, f: FoeE): number {
   f.frz = 0; f.ice = 0; f.stun = 0; const dm = s.cfg.stats.dmg; s.emit({ t: "shatter", x: f.x, y: f.y, k: "ice", id: f.id }); s.near(f.x, f.y, 1.7, (o) => { if (o !== f && o.frz <= 0) s.hurtFoe(o, 14 * dm, "blade", datan2(o.y - f.y, o.x - f.x), false, 0.6); }); return f.d.boss ? 60 * dm : 34 * dm + f.max * 0.25;
 }
 function freeze(s: Sim, f: FoeE, n: number) {
-  if (f.frz > 0 || f.k === "nest") return; f.ice = Math.min(1, f.ice + n / Math.sqrt(f.d.heavy)); f.slow = Math.max(f.slow, 0.5); if (f.ice < 1) return;
-  if (f.d.boss) { f.ice = 0; f.stun = Math.max(f.stun, 0.35); } else { f.frz = ARM.frozen; f.stun = Math.max(f.stun, ARM.frozen); } s.emit({ t: "frost", x: f.x, y: f.y, r: 0.7 });
+  if (f.frz > 0 || f.k === "nest") return; f.ice = Math.min(1, f.ice + (n * Math.max(0.35, takes(f))) / Math.sqrt(f.d.heavy)); f.slow = Math.max(f.slow, 0.5); if (f.ice < 1) return;
+  if (f.d.boss) { f.ice = 0; daze(f, 0.35); } else { f.frz = Math.max(0.6, ARM.frozen * takes(f)); daze(f, ARM.frozen); f.stun = Math.max(f.stun, f.frz); } s.emit({ t: "frost", x: f.x, y: f.y, r: 0.7 });
 }
 
 // ------------------------------------------------------------------ shots in flight
@@ -181,7 +187,7 @@ export function armShot(s: Sim, q: Shot): boolean {
     s.near(q.x, q.y, q.r, (f) => {
       if (gone || q.hits.includes(f.id)) return; q.hits.push(f.id);
       if (q.k === "spray") return sprayed(s, q, f, a, w);
-      const b = q.k === "roll" ? a + clamp(angDiff(a, datan2(f.y - q.y, f.x - q.x)), -0.9, 0.9) : a; s.onHit(f, q.dmg, b, "blade", w, q); if (q.k === "roll") { if (!f.dead && !f.d.boss) f.stun = Math.max(f.stun, 0.6); const k = f.d.boss || f.k === "nest" ? 0.4 : 1 - 0.03 * f.d.heavy; q.vx *= k; q.vy *= k; } else { if (!f.dead && !f.d.boss && q.T) f.stun = Math.max(f.stun, 0.4); if (--q.pierce < 0) gone = true; }
+      const b = q.k === "roll" ? a + clamp(angDiff(a, datan2(f.y - q.y, f.x - q.x)), -0.9, 0.9) : a; s.onHit(f, q.dmg, b, "blade", w, q); if (q.k === "roll") { if (!f.dead && !f.d.boss) daze(f, 0.6); const k = f.d.boss || f.k === "nest" ? 0.4 : 1 - 0.03 * f.d.heavy; q.vx *= k; q.vy *= k; } else { if (!f.dead && !f.d.boss && q.T) daze(f, 0.4); if (--q.pierce < 0) gone = true; }
     });
     if (gone) return true;
     if (q.k !== "spray") for (const h of s.haz) if (h.k !== "cable" && h.k !== "wall" && h.k !== "oil" && h.k !== "crane" && !q.hits.includes(-1 - h.i) && in2(h.x - q.x, h.y - q.y, h.k === "car" ? 1.4 : 0.8)) { q.hits.push(-1 - h.i); if (q.k === "roll" || q.T) knock(s, h); else s.hurtHaz(h, 20, 0); }
@@ -194,13 +200,13 @@ export function armShot(s: Sim, q: Shot): boolean {
 const knock = (s: Sim, h: Haz) => { if (h.k === "car" ? h.st < 3 : h.st === 0) s.hurtHaz(h, h.k === "car" ? 45 : 99, 0.05); };
 function sprayed(s: Sim, q: Shot, f: FoeE, a: number, w: Gun) {
   const cold = w.id === "icebox"; f.by = w; f.byT = s.t; s.hitN++; const lucky = w.luck && s.rng.f() < w.luck ? 3 : 1; s.arm.icing = cold; s.hurtFoe(f, q.dmg * lucky, "blade", a, false, w.knock * s.mods.knock * (cold ? 1 : 1 - 0.45 * Math.min(1, q.age * w.speed / w.range))); s.arm.icing = false;
-  if (cold) freeze(s, f, 0.11 * (f.soak > 0 ? 1.8 : 1) * (1 + w.chill * 0.3)); else if (!w.burn) { f.soak = 3; f.burn = 0; f.slow = Math.max(f.slow, 0.3); if (s.due("wetten", 0.12)) wetten(s, f.x, f.y, 1.5); }
+  if (cold) freeze(s, f, 0.125 * (f.soak > 0 ? 1.8 : 1) * (1 + w.chill * 0.3)); else if (!w.burn) { f.soak = 3; f.burn = 0; f.slow = Math.max(f.slow, 0.3); if (s.due("wetten", 0.12)) wetten(s, f.x, f.y, 1.5); }
   if (s.rng.f() < 0.22) s.extras(f, q.dmg * 2.2, w, a, q.split ? NONE : q);
 }
 
 // ------------------------------------------------------------------ once a tick
 export function stepArms(s: Sim) {
-  const A = s.arm, w = s.weapon, dm = s.cfg.stats.dmg; A.tuneT += DT;
+  const A = s.arm, w = s.weapon, dm = s.cfg.stats.dmg; A.tuneT += DT; A.sips = Math.min(SIP.most, A.sips + SIP.back * DT);
   // the spike driver winds up while its owner stands
   if (w && w.kind === "drive" && !s.carry && s.reload <= 0 && s.ammo[s.wi] > 0) { const was = A.wind; A.wind = s.mag || s.dashT > 0 ? Math.max(0, A.wind - DT * 0.7) : Math.min(1, A.wind + (DT / ARM.windFull) * s.mods.rate * (w.rate / 0.75) * (1 + w.spin * 0.5)); if (A.wind !== was && (s.tick % 3 === 0 || A.wind === 1)) s.emit({ t: "wind", x: s.x, y: s.y, n: A.wind, k: "spiker" }); } else A.wind = 0;
   for (const f of s.foes) { if (f.soak > 0) f.soak -= DT; if (f.reel > 0) f.reel -= DT; if (f.frz > 0) { f.frz -= DT; if (f.frz <= 0) { f.frz = 0; f.ice = 0; } } else if (f.ice > 0) f.ice = Math.max(0, f.ice - DT * 0.3); }
@@ -208,25 +214,25 @@ export function stepArms(s: Sim) {
   for (let i = A.reels.length - 1; i >= 0; i--) {
     const q = A.reels[i], f = q.f, dx = s.x - f.x, dy = s.y - f.y, d = Math.sqrt(dx * dx + dy * dy); if (f.dead || s.t > q.until || d < 1.5) { A.reels.splice(i, 1); f.reel = 0; if (!f.dead) { f.kx = f.ky = 0; f.stun = Math.max(f.stun, 1.1); s.emit({ t: "reel", x: f.x, y: f.y, id: f.id, n: 1 }); } continue; }
     const v = Math.min(15, 6 + d * 2) / Math.sqrt(Math.max(1, f.d.heavy)); f.kx = (dx / d) * v; f.ky = (dy / d) * v; f.stun = Math.max(f.stun, 0.15); if (s.tick % 3 === 0) s.emit({ t: "reel", x: f.x, y: f.y, id: f.id });
-    s.near(f.x, f.y, 0.35, (o) => { if (q.hits.includes(o.id) || A.reels.some((r) => r.f === o)) return; q.hits.push(o.id); s.onHit(o, q.dmg, datan2(o.y - f.y, o.x - f.x), "blade", q.gun, NONE); if (!o.dead && !bigOne(o)) o.stun = Math.max(o.stun, 0.5); }); for (const h of s.haz) if (!h.st && h.k !== "cable" && h.k !== "wall" && h.k !== "oil" && in2(h.x - f.x, h.y - f.y, 0.9)) s.hurtHaz(h, 8, 0.05);
+    s.near(f.x, f.y, 0.35, (o) => { if (q.hits.includes(o.id) || A.reels.some((r) => r.f === o)) return; q.hits.push(o.id); s.onHit(o, q.dmg, datan2(o.y - f.y, o.x - f.x), "blade", q.gun, NONE); if (!o.dead && !bigOne(o)) daze(o, 0.5); }); for (const h of s.haz) if (!h.st && h.k !== "cable" && h.k !== "wall" && h.k !== "oil" && in2(h.x - f.x, h.y - f.y, 0.9)) s.hurtHaz(h, 8, 0.05);
   }
   // flung ones hit walls, things that go off, and each other
   for (let i = A.flung.length - 1; i >= 0; i--) {
     const q = A.flung[i], f = q.f, v = Math.sqrt(f.kx * f.kx + f.ky * f.ky); if (f.dead || s.t > q.until) { A.flung.splice(i, 1); continue; } if (v < 3) continue; const a = datan2(f.ky, f.kx), X = f.x + (f.kx / v) * (f.d.r + 0.25), Y = f.y + (f.ky / v) * (f.d.r + 0.25); let hit = 0;
     if (s.sol(Math.floor(X), Math.floor(Y))) hit = 1.3; for (const h of s.haz) if (in2(h.x - X, h.y - Y, h.k === "cable" ? 2.3 : h.k === "car" ? 1.6 : 0.8)) { if (h.k === "cable") hit = Math.max(hit, h.st === 0 ? 1.6 : 0); else if (h.k !== "wall" && h.k !== "oil" && !h.st) { s.hurtHaz(h, 20, 0.05); hit = Math.max(hit, 1); } }
-    if (!hit) s.near(X, Y, 0.1, (o) => { if (hit || o === f || o.dead) return; hit = 0.7; s.onHit(o, q.dmg * 0.7, a, "blade", q.gun, NONE); if (!o.dead && !bigOne(o)) { o.stun = Math.max(o.stun, 0.4); fling(s, o, q.dmg * 0.6, q.gun); } });
-    if (hit) { A.flung.splice(A.flung.indexOf(q), 1); f.by = q.gun; f.byT = s.t; f.kx *= -0.15; f.ky *= -0.15; f.stun = Math.max(f.stun, 0.7); s.emit({ t: "slamwall", x: X, y: Y, n: hit }); s.hurtFoe(f, q.dmg * hit, "blade", null); }
+    if (!hit) s.near(X, Y, 0.1, (o) => { if (hit || o === f || o.dead) return; hit = 0.7; s.onHit(o, q.dmg * 0.7, a, "blade", q.gun, NONE); if (!o.dead && !bigOne(o)) { daze(o, 0.4); fling(s, o, q.dmg * 0.6, q.gun); } });
+    if (hit) { A.flung.splice(A.flung.indexOf(q), 1); f.by = q.gun; f.byT = s.t; f.kx *= -0.15; f.ky *= -0.15; daze(f, 0.7); s.emit({ t: "slamwall", x: X, y: Y, n: hit }); s.hurtFoe(f, q.dmg * hit, "blade", null); }
   }
   for (let i = s.wires.length - 1; i >= 0; i--) {
     const e = s.wires[i]; if (s.t > e.until || e.left <= 0) { snap(s, i); continue; } e.taut = Math.max(0, e.taut - DT * 3); const dx = e.x2 - e.x, dy = e.y2 - e.y, L2 = dx * dx + dy * dy || 1, L = Math.sqrt(L2), wide = 0.12 + e.gun.home;
     s.near((e.x + e.x2) / 2, (e.y + e.y2) / 2, L / 2, (f) => {
-      if (e.left <= 0 || (f.id in e.got && e.got[f.id] > s.t - (bigOne(f) ? 1.6 : e.gun.ret ? 2.2 : 99))) return; const t = clamp(((f.x - e.x) * dx + (f.y - e.y) * dy) / L2, 0, 1), px = e.x + dx * t, py = e.y + dy * t; if (!in2(f.x - px, f.y - py, f.d.r * 0.7 + wide)) return;
-      e.got[f.id] = s.t; e.left--; e.taut = 1; s.emit({ t: "wirehit", x: px, y: py, id: e.id, n: e.left }); strike(s, f, e.dmg, datan2(f.y - s.y, f.x - s.x), "blade", e.gun, e.left % 2 === 0); if (f.dead) return; if (!f.d.boss) { f.stun = Math.max(f.stun, f.d.heavy >= 3 ? 0.6 : ARM.wireHold); f.vx = f.vy = 0; f.kx = f.ky = 0; }
+      if (e.left <= 0 || f.k === "stilt" || (f.id in e.got && e.got[f.id] > s.t - (bigOne(f) ? 1.6 : e.gun.ret ? 2.2 : 99))) return; const t = clamp(((f.x - e.x) * dx + (f.y - e.y) * dy) / L2, 0, 1), px = e.x + dx * t, py = e.y + dy * t; if (!in2(f.x - px, f.y - py, f.d.r * 0.7 + wide)) return;
+      e.got[f.id] = s.t; e.left--; e.taut = 1; s.emit({ t: "wirehit", x: px, y: py, id: e.id, n: e.left }); strike(s, f, e.dmg, datan2(f.y - s.y, f.x - s.x), "blade", e.gun, e.left % 2 === 0); if (f.dead) return; if (!f.d.boss) { daze(f, f.d.heavy >= 3 ? 0.6 : ARM.wireHold); f.vx = f.vy = 0; f.kx = f.ky = 0; }
     });
   }
   for (let i = s.sentries.length - 1; i >= 0; i--) {
     const q = s.sentries[i], g = q.gun; if (s.t > q.until || q.hp <= 0) { endSentry(s, i, q.hp <= 0); continue; } q.cd -= DT; q.fed = w === g && in2(q.x - s.x, q.y - s.y, 3);
-    if (s.tick % 6 === 0) { let n = 0; s.near(q.x, q.y, 0.75, (f) => { if (f.st === St.hunt || f.st === St.wind || f.st === St.lure) n += f.d.heavy >= 3 ? 4 : 1; }); if (n) q.hp -= Math.min(6, n) * 0.022; }
+    if (s.tick % 6 === 0) { let n = 0; s.near(q.x, q.y, 0.75, (f) => { if (f.st === St.hunt || f.st === St.wind || f.st === St.lure) n += f.d.heavy >= 3 ? 4 : 1; }); if (n) q.hp -= Math.min(6, n) * 0.034; }
     if (q.cd > 0) continue; const R = Math.min(7.5, g.range * 0.8) * s.mods.range; let b: FoeE | null = null, bd = 1e9; s.near(q.x, q.y, R, (f, d2) => { if ((f.st === St.hunt || f.st === St.wind || (f.st === St.lure && d2 < 16) || f.k === "nest" || f.stun > 0) && f.st !== St.sleep && d2 < bd && s.los(q.x, q.y, f.x, f.y)) { bd = d2; b = f; } }); const f = b as FoeE | null; if (!f) { q.cd = 0.15; continue; }
     q.n++; q.cd = 1 / (g.rate * s.mods.rate * (q.fed ? 1.3 : 1) * (1 + g.spin * Math.min(1, q.n / 20))); const a = datan2(f.y - q.y, f.x - q.x); q.a = a; s.emit({ t: "stitch", x: q.x, y: q.y, a, r: Math.sqrt(bd), id: q.id }); if (q.n % 5 === 0) s.noise(q.x, q.y, g.noise * s.mods.noise, "gun", 2, 1.5, 0.001, {});
     let left = 1 + Math.min(3, g.pierce); if (left < 2) strike(s, f, q.dmg, a, "shot", g, q.n % 3 === 0); else s.near(q.x, q.y, R, (o) => { const dx = o.x - q.x, dy = o.y - q.y; if (left > 0 && dx * dcos(a) + dy * dsin(a) > 0 && Math.abs(dy * dcos(a) - dx * dsin(a)) < o.d.r + 0.1) { left--; strike(s, o, q.dmg, a, "shot", g, q.n % 3 === 0 && o === f); } });
@@ -235,7 +241,7 @@ export function stepArms(s: Sim) {
   }
   for (let i = s.tars.length - 1; i >= 0; i--) {
     const q = s.tars[i], inside = in2(q.x - s.x, q.y - s.y, q.r + 0.4); if (s.t > q.until) { endTar(s, i); continue; } let hot = s.fires.some((f) => in2(f.x - q.x, f.y - q.y, f.r + q.r - 0.4)) || (s.tick % 3 === 0 && s.shots.some((p) => p.k === "flame" && in2(p.x - q.x, p.y - q.y, q.r))) || (q.gun.burn > 0 && s.t - q.born > 0.3 && !inside);
-    s.near(q.x, q.y, q.r - 0.2, (f) => { if (f.k === "nest") return; f.slow = Math.max(f.slow, 0.4); if (!f.d.boss) { f.vx *= 0.84; f.vy *= 0.84; } if (f.burn > 0 && !inside) hot = true; if (s.tick % 10 === i % 10) { f.by = q.gun; f.byT = s.t; s.hurtFoe(f, q.dmg * 0.33, "blade", null); } });
+    s.near(q.x, q.y, q.r - 0.2, (f) => { if (f.k === "nest" || f.k === "stilt") return; f.slow = Math.max(f.slow, 0.4); if (!f.d.boss) { f.vx *= 0.84; f.vy *= 0.84; } if (f.burn > 0 && !inside) hot = true; if (s.tick % 10 === i % 10) { f.by = q.gun; f.byT = s.t; s.hurtFoe(f, q.dmg * 0.33, "blade", null); } });
     if (hot) { q.lit = true; endTar(s, i); s.fire(q.x, q.y, q.r + 0.2, 6.5, 30 * dm * Math.max(1, q.gun.hot / 26)); s.emit({ t: "whoosh", x: q.x, y: q.y, r: q.r }); }
   }
   for (let i = s.wets.length - 1; i >= 0; i--) { const q = s.wets[i]; if (s.t > q.until) { s.wets.splice(i, 1); continue; } if (s.tick % 5) continue; for (const f of s.fires) if (in2(f.x - q.x, f.y - q.y, q.r + 0.5)) f.until = Math.min(f.until, s.t + 0.3); s.near(q.x, q.y, q.r - 0.2, (f) => { f.soak = Math.max(f.soak, 0.4); f.burn = 0; }); if (s.tick % 15 === 0) current(s, q); }
@@ -270,7 +276,7 @@ export function sideshow(s: Sim, w: Gun, a: number, f: FoeE | null, dm: number) 
 const ball = () => gunOf(plain("kegler")), bird = () => gunOf(plain("flock"));
 /** With each hit: wet, tripped, cold, a wire, a drop of tar. */
 export function extra(s: Sim, f: FoeE, dm: number, w: Gun, a: number) {
-  if (w.trip && !f.dead && !bigOne(f) && s.rng.f() < w.trip) { f.stun = Math.max(f.stun, 0.55); const v = 4 / f.d.heavy; f.kx += dcos(a + 1.3) * v; f.ky += dsin(a + 1.3) * v; }
+  if (w.trip && !f.dead && !bigOne(f) && s.rng.f() < w.trip && daze(f, 0.55)) { const v = 4 / f.d.heavy; f.kx += dcos(a + 1.3) * v; f.ky += dsin(a + 1.3) * v; }
   if (w.soak && !f.dead) f.soak = Math.max(f.soak, w.soak); if (w.slam && w.kind !== "bash" && !f.dead && !f.d.boss) fling(s, f, Math.min(60 * s.cfg.stats.dmg, Math.max(12 * s.cfg.stats.dmg, dm)) * w.slam, w);
   if (w.snare && s.hitN % w.snare === 0 && s.due("snare", 1.6)) string(s, WIRE(w), f.x, f.y, a, Math.max(18 * s.cfg.stats.dmg, Math.min(50 * s.cfg.stats.dmg, dm)));
   if (w.tarry && s.hitN % w.tarry === 0 && s.due("tarry", 2)) pour(s, f.x, f.y, 1.5, Math.max(8 * s.cfg.stats.dmg, dm * 0.3), w, 5);

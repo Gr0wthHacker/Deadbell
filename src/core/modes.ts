@@ -56,8 +56,8 @@ const hash = (t: string) => { let h = 2166136261 >>> 0; for (let i = 0; i < t.le
 // ------------------------------------------------------------------ when home speaks of one
 /** After each line ride: counts falls in a row on the open line. A clear, or a new line, starts it again. */
 export function noteLine(s: Has, level: number, over: string, stop: number): void {
-  const m = modesOf(s); if (over === "cleared") { m.falls = 0; m.line = s.lineOpen; return; }
-  if (over !== "down" || level !== s.lineOpen) return; if (m.line !== level) { m.line = level; m.falls = 0; } m.falls++; m.stop = stop;
+  const m = modesOf(s), end = s.lineOpen > 30; if (over === "cleared") { if (level === m.line || level >= s.lineOpen || !m.falls) { m.falls = 0; m.line = s.lineOpen; } return; } // an easier line ridden in between keeps the count
+  if (over !== "down" || (level !== s.lineOpen && !end)) return; if (m.line !== level) { m.line = level; m.falls = 0; } m.falls++; m.stop = stop;
 }
 export interface Card { id: ModeId; kind: "stuck" | "new"; head: string; text: string }
 /** At most one card, and never after a first fall. needs: what the player is short of, most wanted first. */

@@ -24,6 +24,7 @@ const RULES: [RegExp, Partial<Rule>][] = [
   [/^hit/, { max: 5, gap: 0.035, near: 4, far: 24, vary: 0.12 }],
   [/^fall/, { max: 4, gap: 0.05, near: 4, far: 22, vary: 0.12 }],
   [/^(sexton_|slab|lowrise)/, { max: 3, gap: 0.12, near: 6, far: 34, vary: 0.06 }],
+  [/^(waxer|wether|tether|kettle|stilt|halves|snuffer)/, { max: 3, gap: 0.1, near: 5, far: 30, vary: 0.06 }], [/^moth/, { max: 4, gap: 0.09, near: 3, far: 16, vary: 0.14 }],
   [/^step/, { max: 3, gap: 0.08, near: 3, far: 12, vary: 0.08 }],
   [/^pickup/, { max: 3, gap: 0.05, vary: 0.04 }],
   [/^(ui|buy|upgrade|powerup|dashready|countdown)/, { max: 3, vary: 0 }],
@@ -154,7 +155,7 @@ export class GameAudio {
       this.setBank(await r.json() as Bank);
     } catch { return; }
     if (!this.ctx) return;
-    await Promise.all(["sfx1.mp3", "sfx2.mp3", "loops.mp3", "guns.mp3", "gunloops.mp3"].map((f) => this.buffer(f)));
+    await Promise.all(["sfx1.mp3", "sfx2.mp3", "loops.mp3", "guns.mp3", "gunloops.mp3", "foes8.mp3"].map((f) => this.buffer(f)));
     this.restart();
   }
 
@@ -369,6 +370,9 @@ export class GameAudio {
     void this.startMusic();
   }
 
+  private songAt = 0;
+  /** seconds since the boss music began, or -1 while it does not play. For parts that are laid over it */
+  songTime(): number { const c = this.ctx; return c && this.mode === "boss" && !this.played && this.tracks.length === 1 && this.tracks[0].name === "boss" ? c.currentTime - this.songAt : -1; }
   private played: MusicMode | null = null;
   /** The soundtrack player: one track instead of the usual music, until null. */
   tune(track: string | null): void { const t = (track || null) as MusicMode | null; if (t === this.played) return; this.played = t; void this.startMusic(); }
@@ -381,7 +385,7 @@ export class GameAudio {
     const bufs = await Promise.all(names.map((n) => this.buffer(this.bank!.music[n][0])));
     if (tok !== this.modeToken) return;
     this.dropTracks(mode === "draft" ? 0.5 : 1.4);
-    const at = c.currentTime + 0.08;
+    const at = (this.songAt = c.currentTime + 0.08);
     const g = this.trackLevels();
     names.forEach((n, i) => {
       const b = bufs[i];

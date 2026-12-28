@@ -3,6 +3,7 @@ import { angDiff, datan2 } from "./dmath";
 import { DT, type FoeId, type GadgetId } from "./data";
 import { walk } from "./gen/build";
 import { MODES, type ModeId } from "./modes";
+import { bossesBy } from "./lines";
 import { newKit, type Build } from "./parts";
 import type { FoeE, Sim } from "./sim";
 import { St } from "./sim";
@@ -38,7 +39,7 @@ export function startPlay(s: Sim): PlayState | null {
     p.cave = { marks: route(s), at: 0, field: new Uint16Array(s.w * s.h), edge: 0, pace: 36 + Math.min(6, line * 0.3), rest: 0, under: false }; leg(s, p.cave, 130);
   } else if (id === "quiet") { let k = 0; s.foes = s.foes.filter((f) => f.st === St.sleep ? k++ % 4 !== 0 : k++ % 4 === 0); /* most of them are asleep, and few walk about */ p.quiet = { alarms: 0, seen: 0, calm: 9, hot: false, woke: new Set() }; }
   else {
-    const all: FoeId[] = s.rng.shuffle(["haulback", "choir", "lamplighter", "sexton"] as FoeId[]), f = s.foes.find((q) => q.d.boss), first = f?.k ?? all[0];
+    const all: FoeId[] = s.rng.shuffle(bossesBy(line)), f = s.foes.find((q) => q.d.boss), first = f?.k ?? all[0];
     p.bosses = { n: 0, wait: 0, id: f?.id ?? 0, order: [first, ...all.filter((k) => k !== first)].slice(0, BOSSES) }; if (f) soften(f, 0);
     s.gadget = "medkit"; s.gadgets = 1; s.owed = 2;
   }
@@ -167,7 +168,7 @@ function bosses(s: Sim, p: PlayState, b: NonNullable<PlayState["bosses"]>) {
   if (f && !f.dead) { const q = s.sites.find((k) => k.k === "boss"); if (q) { q.x = f.x; q.y = f.y; } return; }
   if (b.wait <= 0) { b.n++; s.sc.job += 500 * s.mult; if (b.n >= BOSSES) { p.got = 1; say(s, "All three are down", "", "peal"); p.out = 2; return; } b.wait = 8; s.openDraft(); say(s, `${BOSSES - b.n} to go`, "The next one is on its way", "peal"); return; }
   b.wait -= DT; if (b.wait > 0) return; b.wait = 0; const es = s.zone.edges.filter((e) => !near2(e, s, 14)), e = es.length ? s.rng.weighted(es, (q) => (near2(q, s, 28) ? 5 : 1)) : s.zone.start; s.bring(e);
-  const o = s.landing(e.x, e.y), g = s.addFoe(b.order[b.n], o.x, o.y, St.hunt); if (g) { soften(g, b.n); b.id = g.id; s.emit({ t: "boss", x: g.x, y: g.y, k: g.k, id: g.id }); }
+  const o = s.landing(e.x, e.y), g = s.addFoe(b.order[b.n], o.x, o.y, St.hunt); if (g) { soften(g, b.n); b.id = g.id; g.b!.met = true; s.emit({ t: "boss", x: g.x, y: g.y, k: g.k, id: g.id }); }
 }
 
 // ------------------------------------------------------------------ for the play screen

@@ -22,7 +22,7 @@ export interface AddOpts {
   upper?: ClipName; timeU?: number; upperW?: number; twist?: number;
   /** whose body this is, any whole number from 1 up. It sets build, skin tone, dirt and pace. Without it they come from scale, which play gives each foe for life */
   id?: number;
-  scale?: number; tint?: number; flash?: number; burn?: number;
+  scale?: number; tint?: number; flash?: number; burn?: number; /** 0 cold to 1 glowing: heats whatever takes a tint, and the light in it */ hot?: number;
   /** always the lighter mesh */
   far?: boolean;
   /** 0 solid to 1 gone */
@@ -35,6 +35,8 @@ export interface AddOpts {
   pad?: Pad;
   /** what someone who rides along does: survivor_a and survivor_b carry the things of that trade */
   trade?: string;
+  /** how broken a late boss is, 0 on: parts of its mesh come off, or are swapped, by number (T and AT in art/cast_bosses2.py) */
+  stage?: number;
   /** above 0 flattens and widens, below 0 stretches */
   squash?: number;
 }
@@ -80,7 +82,7 @@ bSkin(gR0, gR1, gR2);
 #endif
 vec4 bp = vec4(position, 1.0);
 vec3 transformed = bTurn(bPitch(vec3(dot(gR0, bp), dot(gR1, bp), dot(gR2, bp)) * iAnim.w * bBuild() * vec3(1.0 + iFx.w * 0.6, 1.0 - iFx.w, 1.0 + iFx.w * 0.6))) + iPos.xyz;
-vSurf = aMat; vFx = iFx.xyz; vTintC = iTint.rgb; vRest = position;
+vSurf = aMat; if (iTint.w < 0.0) { float sg = floor(-iTint.w - 0.5), pt = floor(aMat.w * 10.0 + 0.3); if (pt > 0.5 && pt < 4.5 ? sg >= pt : pt > 4.5 && pt < 8.5 && sg != pt - 5.0) transformed = iPos.xyz; if (pt < 8.5) vSurf.w = 0.0; } vFx = iFx.xyz; vTintC = iTint.rgb; vRest = position;
 `;
 /** color per body, worked out once a vertex: shade by the ground, skin tone, cloth hue and dirt of the Hushed, light on heads and shoulders */
 const VERT_LOOK = /* glsl */ `
@@ -108,6 +110,23 @@ float bHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.
 float bNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(bHash(i), bHash(i + vec3(1,0,0)), f.x), mix(bHash(i + vec3(0,1,0)), bHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(bHash(i + vec3(0,0,1)), bHash(i + vec3(1,0,1)), f.x), mix(bHash(i + vec3(0,1,1)), bHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+`;
+/** Kind 10, the sheet the Hush wears. Seen, it is moth-eaten lace. Unseen (vFx.z), only its edge and a few slow ripples are left, in dots, as if the air were bent there */
+const FRAG_VEIL = /* glsl */ `
+float vGhost = 0.0;
+bool bVeil(vec3 N, vec3 V, bool shade) {
+  vec3 p = vRest; float px = max(length(dFdx(p)), length(dFdy(p))), a = atan(p.x, p.z + 0.02), n = bNoise(p * vec3(5.0, 4.0, 5.0) + 7.0) * 0.6 + bNoise(p * 13.0) * 0.4;
+  if (n > 0.675 && !(p.z > 0.0 && abs(p.x) < 0.22 && p.y > 1.7)) return true; // moths
+  if (p.y < 0.5 && bNoise(p * vec3(16.0, 3.0, 16.0)) > 0.5 + p.y) return true;
+  float s = 1.0 - smoothstep(0.014, 0.034, px), mesh = px > 0.0065 ? 3.0 : 6.0; // from the street it is a coarser net
+  if (!shade && s > 0.0 && !(p.z > 0.1 && length((p.xy - vec2(0.03, 2.08)) * vec2(1.35, 1.0)) < 0.26)) { // net, with a flower in every other square
+    vec2 q = vec2(a * 5.0927, p.y * 7.0), c = fract(q) - 0.5, d = fract(q * mesh + vec2(0.0, 0.5 * step(0.5, fract(q.x * mesh * 0.5)))) - 0.5; float r = length(c), t = atan(c.y, c.x), fl = step(0.5, fract((floor(q.x) + floor(q.y)) * 0.5)), leaf = abs(r - 0.3 * (0.72 + 0.28 * cos(t * 6.0)));
+    float solid = max(fl * max(smoothstep(0.07, 0.03, leaf), smoothstep(0.1, 0.06, r)), smoothstep(0.06, 0.03, abs(abs(c.y) - 0.47))); if (length(d) < 0.3 * s && solid < 0.5) return true;
+  }
+  if (vFx.z <= 0.0) return false;
+  float rim = 1.0 - abs(dot(N, V)), w = sin(p.y * 15.0 - uTime * 2.6 + 5.0 * bNoise(p * 2.6 + vec3(0.0, uTime * 0.35, 0.0))), k = 0.85 * smoothstep(0.52, 0.92, rim) + 0.42 * smoothstep(0.9, 1.0, w) + 0.05; vGhost = vFx.z;
+  k = mix(1.0, k, smoothstep(0.0, 0.7, vFx.z)) * (1.0 - smoothstep(0.92, 1.0, vFx.z)); return fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) > k;
+}
 `;
 /** What a surface is made of, by number: KIND in art/peoplelib.py. All of it is drawn in rest space, and fades out before it gets finer than the pixels. */
 const FRAG_KIND = /* glsl */ `
@@ -198,7 +217,9 @@ export interface CrowdOptions {
   few?: string[];
 }
 const RINGERS = ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass"];
-const FEW = [...RINGERS, "button", "survivor_a", "survivor_b", "sexton", "haulback", "choir", "lamplighter", "marked", "dog"];
+const FEW = [...RINGERS, "button", "survivor_a", "survivor_b", "sexton", "haulback", "choir", "lamplighter", "marked", "dog", ...["postmaster", "carousel", "ridehorse", "diver", "understudy", "signalman", "hush"]];
+/** late bosses whose meshes have parts that come and go */
+const STAGED = new Set(["postmaster", "diver", "understudy", "signalman", "hush", "carousel", "ridehorse"]);
 const WARM = new Set([...RINGERS, "button", "survivor_a", "survivor_b", "dog"]);
 
 export class Crowd {
@@ -235,14 +256,14 @@ export class Crowd {
       s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\n#define HAS_SKIN_ROWS\nattribute vec4 aCol; varying vec3 vCol; flat varying int vKind; varying vec3 vTop; uniform vec3 uRim;\n" + VERT_PARS)
         .replace("#include <beginnormal_vertex>", VERT_NORMAL)
         .replace("#include <begin_vertex>", VERT_POS + VERT_LOOK);
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol; uniform float uKeep;\n" + FRAG_PARS + (low ? "varying vec3 vTop;\n" : ""))
-        .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND))
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCol; uniform float uKeep;\n" + FRAG_PARS + (low ? "varying vec3 vTop; flat varying int vKind;\n" : ""))
+        .replace("#include <clipping_planes_pars_fragment>", "#include <clipping_planes_pars_fragment>\n" + (low ? "" : FRAG_KIND) + FRAG_VEIL)
         .replace("#include <color_fragment>", `
 #ifdef TONE_MAPPING
   tmKeep = uKeep;
 #endif
   ${low ? "float bn = vFx.z > 0.0 ? bNoise(vRest * 26.0) : 0.5;" : "float bn = bNoise(vRest * 26.0);"}
-  if (vFx.z > 0.0 && bn * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;
+  if (vKind == 10) { if (bVeil(normalize(vNormal), normalize(vViewPosition), false)) discard; } else if (vFx.z > 0.0 && bn * 0.7 + bHash(floor(vRest * 90.0)) * 0.3 < vFx.z * 1.02) discard;
   diffuseColor.rgb = vCol * mix(vec3(1.0), vTintC, vSurf.w);${low ? "" : "\n  if (vKind > 0) diffuseColor.rgb *= mix(kColor(bn), vec3(1.0), vSurf.z);"}
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.22, vFx.y * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.94, 0.86), vFx.x * 0.75);`)
@@ -250,10 +271,10 @@ export class Crowd {
         .replace("#include <metalnessmap_fragment>", "float metalnessFactor = vSurf.y;")
         .replace("#include <normal_fragment_maps>", low ? "" : "if (vKind > 0) normal = kBump(normal, -vViewPosition, faceDirection);")
         .replace("#include <emissivemap_fragment>", `
-  totalEmissiveRadiance += vCol * vSurf.z * uGlow * (1.0 - vFx.z);
+  totalEmissiveRadiance += vCol * mix(vec3(1.0), vTintC * vTintC, vSurf.w) * vSurf.z * uGlow * (1.0 - vFx.z); if (vGhost > 0.0) { diffuseColor.rgb *= 1.0 - 0.6 * vGhost; totalEmissiveRadiance += vec3(0.32, 0.5, 0.62) * vGhost * 0.55; }
   totalEmissiveRadiance += vec3(1.0, 0.9, 0.74) * vFx.x * 0.16;
   if (vFx.y > 0.0) { float fl = bNoise(vec3(vRest.x * 15.0, vRest.y * 7.0 - uTime * 6.0, vRest.z * 15.0)) * 0.75 + (1.0 - saturate(vRest.y * 0.55)) * 0.3; totalEmissiveRadiance += vFx.y * mix(vec3(0.75, 0.07, 0.0), vec3(1.0, 0.42, 0.05), smoothstep(0.6, 0.95, fl)) * smoothstep(0.42, 0.85, fl) * 1.4; }
-  { vec3 rv = normalize(vViewPosition); float rf = 1.0 - saturate(dot(normal, rv)); totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
+  { vec3 rv = normalize(vViewPosition); float rf = 1.0 - min(1.0, abs(dot(normal, rv))); /* cloth folded inside out by a stride must not shine */ totalEmissiveRadiance += uRim * rf * rf * rf * (0.35 + 0.65 * saturate(normal.y)) + vTop * (diffuseColor.rgb * 0.75 + 0.048);${low ? "" : " if (vKind > 0 && vFx.x > -0.5) totalEmissiveRadiance += kLight(normal, rv, diffuseColor.rgb, rf) * (1.0 - vSurf.z);"} }`);
       if (lord) lordCloth(s, lord, low); opts.onCompile?.(s);
     };
     main.customProgramCacheKey = () => "crowd" + (opts.low ? "L" : "S") + (opts.onCompile ? "x" : "") + (lord ? "lord" : "");
@@ -296,9 +317,9 @@ export class Crowd {
     let b = this.batches.get(name); if (!b) return; if (o && (o.wear || o.pad || o.trade)) { const w = this.outfit(name, o); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
-    const t = this.baked.tracks[name], k = b.n++ * 4, own = this.many.has(name) ? seed(o) : 0;
+    const t = this.baked.tracks[name], k = b.n++ * 4, own = this.many.has(name) ? seed(o) : STAGED.has(name) ? -1 - (o?.stage ?? 0) : 0;
     b.pos[k] = x; b.pos[k + 1] = y; b.pos[k + 2] = z; b.pos[k + 3] = yaw;
-    b.anim[k] = frameAt(t[clip]!, own && t[clip]!.loop ? time * (0.92 + 0.16 * own) + own * 7 : time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
+    b.anim[k] = frameAt(t[clip]!, own > 0 && t[clip]!.loop ? time * (0.92 + 0.16 * own) + own * 7 : time); b.anim[k + 1] = 0; b.anim[k + 2] = 0; b.anim[k + 3] = 1;
     b.upper[k + 1] = b.upper[k + 3] = 0; b.fx[k] = b.fx[k + 1] = b.fx[k + 2] = b.fx[k + 3] = 0; b.tint[k] = b.tint[k + 1] = b.tint[k + 2] = 1; b.tint[k + 3] = own;
     if (!o) return;
     if (o.clipB && o.blend) { b.anim[k + 1] = frameAt(t[o.clipB]!, o.timeB ?? 0); b.anim[k + 2] = o.blend; }
@@ -306,6 +327,7 @@ export class Crowd {
     if (o.upper) { b.upper[k] = frameAt(t[o.upper]!, o.timeU ?? 0); b.upper[k + 1] = o.upperW ?? 1; b.upper[k + 2] = o.twist ?? 0; }
     if (o.flash) b.fx[k] = o.flash; if (o.burn) b.fx[k + 1] = o.burn; if (o.fade) b.fx[k + 2] = o.fade; if (o.pitch) b.upper[k + 3] = o.pitch; if (o.squash) b.fx[k + 3] = o.squash;
     if (o.tint !== undefined) { const c = this.c.setHex(o.tint); b.tint[k] = c.r; b.tint[k + 1] = c.g; b.tint[k + 2] = c.b; }
+    if (o.hot !== undefined) { const h = o.hot; b.tint[k] = 0.6 + 0.5 * h + 1.9 * h * h; b.tint[k + 1] = 0.6 + 0.2 * h + 0.3 * h * h; b.tint[k + 2] = 0.6 - 0.25 * h - 0.2 * h * h; }
   }
   end() {
     for (const b of this.order) {
