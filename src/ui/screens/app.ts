@@ -7,7 +7,7 @@ export type ScreenId = "home" | "lines" | "gear" | "item" | "depot" | "ringers" 
 /** The 3D set behind the screens. A screen that wants it adds class "see" to its .scr and calls view(). */
 export interface StageApi {
   /** Moves the camera and dresses the set. focus is a building, room or ringer id; loot lists picture names to lay out. */
-  view(v: "home" | "gear" | "ringers" | "depot" | "guild" | "haul", o?: { ringer?: string; focus?: string; loot?: { pic: string; tier: number }[]; won?: boolean }): void;
+  view(v: "home" | "gear" | "ringers" | "depot" | "guild" | "haul" | "fitting", o?: { /** fitting: the look to show, owned or not */ look?: string; ringer?: string; focus?: string; loot?: { pic: string; tier: number }[]; won?: boolean }): void;
   /** Where a building, hall room or ringer stands on screen, in CSS pixels. Null when out of view. */
   at(id: string): { x: number; y: number } | null;
   /** Called when the player taps something in the 3D set. */

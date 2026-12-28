@@ -12,7 +12,7 @@ import { Fx, Glows } from "./fx";
 import { kitMaterial, kitUniforms, type Pack } from "./pack";
 import { backdrop, BELL_X, bellGeometry, Build, building, FIRE, groundGeometry, HALL, hallRoom, hallShell, hash, HERO, landmark, LAND_SPOTS, platform, plinth, PLOTS, plot, PY, RING, roomAt, TRAM, TRAM_LAMPS, yard, type Lamp } from "./stage_sets";
 
-export type StageView = "home" | "gear" | "ringers" | "depot" | "guild" | "haul";
+export type StageView = "home" | "gear" | "ringers" | "depot" | "guild" | "haul" | "fitting";
 type V3 = [number, number, number];
 /** left, top, right and bottom edges of the free part of the picture, 0 to 1 */
 export type Area = [number, number, number, number];

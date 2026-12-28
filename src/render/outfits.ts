@@ -5,22 +5,21 @@
  *
  *  The dressed Ringer keeps its name ("mara"), so everything else in the game stays the same. */
 import * as THREE from "three";
-import type { PeopleMesh, PeoplePack } from "./crowd";
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** Every point whose hue is close to `from` moves to `to` and keeps its own light and shade. First match wins. */
 export interface Dye { from: number; to: number; tol?: number; y?: [number, number]; bones?: number[]; metal?: number; rough?: number }
-interface Prop { geo: THREE.BufferGeometry; color: number; bone: number; at: V3; turn?: V3; size?: V3; rough?: number; metal?: number; glow?: number; both?: boolean }
-interface Outfit { ringer: string; dyes: Dye[]; props: (j: number[][]) => Prop[]; soot?: (x: number, y: number, z: number, bone: number) => number }
+export interface Prop { geo: THREE.BufferGeometry; color: number; bone: number; at: V3; turn?: V3; size?: V3; rough?: number; metal?: number; glow?: number; both?: boolean }
+export interface Outfit { ringer: string; dyes: Dye[]; props: (j: number[][]) => Prop[]; soot?: (x: number, y: number, z: number, bone: number) => number }
 
 const lathe = (p: [number, number][], n = 14) => new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), n);
 const ball = (r: number, d = 1) => new THREE.IcosahedronGeometry(r, d);
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
-const HIPS = 0, CHEST = 2, NECK = 3, HEAD = 4, FORE_L = 6, FORE_R = 9;
-const noise = (x: number, y: number, z: number) => 0.5 + 0.5 * Math.sin(x * 23 + Math.sin(z * 31) * 2) * Math.cos(y * 19 + z * 11);
+export const HIPS = 0, CHEST = 2, NECK = 3, HEAD = 4, FORE_L = 6, FORE_R = 9;
+export const noise = (x: number, y: number, z: number) => 0.5 + 0.5 * Math.sin(x * 23 + Math.sin(z * 31) * 2) * Math.cos(y * 19 + z * 11);
 
 /** Makes every triangle face the way its normals point. both adds the back, for brims and visors that are open shells. */
-function facing(g0: THREE.BufferGeometry, both = false): THREE.BufferGeometry {
+export function facing(g0: THREE.BufferGeometry, both = false): THREE.BufferGeometry {
   const g = g0.index ? g0.toNonIndexed() : g0, p = g.getAttribute("position"), n = g.getAttribute("normal"), c = p.count, P: number[] = [], N: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), m = new THREE.Vector3();
   const put = (i: number, s: number) => { P.push(p.getX(i), p.getY(i), p.getZ(i)); N.push(s * n.getX(i), s * n.getY(i), s * n.getZ(i)); };
   for (let i = 0; i < c; i += 3) { a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); d.fromBufferAttribute(p, i + 2).sub(a); b.cross(d); if (b.lengthSq() < 1e-14) continue; m.set(n.getX(i) + n.getX(i + 1) + n.getX(i + 2), n.getY(i) + n.getY(i + 1) + n.getY(i + 2), n.getZ(i) + n.getZ(i + 1) + n.getZ(i + 2)); const o = b.dot(m) < 0 ? [i, i + 2, i + 1] : [i, i + 1, i + 2]; for (const k of o) put(k, 1); if (both) for (const k of [o[0], o[2], o[1]]) put(k, -1); }
@@ -85,64 +84,3 @@ export const OUTFITS: Record<string, Outfit> = {
   },
 };
 
-/** The outfits a save is wearing, as ids for dress(). */
-export const worn = (s: { cosmetics: { outfit: Partial<Record<string, string>> } }): string[] => Object.entries(s.cosmetics.outfit).filter(([r, id]) => id && OUTFITS[id]?.ringer === r).map(([, id]) => id!);
-
-const rgb = (h: number): V3 => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
-/** Repaints a color array in place. at(i) gives the point's height and bone. */
-export function dye(col: Uint8Array, n: number, dyes: Dye[], y: (i: number) => number, bone?: (i: number) => number, mat?: Uint8Array): void {
-  const D = dyes.map((d) => { const f = rgb(d.from), m = Math.max(...f); return { d, m, f: f.map((v) => v / m), to: rgb(d.to), tol: d.tol ?? 0.11, bones: d.bones && new Set(d.bones) }; });
-  for (let i = 0; i < n; i++) {
-    const k = i * 4, r = col[k], g = col[k + 1], b = col[k + 2], m = Math.max(r, g, b, 1), h = y(i);
-    for (const q of D) {
-      if (Math.abs(r / m - q.f[0]) > q.tol || Math.abs(g / m - q.f[1]) > q.tol || Math.abs(b / m - q.f[2]) > q.tol) continue;
-      if (q.d.y && (h < q.d.y[0] || h > q.d.y[1])) continue; if (q.bones && !q.bones.has(bone!(i))) continue;
-      const s = Math.min(1.12, m / q.m); for (let c = 0; c < 3; c++) col[k + c] = Math.min(255, q.to[c] * s);
-      if (mat) { if (q.d.rough !== undefined) mat[k] = q.d.rough * 255; if (q.d.metal !== undefined) mat[k + 1] = q.d.metal * 255; }
-      break;
-    }
-  }
-}
-
-function dressMesh(m: PeopleMesh, bin: ArrayBuffer, o: Outfit, joints: number[][]): { head: Omit<PeopleMesh, "v" | "i">; vert: Uint8Array; index: Uint16Array } {
-  const n0 = m.nv, q0 = new Uint16Array(bin, m.v, n0 * 4), part = (k: number) => new Uint8Array(bin, m.v + n0 * (8 + k * 4), n0 * 4);
-  const geos = o.props(joints).map((p) => { const g = facing(p.geo, p.both), M = new THREE.Matrix4().compose(new THREE.Vector3(...p.at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.turn ?? [0, 0, 0]))), new THREE.Vector3(...(p.size ?? [1, 1, 1]))); g.applyMatrix4(M); return { p, g, n: g.getAttribute("position").count }; });
-  const n = n0 + geos.reduce((a, g) => a + g.n, 0), pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), mat = new Uint8Array(n * 4), jo = new Uint8Array(n * 4), we = new Uint8Array(n * 4), idx: number[] = Array.from(new Uint16Array(bin, m.i, m.ni));
-  for (let i = 0; i < n0; i++) for (let a = 0; a < 3; a++) pos[i * 3 + a] = m.min[a] + (q0[i * 4 + a] / 65535) * (m.max[a] - m.min[a]);
-  nor.set(new Int8Array(bin, m.v + n0 * 8, n0 * 4)); col.set(part(1)); mat.set(part(2)); jo.set(part(3)); we.set(part(4));
-  const main = (i: number) => { let b = 0; for (let k = 1; k < 3; k++) if (we[i * 4 + k] > we[i * 4 + b]) b = k; return jo[i * 4 + b]; };
-  dye(col, n0, o.dyes, (i) => pos[i * 3 + 1], main, mat);
-  let at = n0;
-  for (const { p, g, n: c } of geos) {
-    const P = g.getAttribute("position"), N = g.getAttribute("normal"), C = rgb(p.color);
-    for (let i = 0; i < c; i++) { const k = at + i, sh = 0.93 + 0.1 * noise(P.getX(i) * 3, P.getY(i) * 3, P.getZ(i) * 3); pos.set([P.getX(i), P.getY(i), P.getZ(i)], k * 3); nor.set([N.getX(i) * 127, N.getY(i) * 127, N.getZ(i) * 127, 0], k * 4); col.set([Math.min(255, C[0] * sh), Math.min(255, C[1] * sh), Math.min(255, C[2] * sh), 255], k * 4); mat.set([(p.rough ?? 0.6) * 255, (p.metal ?? 0) * 255, (p.glow ?? 0) * 255, 0], k * 4); jo.set([p.bone, 0, 0, 0], k * 4); we.set([255, 0, 0, 0], k * 4); }
-    for (let i = 0; i < c; i++) idx.push(at + i);
-    at += c; g.dispose();
-  }
-  if (o.soot) for (let i = 0; i < n0; i++) { const s = Math.min(1, o.soot(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], main(i))); if (s > 0) { for (let c = 0; c < 3; c++) col[i * 4 + c] = col[i * 4 + c] * (1 - 0.8 * s) + [30, 24, 22][c] * 0.8 * s; } }
-  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9]; for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], pos[i * 3 + a]); max[a] = Math.max(max[a], pos[i * 3 + a]); }
-  const vert = new Uint8Array(n * 28), q = new Uint16Array(vert.buffer, 0, n * 4); for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) q[i * 4 + a] = Math.round(((pos[i * 3 + a] - min[a]) / (max[a] - min[a] || 1)) * 65535);
-  [nor, col, mat, jo, we].forEach((b, k) => vert.set(new Uint8Array(b.buffer), n * (8 + k * 4)));
-  return { head: { ...m, nv: n, ni: idx.length, min, max }, vert, index: new Uint16Array(idx) };
-}
-
-/** A copy of the pack in which each listed outfit has replaced that Ringer's usual look. Unknown ids are skipped. The pack given is not changed. */
-export function dress(pack: PeoplePack, ids: readonly string[]): PeoplePack {
-  const jobs: { k: string; r: ReturnType<typeof dressMesh> }[] = [];
-  for (const id of ids) { const o = OUTFITS[id], base = o && pack.json.meshes[o.ringer]; if (!o || !base?.joints) continue; for (const k of [o.ringer, `${o.ringer}_lo`]) { const m = pack.json.meshes[k]; if (m) jobs.push({ k, r: dressMesh(m, pack.bin, o, base.joints) }); } }
-  if (!jobs.length) return pack;
-  const pad = (v: number) => (v + 3) & ~3; let end = pad(pack.bin.byteLength); const total = jobs.reduce((a, { r }) => a + pad(r.vert.byteLength) + pad(r.index.byteLength), end);
-  const bin = new ArrayBuffer(total), all = new Uint8Array(bin), meshes = { ...pack.json.meshes }; all.set(new Uint8Array(pack.bin));
-  for (const { k, r } of jobs) { const v = end, i = pad(v + r.vert.byteLength); all.set(r.vert, v); new Uint16Array(bin, i, r.index.length).set(r.index); end = pad(i + r.index.byteLength); meshes[k] = { ...r.head, v, i }; }
-  return { json: { ...pack.json, meshes }, bin };
-}
-
-/** Paint for the player's tram. */
-export const TRAMS: Record<string, Dye[]> = {
-  tram_night: [{ from: 0x34746c, to: 0x12503a, tol: 0.14, rough: 0.35 }, { from: 0xd4c8b0, to: 0x123a2e, tol: 0.07, rough: 0.35 }, { from: 0xa8a088, to: 0x123a2e, tol: 0.05, rough: 0.35 }, { from: 0x888c88, to: 0xc8923e, tol: 0.05, y: [0.5, 3.4], metal: 0.6, rough: 0.35 }, { from: 0xb44838, to: 0xd8a040, tol: 0.12, metal: 0.5, rough: 0.35 }],
-};
-/** A repainted copy of the kit's tram, for the kit material. Returns the same geometry when the id is unknown. */
-export function skinTram(geo: THREE.BufferGeometry, id: string): THREE.BufferGeometry {
-  const d = TRAMS[id]; if (!d) return geo;
-  const g = geo.clone(), p = g.getAttribute("position"); dye(g.getAttribute("color").array as Uint8Array, p.count, d, (i) => p.getY(i), undefined, g.getAttribute("mat").array as Uint8Array); return g;
-}

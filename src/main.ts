@@ -10,7 +10,7 @@ import { applyResult, bank, dayKey, liftRun, MODE_NAME, pickOffer, rideHome, run
 import { Stage, type StageView } from "./render/stage";
 import { loadPack } from "./render/pack";
 import { loadPeople } from "./render/crowd";
-import { dress, worn } from "./render/outfits";
+import { dress, worn } from "./render/dress";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountRoute, type App, type ScreenId } from "./ui/screens/index";
