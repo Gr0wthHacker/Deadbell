@@ -1,12 +1,13 @@
 /** Looks: what is worn, what the store sells, and the season line. Nothing here changes a number in a fight, on a board or in Power.
  *  Shared by the game and the server, so what is owned and worn is checked in one place. */
-import type { RingerId } from "./data";
+import { RINGER_IDS, type RingerId } from "./data";
 import type { Save } from "./meta";
 
-export type LookKind = "outfit" | "bell" | "tram" | "trail" | "plate" | "decor" | "title" | "pack" | "season";
+export type LookKind = "outfit" | "bell" | "tram" | "trail" | "plate" | "decor" | "title" | "pack" | "season" | "gun";
 export interface Look {
   id: string; kind: LookKind; name: string; line: string;
-  /** outfits: who wears it */ ringer?: RingerId; /** outfits: a new color of the usual coat, not a new coat */ dye?: true;
+  /** Lord gear: glowing runes, a moving cape, an entrance and a finish */ tier?: "lord"; /** the Lord set it belongs to */ set?: string; /** earned by riding, never sold: see EARN */ earn?: string;
+  /** outfits: who wears it. Without one it fits every Ringer */ ringer?: RingerId; /** outfits: a new color of the usual coat, not a new coat */ dye?: true;
   /** decor: the guild hall room it dresses */ room?: string;
   /** store price in US cents. Without one it comes only from the season line or the supporter pack */ cents?: number;
   /** the main color, for the shelf behind its picture */ tint: string;
@@ -16,6 +17,14 @@ const outfit = (ringer: RingerId, id: string, name: string, line: string, tint: 
 const dye = (ringer: RingerId, id: string, name: string, line: string, tint: string): Look => ({ id: `${ringer}_${id}`, kind: "outfit", ringer, dye: true, name, line, tint });
 const of = (kind: LookKind) => (id: string, name: string, line: string, tint: string, cents?: number): Look => ({ id: `${kind}_${id}`, kind, name, line, tint, cents });
 const bell = of("bell"), tram = of("tram"), trail = of("trail"), plate = of("plate"), title = (id: string, name: string, line: string): Look => ({ id: `title:${id}`, kind: "title", name, line, tint: "#c58330" });
+/** The four pieces of a Lord set. earn: what brings it, when it is not sold */
+const lord = (id: string, name: string, line: string, tint: string, earn?: string): Look[] => ([["outfit", `lord_${id}`, name, line, 999], ["gun", `gun_${id}`, `${name}'s arms`, "A finish for every gun you carry, runes and all", 399], ["bell", `bell_${id}`, `${name}'s bell`, "Rings in the set's own light", 299], ["tram", `tram_${id}`, `${name}'s car`, "Your tram, dressed for the part", 499]] as const).map(([kind, k, n, l, cents]): Look => ({ id: k, kind, name: n, line: l, tint, tier: "lord", set: id, ...(earn ? { earn } : { cents }) }));
+/** What earns the Lord sets that are never sold. */
+export const EARN: Record<string, { text: string; done: (s: Save) => boolean }> = { line: { text: "Finish line 25", done: (s) => s.lineOpen > 25 }, night: { text: "Reach 30,000 points in the Long Night", done: () => false } };
+export const LORDS = ["ember", "tide", "thorn", "storm", "dawn", "hollow"] as const;
+/** What a look costs in scrap: 10,000 for Lord gear, 5,000 for the rest. 0: not sold for scrap. The supporter pack, the season line and people are not. */
+export const SCRAP_PRICE = { plain: 5000, lord: 10000 };
+export const scrapFor = (l: Look): number => (!l.cents || l.kind === "pack" || l.kind === "season" ? 0 : l.tier === "lord" ? SCRAP_PRICE.lord : SCRAP_PRICE.plain);
 export const LOOKS: Look[] = [
   { id: "supporter", kind: "pack", name: "Supporter pack", line: "Four outfits, a title, a gold name plate and the soundtrack. Once, for good", cents: 499, tint: "#d99a4e" },
   { id: SEASON_ID, kind: "season", name: SEASON_NAME, line: "30 looks to ride for. Yours to finish at any time", cents: 499, tint: "#4fa394" },
@@ -33,6 +42,10 @@ export const LOOKS: Look[] = [
   tram("night", "Night mail", "Dark green with brass trim", "#3f6b56", 199), tram("sea", "Seaside special", "Cream and sky blue", "#8fc0d4", 199),
   { id: "hall_lamps", kind: "decor", room: "armory", name: "Lamplit armory", line: "Rows of warm lamps. The whole guild sees it", cents: 299, tint: "#d9b64e" },
   { id: "hall_ivy", kind: "decor", room: "library", name: "Overgrown library", line: "Ivy on every shelf. The whole guild sees it", cents: 299, tint: "#5f8a52" },
+  // Lord sets: four are sold, two are only earned
+  ...lord("ember", "Ember Lord", "Black iron, with a forge burning under it", "#ff7a2a"), ...lord("tide", "Tide Lord", "Green bronze from the bottom of the harbor", "#35d0c8"),
+  ...lord("thorn", "Thorn Lord", "Bark, bone and a crown that still grows", "#9be04a"), ...lord("storm", "Storm Lord", "Slate plate, and weather to go with it", "#8a7aff"),
+  ...lord("dawn", "Dawn Lord", "White and gold, and light through every seam", "#ffd76a", "line"), ...lord("hollow", "Hollow Lord", "Nobody inside. Only the pale fire", "#bfe8ff", "night"),
   // the season line, first row paid, second row free
   outfit("mara", "lantern", "Lantern seller", "Quilted coat, paper lanterns on a pole", "#d8662c"),
   outfit("ash", "eater", "Fire eater", "Bare arms, gold sash, painted face", "#c2413a"),
@@ -55,7 +68,7 @@ export const LOOK: Record<string, Look> = Object.fromEntries(LOOKS.map((l) => [l
 /** Everything inside the supporter pack. The soundtrack is the music player on the store page. */
 export const PACK = ["mara_harbor", "wren_frost", "odell_gala", "ash_forge", "title:keeper", "plate_gold"];
 /** The store's shelves, in the order they stand. */
-export const SHELVES: { id: string; name: string; kinds: LookKind[] }[] = [{ id: "outfit", name: "Outfits", kinds: ["outfit"] }, { id: "bell", name: "Bells", kinds: ["bell"] }, { id: "tram", name: "Trams", kinds: ["tram"] }, { id: "decor", name: "Guild hall", kinds: ["decor"] }];
+export const SHELVES: { id: string; name: string; kinds: LookKind[] }[] = [{ id: "outfit", name: "Outfits", kinds: ["outfit"] }, { id: "gun", name: "Guns", kinds: ["gun"] }, { id: "bell", name: "Bells", kinds: ["bell"] }, { id: "tram", name: "Trams", kinds: ["tram"] }, { id: "decor", name: "Guild hall", kinds: ["decor"] }];
 export const onShelf = (id: string): Look[] => { const s = SHELVES.find((x) => x.id === id); return s ? LOOKS.filter((l) => l.cents && s.kinds.includes(l.kind)) : []; };
 
 // ------------------------------------------------------------------ the season line
@@ -86,11 +99,11 @@ export function collectStep(s: Save, row: Row, n: number): string {
 // ------------------------------------------------------------------ owning and wearing
 export function give(s: Save, id: string): void { for (const x of id === "supporter" ? [id, ...PACK] : [id]) if (!s.cosmetics.owned.includes(x)) s.cosmetics.owned.push(x); }
 export const owns = (s: Save, id: string): boolean => s.cosmetics.owned.includes(id) || (PACK.includes(id) && s.cosmetics.owned.includes("supporter"));
-/** Where a look is worn. Outfits have one place for each Ringer. */
-export const wornNow = (s: Save, l: Look): boolean => { const c = s.cosmetics; return l.kind === "outfit" ? c.outfit[l.ringer!] === l.id : l.kind === "title" ? `title:${c.title}` === l.id : l.kind === "decor" ? !!c.decor?.includes(l.id) : l.kind === "bell" ? c.bell === l.id : l.kind === "tram" ? c.tram === l.id : l.kind === "trail" ? c.trail === l.id : l.kind === "plate" ? c.plate === l.id : false; };
-export function wear(s: Save, id: string, on: boolean): string {
-  const l = LOOK[id], c = s.cosmetics; if (!l || l.kind === "pack" || l.kind === "season") return "No such look"; if (!owns(s, id)) return "That isn't yours yet";
-  if (l.kind === "outfit") { const o = { ...c.outfit }; if (on) o[l.ringer!] = id; else if (o[l.ringer!] === id) delete o[l.ringer!]; c.outfit = o; }
+/** Where a look is worn. Outfits have one place for each Ringer; one that fits everybody goes on the Ringer named after an @, such as lord_ember@wren, or on the one in use. */
+export const wornNow = (s: Save, l: Look): boolean => { const c = s.cosmetics; return l.kind === "outfit" ? c.outfit[l.ringer ?? s.ringer] === l.id : l.kind === "title" ? `title:${c.title}` === l.id : l.kind === "decor" ? !!c.decor?.includes(l.id) : l.kind === "bell" ? c.bell === l.id : l.kind === "gun" ? c.gun === l.id : l.kind === "tram" ? c.tram === l.id : l.kind === "trail" ? c.trail === l.id : l.kind === "plate" ? c.plate === l.id : false; };
+export function wear(s: Save, id0: string, on: boolean): string {
+  const [id, at] = id0.split("@"), l = LOOK[id], c = s.cosmetics; if (!l || l.kind === "pack" || l.kind === "season") return "No such look"; if (!owns(s, id)) return "That isn't yours yet";
+  if (l.kind === "outfit") { const o = { ...c.outfit }, r = l.ringer ?? (RINGER_IDS.includes(at as RingerId) ? (at as RingerId) : s.ringer); if (on) o[r] = id; else if (o[r] === id) delete o[r]; c.outfit = o; }
   else if (l.kind === "decor") { const rest = (c.decor ?? []).filter((x) => x !== id && LOOK[x]?.room !== l.room); c.decor = on ? [...rest, id] : rest; }
   else if (l.kind === "title") { if (on) c.title = id.slice(6); else if (wornNow(s, l)) c.title = ""; }
   else if (on) c[l.kind] = id; else if (wornNow(s, l)) c[l.kind] = "";
@@ -99,8 +112,8 @@ export function wear(s: Save, id: string, on: boolean): string {
 /** Drops anything a save wears or holds that does not exist or is not owned. Used when a save is read. */
 export function tidyLooks(s: Save): void {
   const c = s.cosmetics, str = (v: unknown) => (typeof v === "string" ? v : ""), good = (v: unknown, k: LookKind) => { const id = str(v); return LOOK[id]?.kind === k && owns(s, id) ? id : ""; };
-  c.owned = [...new Set(c.owned.filter((x) => typeof x === "string"))]; c.bell = good(c.bell, "bell"); c.tram = good(c.tram, "tram"); c.trail = good(c.trail, "trail"); c.plate = good(c.plate, "plate");
-  c.outfit = Object.fromEntries(Object.entries(c.outfit && typeof c.outfit === "object" ? c.outfit : {}).filter(([r, id]) => LOOK[str(id)]?.ringer === r && owns(s, str(id)))); c.decor = Array.isArray(c.decor) ? c.decor.filter((x) => good(x, "decor")) : [];
+  c.owned = [...new Set(c.owned.filter((x) => typeof x === "string"))]; c.bell = good(c.bell, "bell"); c.tram = good(c.tram, "tram"); c.gun = good(c.gun, "gun"); c.trail = good(c.trail, "trail"); c.plate = good(c.plate, "plate");
+  c.outfit = Object.fromEntries(Object.entries(c.outfit && typeof c.outfit === "object" ? c.outfit : {}).filter(([r, id]) => LOOK[str(id)]?.kind === "outfit" && (LOOK[str(id)].ringer ?? r) === r && owns(s, str(id)))); c.decor = Array.isArray(c.decor) ? c.decor.filter((x) => good(x, "decor")) : [];
   const q = c.season as Partial<SeasonState> | undefined, list = (v: unknown, row: Row, max: number) => (Array.isArray(v) ? [...new Set(v.filter((n) => Number.isInteger(n) && n >= 1 && n <= max && stepLook(row, n)))] : []); const p = typeof q?.p === "number" && isFinite(q.p) ? Math.max(0, Math.min(STEP * STEPS, Math.floor(q.p))) : 0;
   c.season = { p, free: list(q?.free, "free", stepAt(p)), paid: list(q?.paid, "paid", stepAt(p)) };
   const b = c.spend as { limit?: unknown; list?: unknown } | undefined; c.spend = { limit: b && (b.limit === null || (typeof b.limit === "number" && b.limit >= 0)) ? (b.limit as number | null) : LIMIT, list: Array.isArray(b?.list) ? (b!.list as Bought[]).filter((x) => x && typeof x.id === "string" && x.cents >= 0 && x.at >= 0).slice(-200) : [] };

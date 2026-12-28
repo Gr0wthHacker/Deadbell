@@ -10,7 +10,7 @@ export interface SeasonArg extends Came { /** opens the line at this step */ ste
 export const HOW = "10 points for a cleared stop, 20 more for a finished line, 5 for any ride";
 /** "40 of 60 to step 7", or that the whole line is done. */
 export function progress(p: number): string { const at = stepAt(p); return at >= STEPS ? "You have reached every step" : `${p - at * STEP} of ${STEP} to step ${at + 1}`; }
-const KIND: Record<Look["kind"], string> = { outfit: "Outfit", bell: "Bell", tram: "Tram paint", trail: "Trail", plate: "Name plate", decor: "Hall", title: "Title", pack: "", season: "" };
+const KIND: Record<Look["kind"], string> = { outfit: "Outfit", gun: "Gun finish", bell: "Bell", tram: "Tram paint", trail: "Trail", plate: "Name plate", decor: "Hall", title: "Title", pack: "", season: "" };
 export const kindOf = (l: Look) => (l.dye ? "Dyed coat" : l.kind === "outfit" ? `Outfit for ${RINGERS[l.ringer!].name}` : KIND[l.kind]);
 const mine = (app: App, row: Row, n: number) => seasonOf(app.save)[row].includes(n);
 

@@ -20,7 +20,7 @@ export const mayOffer = (root: HTMLElement, app: App): boolean => app.save.stats
 export const cameFrom: Partial<Record<ScreenId, ScreenId>> = {};
 export interface Came { from?: ScreenId }
 
-const GLYPH: Record<LookKind, string> = { outfit: "coat", bell: "hand", tram: "tram", trail: "boots", plate: "contract", decor: "armory", title: "star", pack: "star", season: "tram" };
+const GLYPH: Record<LookKind, string> = { outfit: "coat", gun: "nailer", bell: "hand", tram: "tram", trail: "boots", plate: "contract", decor: "armory", title: "star", pack: "star", season: "tram" };
 /** The name of a name plate or a player on the plate, as a band. Without a plate it is the plain text. */
 export function plated(plate: string, text: string): HTMLElement { return h("span", { class: LOOK[plate]?.kind === "plate" ? `np np-${plate.slice(6)}` : "np0" }, plate === "plate_neon" && text.length > 2 ? [text.slice(0, 1), h("i.flick", null, text.slice(1, 2)), text.slice(2)] : text); }
 /** Your own name on the plate you wear. */

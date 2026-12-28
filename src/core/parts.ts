@@ -107,6 +107,8 @@ export const HYBRIDS: Hybrid[] = [
   H("sawcaster", "thumper", "Lawn Care", "A blade with a bang in every bite", 1.30),
   ...(["nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper"] as WeaponId[]).map((w) => H(w, w, `Double ${WEAPONS[w].name}`, "Two of the same, on one trigger", 0.75)),
 ];
+/** a pair without a name of its own yet */
+{ const known = new Set(HYBRIDS.map((q) => q.id)), ws = Object.keys(WEAPONS) as WeaponId[]; for (let i = 0; i < ws.length; i++) for (let j = i; j < ws.length; j++) if (!known.has(pairId(ws[i], ws[j]))) HYBRIDS.push(i === j ? H(ws[i], ws[i], `Double ${WEAPONS[ws[i]].name}`, "Two of the same, on one trigger", 0.75) : H(ws[i], ws[j], `${WEAPONS[ws[j]].name} ${WEAPONS[ws[i]].name}`, WEAPONS[ws[j]].line, 1)); }
 export const HYBRID: Record<string, Hybrid> = Object.fromEntries(HYBRIDS.map((q) => [q.id, q]));
 export const hybridOf = (b: Build): Hybrid | null => (b.b ? HYBRID[pairId(b.a, b.b)] : null);
 
@@ -128,6 +130,18 @@ const GIVES: Record<WeaponId, (g: Gun) => void> = {
   arcrod: (g) => { g.jump += 2; g.jumpK = 0.6; g.dmg *= 1.1; },
   sawcaster: (g) => { g.bounce += 3; g.pierce += 2; g.dmg *= 1.2; g.look = "saw"; },
   thumper: (g) => { g.pop = Math.max(g.pop, 1.5); g.popK = 0.75; g.knock += 0.5; g.noise *= 1.25; },
+  whip: (g) => { g.dmg *= 1.2; },
+  tramdoor: (g) => { g.dmg *= 1.2; },
+  icebox: (g) => { g.dmg *= 1.2; },
+  wiregun: (g) => { g.dmg *= 1.2; },
+  treadle: (g) => { g.dmg *= 1.2; },
+  harpoon: (g) => { g.dmg *= 1.2; },
+  hose: (g) => { g.dmg *= 1.2; },
+  gramophone: (g) => { g.dmg *= 1.2; },
+  kegler: (g) => { g.dmg *= 1.2; },
+  tarpot: (g) => { g.dmg *= 1.2; },
+  flock: (g) => { g.dmg *= 1.2; },
+  spiker: (g) => { g.dmg *= 1.2; },
 };
 const ADDS: Record<PartId, (g: Gun, n: number) => void> = {
   saw: (g, n) => { g.blade = [4, 3, 2][n]; },

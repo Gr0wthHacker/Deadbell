@@ -30,7 +30,8 @@ export function rollPair(g: Rng, line: number, from: Source, have: readonly Part
 }
 
 /** the line each gun starts lying about on */
-export const GUN_AT: Record<WeaponId, number> = { nailer: 1, crossbow: 1, repeater: 1, scattergun: 1, arcrod: 2, sawcaster: 4, thumper: 5, burner: 6 };
+export const GUN_AT: Record<WeaponId, number> = { nailer: 1, crossbow: 1, repeater: 1, scattergun: 1, arcrod: 2, sawcaster: 4, thumper: 5, burner: 6,
+  tramdoor: 2, whip: 3, icebox: 7, wiregun: 8, treadle: 9, harpoon: 11, hose: 12, gramophone: 14, kegler: 16, tarpot: 18, flock: 21, spiker: 24 };
 /** The most any gun that can be made on a line is worth next to the better one that went into it. Places for junk set it: two on tin for two guns in one, three later. tests/loot.test.ts tries every combination. */
 export const ceilingAt = (line: number): number => (line <= 5 ? 2.9 : 4.6);
 /** what a usual starting gun is worth, see might() */

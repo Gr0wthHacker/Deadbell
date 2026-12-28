@@ -1,7 +1,7 @@
 /** Lasting progression: levels, gear, depot, contracts and saves. Pure functions shared by the game and the server. */
 import type { Stats, ZoneConfig, ZoneResult } from "./contract";
 import { FLAT_STATS } from "./contract";
-import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
+import { BELL_IDS, BIOMES, GADGET_IDS, RINGERS, RINGER_IDS, JOIN, RULES, RULE_IDS, WEAPONS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type RingerId, type RuleId, type WeaponId } from "./data";
 import { ipow } from "./dmath";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
@@ -105,7 +105,7 @@ export const HELPERS: { id: string; name: string; line: string; at: number }[] =
 // ------------------------------------------------------------------ save
 export interface DirectorMemory { last: { biome: BiomeId; job: string; rules: RuleId[]; mix: number; time: number; layout?: string; mood?: import("./levels").MoodId }[]; seen: Record<string, number> }
 export interface Contract { id: string; n: number }
-export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; title: string; trail?: string; plate?: string; /** guild hall rooms dressed */ decor?: string[]; season?: SeasonState; spend?: Spend }
+export interface Cosmetics { owned: string[]; outfit: Partial<Record<RingerId, string>>; bell: string; tram: string; /** a finish for every gun */ gun?: string; title: string; trail?: string; plate?: string; /** guild hall rooms dressed */ decor?: string[]; season?: SeasonState; spend?: Spend }
 export interface Settings { music: number; sfx: number; vibrate: boolean; shake: boolean; flashes: boolean; motion: boolean; left: boolean; oneThumb: boolean; /** shooting on its own, by touch and by mouse, keys or gamepad */ autoTouch: boolean; autoKeys: boolean; buttons: number; text: number; slow: boolean; colors: "standard" | "safe"; quality: "auto" | "low" | "high"; analytics: boolean }
 export interface Save {
   v: number; id: string; name: string; created: number;
@@ -135,7 +135,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
   items[0].set = "longcase"; items[1].set = "bellwright"; items[3].set = "nightwalk";
   const s: Save = {
     v: SAVE_VERSION, id: "p" + (seed >>> 0).toString(36), name, created: now,
-    ringer: "mara", ringerXp: { mara: 0, wren: 0, odell: 0, ash: 0 }, ringersOwned: ["mara"],
+    ringer: "mara", ringerXp: Object.fromEntries(RINGER_IDS.map((r) => [r, 0])) as Record<RingerId, number>, ringersOwned: ["mara"],
     totalXp: 0, mastery: {}, gadget: "firebomb",
     items, equipped: { tool: 1, tool2: 4, bell: 2, coat: 3, boots: null, charm: null }, nextItem: 5, pity: 0,
     scrap: 60, bronze: 0, meds: 0, cores: 0, marks: 0,
@@ -143,7 +143,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {},
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
     junk: [], bench: [], people: [], mate: null, nextPerson: 1, modes: newModes(),
-    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] } }, settings: defaultSettings(), tutorial: 0, told: [],
+    cosmetics: { owned: [], outfit: {}, bell: "", tram: "", gun: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] } }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0 },
   };
   fillContracts(s);
@@ -305,7 +305,7 @@ export function powerSources(s: Save, hall: HallBonus = NO_HALL): PowerSource[] 
 export function weaponPool(s: Save): WeaponId[] { return WEAPON_ORDER.slice(0, Math.min(WEAPON_IDS.length, 2 + s.depot.workshop)); }
 export function bellPool(s: Save): BellId[] { return (["hand", "tin", "musicbox", "flare", "siren"] as BellId[]).slice(0, Math.min(BELL_IDS.length, 1 + s.depot.foundry)); }
 export function gadgetPool(s: Save): GadgetId[] { return (["firebomb", "caltrops", "barricade", "smoke", "mine", "medkit"] as GadgetId[]).slice(0, Math.min(GADGET_IDS.length, 2 + Math.floor((s.lineOpen - 1) / 2))); }
-export const RINGER_AT: Record<RingerId, number> = { mara: 1, wren: 3, odell: 6, ash: 10 };
+export const RINGER_AT: Record<RingerId, number> = Object.fromEntries(RINGER_IDS.map((r) => [r, "line" in JOIN[r] ? (JOIN[r] as { line: number }).line : 9999])) as Record<RingerId, number>;
 export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ? 1 : 0) + (s.depot.greenhouse >= 6 ? 1 : 0) + landRerolls(s); }
 export function routeCards(s: Save): number { return s.depot.mast >= 3 ? 3 : 2; }
 /** Times the route cards can be swapped in one run. */

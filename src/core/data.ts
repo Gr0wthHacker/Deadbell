@@ -64,11 +64,12 @@ export const PLAYER = {
 };
 
 // ------------------------------------------------------------------ weapons
-export type WeaponId = "nailer" | "crossbow" | "repeater" | "scattergun" | "burner" | "arcrod" | "sawcaster" | "thumper";
+export type WeaponId = "nailer" | "crossbow" | "repeater" | "scattergun" | "burner" | "arcrod" | "sawcaster" | "thumper"
+  | "whip" | "tramdoor" | "icebox" | "wiregun" | "treadle" | "harpoon" | "hose" | "gramophone" | "kegler" | "tarpot" | "flock" | "spiker";
 export interface Weapon {
   id: WeaponId; name: string; line: string; noise: number;
   dmg: number; rate: number; range: number; speed: number; pellets: number; spread: number; pierce: number;
-  knock: number; kind: "shot" | "flame" | "arc" | "saw" | "lob"; blast?: number; mag: number; reload: number;
+  knock: number; kind: "shot" | "flame" | "arc" | "saw" | "lob" | "sweep" | "bash" | "spray" | "wire" | "sentry" | "hook" | "tune" | "roll" | "tar" | "birds" | "drive"; blast?: number; mag: number; reload: number;
 }
 export const WEAPONS: Record<WeaponId, Weapon> = {
   nailer: { id: "nailer", name: "Nailer", line: "Fast and light up close", noise: 8, dmg: 9, rate: 6, range: 9, speed: 34, pellets: 1, spread: 0.07, pierce: 0, knock: 0.2, kind: "shot", mag: 28, reload: 1.2 },
@@ -79,6 +80,18 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   arcrod: { id: "arcrod", name: "Arc Rod", line: "Lightning that jumps", noise: 12, dmg: 24, rate: 1.9, range: 9, speed: 0, pellets: 1, spread: 0, pierce: 3, knock: 0.2, kind: "arc", mag: 12, reload: 1.7 },
   sawcaster: { id: "sawcaster", name: "Sawcaster", line: "A blade that bounces", noise: 11, dmg: 26, rate: 1.05, range: 16, speed: 17, pellets: 1, spread: 0.03, pierce: 99, knock: 0.3, kind: "saw", mag: 5, reload: 1.8 },
   thumper: { id: "thumper", name: "Thumper", line: "Lobs a charge. Loud enough to lure", noise: 24, dmg: 70, rate: 0.75, range: 13, speed: 15, pellets: 1, spread: 0.02, pierce: 0, knock: 2, kind: "lob", blast: 3, mag: 5, reload: 2.4 },
+  whip: { id: "whip", name: "Chain Whip", line: "One sweep takes the whole front row", noise: 6, dmg: 30, rate: 1.5, range: 3.6, speed: 0, pellets: 1, spread: 0.02, pierce: 0, knock: 1.1, kind: "sweep", mag: 14, reload: 1.3 },
+  tramdoor: { id: "tramdoor", name: "Tram Door", line: "A shield up front. The shove sends them into things", noise: 9, dmg: 24, rate: 0.95, range: 2.6, speed: 0, pellets: 1, spread: 0.02, pierce: 0, knock: 3.4, kind: "bash", mag: 8, reload: 1.4 },
+  icebox: { id: "icebox", name: "Icebox", line: "Cold spray. Hold it on them until they set", noise: 7, dmg: 4, rate: 10, range: 6.2, speed: 13, pellets: 1, spread: 0.02, pierce: 0, knock: 0, kind: "spray", mag: 50, reload: 1.9 },
+  wiregun: { id: "wiregun", name: "Wire Gun", line: "Strings a wire between two walls. Runners get caught", noise: 5, dmg: 34, rate: 0.8, range: 10, speed: 24, pellets: 1, spread: 0.02, pierce: 0, knock: 0.2, kind: "wire", mag: 4, reload: 2 },
+  treadle: { id: "treadle", name: "Treadle", line: "An old sewing machine that stitches on its own", noise: 9, dmg: 11, rate: 5, range: 9, speed: 30, pellets: 1, spread: 0.02, pierce: 0, knock: 0.3, kind: "sentry", mag: 3, reload: 2.6 },
+  harpoon: { id: "harpoon", name: "Harpoon", line: "Reels in whoever it hits, and what is behind them", noise: 10, dmg: 64, rate: 0.7, range: 14, speed: 32, pellets: 1, spread: 0.02, pierce: 0, knock: 0, kind: "hook", mag: 3, reload: 2 },
+  hose: { id: "hose", name: "Fire Hose", line: "Washes them back and leaves the street wet", noise: 12, dmg: 3, rate: 10, range: 9, speed: 18, pellets: 1, spread: 0.02, pierce: 0, knock: 1.2, kind: "spray", mag: 70, reload: 2.4 },
+  gramophone: { id: "gramophone", name: "Gramophone", line: "The longer it plays, the harder it shakes them", noise: 22, dmg: 7, rate: 4, range: 8, speed: 0, pellets: 1, spread: 0.02, pierce: 0, knock: 0.1, kind: "tune", mag: 36, reload: 2.2 },
+  kegler: { id: "kegler", name: "Kegler", line: "Rolls an iron ball. Rows go down", noise: 16, dmg: 58, rate: 0.6, range: 18, speed: 11, pellets: 1, spread: 0.02, pierce: 0, knock: 2.6, kind: "roll", mag: 3, reload: 2.2 },
+  tarpot: { id: "tarpot", name: "Tar Pot", line: "Hot tar where it lands. It slows them, and it burns", noise: 8, dmg: 16, rate: 0.85, range: 11, speed: 14, pellets: 1, spread: 0.02, pierce: 0, knock: 0, kind: "tar", mag: 5, reload: 2.1 },
+  flock: { id: "flock", name: "Tin Flock", line: "Wind-up birds that pick their own fights", noise: 6, dmg: 15, rate: 1.3, range: 13, speed: 14, pellets: 1, spread: 0.02, pierce: 0, knock: 0.2, kind: "birds", mag: 10, reload: 2 },
+  spiker: { id: "spiker", name: "Spike Driver", line: "Stand still to wind it up. Nothing stops the spike", noise: 20, dmg: 150, rate: 0.55, range: 20, speed: 60, pellets: 1, spread: 0.02, pierce: 0, knock: 1.8, kind: "drive", mag: 2, reload: 2.4 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
 
@@ -153,13 +166,24 @@ export const STIR_WAVE = [2.4, 3, 3.8, 4.8, 6, 7.2];
 export const MAX_FOES = 220;
 
 // ------------------------------------------------------------------ Ringers
-export type RingerId = "mara" | "wren" | "odell" | "ash";
+export type RingerId = "mara" | "wren" | "odell" | "ash" | "juno" | "bram" | "tilda" | "hollis" | "vesper" | "cass";
 export const RINGERS: Record<RingerId, { id: RingerId; name: string; line: string; trait: string; weapon: WeaponId; bell: BellId; gadget: GadgetId }> = {
   mara: { id: "mara", name: "Mara", line: "Rang the last bell in Harrow", trait: "Bells recharge 20% faster", weapon: "nailer", bell: "hand", gadget: "firebomb" },
   wren: { id: "wren", name: "Wren", line: "Nobody has heard Wren arrive", trait: "Creeps 25% faster, longer takedowns", weapon: "crossbow", bell: "musicbox", gadget: "smoke" },
   odell: { id: "odell", name: "Odell", line: "Used to conduct an orchestra", trait: "6% more damage per bell of Stir", weapon: "scattergun", bell: "hand", gadget: "mine" },
   ash: { id: "ash", name: "Ash", line: "Kept the depot furnace alive", trait: "Fire can't hurt Ash, and burns longer", weapon: "burner", bell: "flare", gadget: "firebomb" },
+  juno: { id: "juno", name: "Juno", line: "Ran messages on skates when the wires went down", trait: "A takedown readies the dash", weapon: "repeater", bell: "tin", gadget: "caltrops" },
+  bram: { id: "bram", name: "Bram", line: "Dug half the graves in Harrow", trait: "Carries and helps people at full speed", weapon: "tramdoor", bell: "hand", gadget: "mine" },
+  tilda: { id: "tilda", name: "Tilda", line: "Every clock in the depot is hers", trait: "One more of every gadget", weapon: "nailer", bell: "tin", gadget: "barricade" },
+  hollis: { id: "hollis", name: "Hollis", line: "Kept the harbor light for thirty years", trait: "Lit ones take 12% more damage", weapon: "crossbow", bell: "flare", gadget: "smoke" },
+  vesper: { id: "vesper", name: "Vesper", line: "Closed the last show at the Majestic", trait: "A dash leaves a double behind", weapon: "whip", bell: "musicbox", gadget: "smoke" },
+  cass: { id: "cass", name: "Cass", line: "Never goes anywhere without Button", trait: "A wind-up dog fetches loot and bites", weapon: "repeater", bell: "hand", gadget: "medkit" },
 };
+/** What brings each Ringer to the depot: a line, people brought home, side rides won, or the store. */
+export type Join = { line: number } | { people: number } | { sides: number } | { cents: number };
+export const JOIN: Record<RingerId, Join> = { mara: { line: 1 }, wren: { line: 3 }, odell: { line: 6 }, ash: { line: 10 }, juno: { line: 14 }, bram: { people: 15 }, tilda: { sides: 12 }, hollis: { line: 20 }, vesper: { cents: 499 }, cass: { cents: 499 } };
+/** The two that are sold. Neither is stronger than the rest, and each can be ridden once before anything is asked. */
+export const SOLD_RINGERS = (Object.keys(JOIN) as RingerId[]).filter((r) => "cents" in JOIN[r]);
 export const RINGER_IDS = Object.keys(RINGERS) as RingerId[];
 
 export const PEALS = [
