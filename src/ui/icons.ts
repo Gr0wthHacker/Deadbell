@@ -109,6 +109,7 @@ const ICONS: Record<string, string> = {
   next: L("M9 4l8 8-8 8"),
   up: L("M12 20V5M5.500 11.500 12 5l6.500 6.500"),
   plus: L("M12 5v14M5 12h14"),
+  menu: L("M4 6h16M4 12h16M4 18h16"),
   settings: L("M4 7h9M17 7h3M4 17h3M11 17h9") + C(15, 7, 2, true) + C(9, 17, 2, true),
   store: L("M4 10h16l-1 11H5z") + L("M3 6h18v4H3z") + A("M9 14a3 3 0 0 0 6 0"),
   contract: L("M6 3h9l4 4v14H6z") + L("M15 3v4h4") + A("M9 12h6M9 16h4"),

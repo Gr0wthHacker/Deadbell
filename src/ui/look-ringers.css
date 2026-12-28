@@ -18,8 +18,5 @@
 /* the way to switch character: over the character at home, and on the tickets between stops */
 .scr .swapper { display: flex; align-items: center; gap: 10px; width: calc(100% - 24px); min-height: 56px; margin: 0 12px 10px; padding: 6px 10px; border-radius: 12px; background: rgba(10, 18, 19, .82); box-shadow: inset 0 0 0 2px rgba(217, 160, 74, .75); color: #fff3dc; text-align: left; }
 .swapper small, .swapper b { display: block; font: 700 calc(20px * min(var(--t), 1.15))/1.05 var(--cond); } .swapper small { font-size: calc(15px * min(var(--t), 1.15)); color: #e8cfa0; }
-.swapper .sw { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-radius: 9px; background: #1f7a66; font: 700 calc(19px * min(var(--t), 1.15))/1 var(--cond); }
-.ride-home .space:has(.swapper) { display: flex; align-items: flex-end; justify-content: center; min-height: 58px; } .scr.see > .space > .swapper { pointer-events: auto; }
-.scr .swapper.athome { width: auto; min-height: 46px; margin: 0 0 8px; padding: 0 16px; border-radius: 24px; gap: 8px; font: 700 calc(20px * min(var(--t), 1.15))/1 var(--cond); }
-@media (min-aspect-ratio: 1/1) and (min-width: 600px) { .scr.ride-route .swapper { width: auto; max-width: 420px; margin-left: auto; margin-right: auto; } }
-.scr .swapper.athome { white-space: nowrap; } .scr .main .swpow { display: block; width: 100%; font: 600 calc(16px * min(var(--t), 1.15))/1.1 var(--cond); } .scr .rfoot .main:has(.swpow) { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+.swapper .sw { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-radius: 9px; background: #1f7a66; font: 700 calc(19px * min(var(--t), 1.15))/1 var(--cond); } .scr.see > .space > .swapper { pointer-events: auto; }
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) { .scr.ride-route .swapper { width: auto; max-width: 420px; margin-left: auto; margin-right: auto; } } .scr .main .swpow { display: block; width: 100%; font: 600 calc(16px * min(var(--t), 1.15))/1.1 var(--cond); } .scr .rfoot .main:has(.swpow) { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }

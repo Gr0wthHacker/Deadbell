@@ -46,10 +46,10 @@ import { myName } from "./store";
 
 /** A run that was left part way. main.ts may set app.resume; the big button on the title screen then goes on with it. */
 export interface Resume { title: string; sub: string; go(): void; drop?(): void; dropText?: string }
-type RideApp = App & { resume?: Resume | null };
+export type RideApp = App & { resume?: Resume | null };
 
 // ------------------------------------------------------------------ small shared pieces
-const HARD: Record<string, { n: number; cls: string }> = { Easy: { n: 1, cls: "easy" }, Even: { n: 2, cls: "even" }, Hard: { n: 3, cls: "hard" }, Reckless: { n: 4, cls: "wild" } };
+export const HARD: Record<string, { n: number; cls: string }> = { Easy: { n: 1, cls: "easy" }, Even: { n: 2, cls: "even" }, Hard: { n: 3, cls: "hard" }, Reckless: { n: 4, cls: "wild" } };
 const copy = (s: Save): Save => JSON.parse(JSON.stringify(s));
 const place = (id: string) => BIOMES.find((b) => b.id === id)!.name;
 /** Line icons for a street's character and for a zone rule. */
@@ -69,14 +69,14 @@ const slotPic: Record<SlotId, string> = { tool: "nailer", tool2: "crossbow", bel
 const plate = (name: string, size = 56, tier = 0, glyph = name) => h("div.plate", { class: `t${tier}`, style: `width:${size}px;height:${size}px` }, art(name, size - 4, glyph));
 const round = (name: string, size = 40, cls = "", glyph = "boss") => h("span.coin", { class: cls, style: `width:${size}px;height:${size}px` }, art(name, size, glyph));
 const skulls = (word: string) => h("span.skulls", { class: HARD[word].cls, role: "img", "aria-label": `Danger ${HARD[word].n} of 4` }, [1, 2, 3, 4].map((i) => h("i", { class: i <= HARD[word].n ? "y" : "" })));
-const chip = (name: string, text: string, size = 30) => h("span.chip", null, art(name, size, name), h("b", null, text));
+export const chip = (name: string, text: string, size = 30) => h("span.chip", null, art(name, size, name), h("b", null, text));
 const face = (id: RingerId, size: number, cls = "") => round(`face_${id}`, size, cls, "person");
 /** What a contract asks about, so its paper can explain that word. */
 function contractWhy(id: string): string {
   const [k, rest] = id.split("_"), w = k.replace(/[0-9.]+$/, ""); if (rest) return `${w}:${rest}`;
   return ({ quiet: "word:stir", loud: "word:stir", peal: "word:peal", take: "word:takedown", hazard: "word:hazard", rescue: "mat:survivors", score: "word:score", whole: "word:health", sexton: "foe:sexton", crowd: "job:gather" } as Record<string, string>)[w] ?? "word:contract";
 }
-const rankPays = (p: RankPay) => h("span.payrow", null, ([["scrap", p.scrap], ["bronze", p.bronze], ["marks", p.marks], ["core", p.cores]] as const).filter((x) => x[1] > 0).map(([k, v]) => chip(k, n(v), 26)));
+export const rankPays = (p: RankPay) => h("span.payrow", null, ([["scrap", p.scrap], ["bronze", p.bronze], ["marks", p.marks], ["core", p.cores]] as const).filter((x) => x[1] > 0).map(([k, v]) => chip(k, n(v), 26)));
 /** Yours against what is needed, pulling from both sides. */
 function pull(pw: number, need: number): HTMLElement {
   const k = Math.max(0.12, Math.min(0.88, pw / (pw + need))), m = matchup(pw, need);
@@ -84,14 +84,14 @@ function pull(pw: number, need: number): HTMLElement {
 }
 /** Marks what the player has already seen, so only a change counts up. */
 const seen = new Map<string, number>();
-function powerNumber(id: string, now: number): { el: HTMLElement; up: number } {
+export function powerNumber(id: string, now: number): { el: HTMLElement; up: number } {
   const el = h("b.big", null, n(now)), was = seen.get(id) ?? now; let up = now - was;
   if (up !== 0 && moves()) countUp(el, was, now, { ms: 650, seen: (v) => seen.set(id, v) }); else { seen.set(id, now); if (was === now) up = 0; }
   return { el, up };
 }
-interface Step1 { kind: "equip" | "level" | "tier" | "refine" | "build"; id: number | BuildingId; pic: string; glyph: string; tier: number; name: string; what: string; gain: number; short: string }
+export interface Step1 { kind: "equip" | "level" | "tier" | "refine" | "build"; id: number | BuildingId; pic: string; glyph: string; tier: number; name: string; what: string; gain: number; short: string }
 /** Everything that would add Power next, best first. short says what is missing. */
-function upgrades(s: Save, hall: HallBonus): Step1[] {
+export function upgrades(s: Save, hall: HallBonus): Step1[] {
   const now = power(s, hall), out: Step1[] = [], wear = bestWear(s, hall);
   const add = (o: Omit<Step1, "gain" | "short">, f: (c: Save) => string) => {
     const c = copy(s), why = f(c); let gain = power(c, hall) - now;
@@ -111,9 +111,9 @@ function upgrades(s: Save, hall: HallBonus): Step1[] {
   for (const d of DEPOT) add({ kind: "build", id: d.id, pic: `build_${d.id}`, glyph: d.id, tier: 0, name: d.name, what: s.depot[d.id] ? `Build level ${s.depot[d.id] + 1}` : "Build it" }, (c) => Act.build(c, d.id));
   return out.sort((a, b) => Number(!!a.short) - Number(!!b.short) || b.gain - a.gain);
 }
-const open = (app: App, u: Step1) => (u.kind === "build" ? app.go("depot") : app.go("item", u.id));
+export const openStep = (app: App, u: Step1) => (u.kind === "build" ? app.go("depot") : app.go("item", u.id));
 
-function contractPic(id: string): [string, string] {
+export function contractPic(id: string): [string, string] {
   const [k, rest] = id.split("_"), w = k.replace(/[0-9.]+$/, "");
   if (rest) return w === "place" ? [`place_${rest}`, "map"] : w === "foe" ? [`foe_${rest}`, "boss"] : w === "tool" ? [rest, rest] : [`rule_${rest}`, RULE_IC[rest as RuleId] ?? "contract"];
   const p: Record<string, [string, string]> = { quiet: ["foe_listener", "quiet"], peal: ["hand", "hand"], take: ["foe_drifter", "quiet"], hazard: ["firebomb", "firebomb"], fast: ["job_escort", "clock"], rescue: ["build_bunkhouse", "bunkhouse"], score: ["mode_weekly", "trophy"], loud: ["siren", "siren"], whole: ["medkit", "health"], sexton: ["foe_sexton", "boss"], crowd: ["job_gather", "gather"] };
@@ -121,77 +121,8 @@ function contractPic(id: string): [string, string] {
 }
 const contractPlate = (id: string, size: number) => { const [p, g] = contractPic(id); return plate(p, size, 0, g); };
 
-// ------------------------------------------------------------------ title screen. The depot shows behind it.
-/** The first building to point at: the Workshop when it can be paid for, else any that can. Null once the player has been told or has built something. */
-function firstBuild(s: Save): (typeof DEPOT)[number] | null {
-  if (!s.stats.runs || s.told.includes("depot") || DEPOT.some((d) => s.depot[d.id] > 0)) return null;
-  const can = DEPOT.filter((d) => priced(s, d.id).can); return can.find((d) => d.id === "workshop") ?? can[0] ?? null;
-}
-const inShort = (ms: number) => { const hr = Math.floor(ms / 36e5); return hr > 0 ? `${hr} h left` : `${Math.max(1, Math.floor(ms / 6e4))} min left`; };
-/** The closest reward, as one line with a bar. A tap goes where it is earned. */
-function nextStrip(app: App): HTMLElement | null {
-  const r = nearest(app); if (!r) return null;
-  return h("button.nextup", { onclick: r.go, "aria-label": `Next: ${r.text}` }, art(r.pic, 34, r.glyph), h("span.grow", null, h("span", null, r.text), bar(r.share, "b", `${Math.round(r.share * 100)}% of the way`)), ic("next", 18));
-}
-/** A Power rank that was reached and not paid yet. It pays here, without leaving the screen. */
-function collectStrip(root: HTMLElement, app: RideApp): HTMLElement {
-  const s = app.save, due = rankView(s, power(s, app.hall)), p = rankPay(due.due); let busy = false;
-  const get = async () => { if (busy) return; busy = true; const why = await app.provider.change(s, app.hall, "rank").catch((e: Error) => e.message); busy = false; if (why) return app.toast(why); app.sound?.("buy"); app.stage?.play("cheer"); const here = !!el.isConnected || root.contains(el); if (here) { const k = nextStrip(app); if (k) el.replaceWith(k); else el.remove(); root.querySelector(".coins")?.replaceWith(coins(app)); } app.toast(`Collected for ${due.name}`); app.persist(); };
-  const el = h("div.nextup.due", null, art("power", 40, "damage"), h("span.grow", null, h("small", null, "Power rank reward"), h("b", null, due.name), rankPays(p)), h("button.main.collect", { onclick: () => void get(), "aria-label": `Collect the reward for ${due.name}` }, "Collect")); return el;
-}
-const coins = (app: App) => h("button.coins", { onclick: (e: Event) => whatis(app, e), "aria-label": `${n(app.save.scrap)} scrap, ${n(app.save.bronze)} bronze, ${n(app.save.meds)} medicine, ${n(app.save.cores)} boss cores. What are these?` }, ([["scrap", app.save.scrap], ["bronze", app.save.bronze], ["meds", app.save.meds], ["core", app.save.cores]] as const).filter((x) => x[1] > 0).map(([p, v]) => chip(p, n(v), 24)));
-/** What the guild has waiting today: a prize first, then the war or the raid while tries are left. */
-function guildToday(app: App): { pic: string; glyph: string; name: string; line: string; go: () => void; gold?: boolean } | null {
-  const g = app.guild, s = app.save, now = app.now(), day = (new Date(now).getUTCDay() + 6) % 7, tries = (x: number) => `${x} ${x === 1 ? "try" : "tries"} left`; if (!g) return null;
-  const o = g.owed?.[s.id]; if (o) return { pic: "marks", glyph: "marks", name: "Prize", line: o.marks ? `${n(o.marks)} marks` : "Collect it", go: () => app.go("guild"), gold: true };
-  if (g.war && !g.war.closed && day >= 3) { const left = WAR_TRIES - (g.war.tries[s.id] ?? 0); if (left > 0) return { pic: "mode_war", glyph: "swords", name: "Bell War", line: tries(left), go: () => app.go("war") }; }
-  if (g.raid && !g.raid.broken && day <= 2) { const left = RAID_TRIES - (g.raid.tries[`${s.id}|${dayKey(now)}`] ?? 0); if (left > 0) return { pic: "mode_raid", glyph: "boss", name: "Raid", line: tries(left), go: () => app.go("raid") }; }
-  return null;
-}
-export function mountHome(root: HTMLElement, app: RideApp): void {
-  const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, level = deep ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), first = s.stats.runs === 0, back = app.resume ?? null, rk = rankView(s, pw), even = first || back ? null : evenLine(app), open2 = s.lineOpen >= 2;
-  const gear = first ? null : gearNow(app), up = first || gear!.all > 0 ? undefined : upgrades(s, app.hall).find((u) => !u.short), P = powerNumber(s.id, pw), near = [...s.contracts].sort((a, b) => b.n / CONTRACT_BY_ID[b.id].goal - a.n / CONTRACT_BY_ID[a.id].goal)[0];
-  // the run that would start now, so the picture is the real first stop
-  const next = deep ? null : startRun(s, { mode: "line", level, hall: app.hall, now: app.now() }).offers[0], pay = payFactor(pw, need);
-  const go = () => (back ? back.go() : deep ? app.go("lines") : app.play({ mode: "line", level }));
-  const words = back ? back.title : deep ? "Choose the rule" : `Ride line ${level}`;
-  const HINT: Record<string, string> = { Gear: "word:itemlevel", Contests: "word:target", "Daily Bell": "board:daily", Contract: "word:contract", Contracts: "word:contract", "Bell War": "word:war", Raid: "word:raid", Ringers: `ringer:${s.ringer}` };
-  /** the two places at home that have no tab: the bench, with how much is new there, and the scrap shop */
-  const kit = (id: ScreenId, name: string, icon: string, hint: string, fresh: number) => h("div.iconcap", null, h("button.iconbtn", { class: `to${id}`, onclick: () => app.go(id), "data-hint": hint, "aria-label": fresh ? `${name}, ${fresh} new ${fresh === 1 ? "thing" : "things"} to do` : name }, ic(icon, 24), fresh > 0 && h("b.newn", null, fresh > 9 ? "9+" : fresh)), h("span", { "aria-hidden": "true" }, name));
-  const tile = (p: HTMLElement, name: string, line: string | HTMLElement, f: () => void, cls = "") => h("button.tile", { class: cls, "data-hint": HINT[name], onclick: f }, p, h("span.t1line", null, name), typeof line === "string" ? h("span.t2line", null, line) : line);
-  // four places that never move. From the third run a place turns into a paper ticket while something there is worth doing today
-  const today = s.stats.runs >= 3, build = firstBuild(s), left = near ? CONTRACT_BY_ID[near.id].goal - near.n : 0, gt = today ? guildToday(app) : null;
-  const daily = tile(plate("mode_daily", 50, 0, "trophy"), "Contests", "Win marks", () => app.go("events"));
-  if (!first && open2) void app.provider.triesLeft("daily", s, app.now()).then((k) => { if (!k) return; if (today) daily.replaceWith(tile(plate("mode_daily", 50, 0, "trophy"), "Daily Bell", inShort(864e5 - (app.now() % 864e5)), () => app.go("events"), "today")); else daily.querySelector(".t2line")!.textContent = "Daily ready"; }).catch(() => {});
-  screen(root, app, { tab: first ? undefined : "home", point: build ? "depot" : undefined, cls: `home see ride-home${first ? " first" : ""}${even !== null ? " twoways" : ""}` },
-    h("header.who", null, h("div.name", null, h("button.myface", { onclick: () => app.go("ringers"), "aria-label": `Riding as ${RINGERS[s.ringer].name}. Choose a Ringer` }, face(s.ringer, 46)), h("button.nm", { onclick: () => app.go("profile"), "aria-label": `${s.name}, your profile` }, h("b", null, myName(app)), h("span", null, `${RINGERS[s.ringer].name}, level ${levelFromXp(s.ringerXp[s.ringer]).lv}`), titleOf(s) && h("span.mytitle", null, titleOf(s)))),
-      !first && h("div.iconcap", null, h("button.iconbtn.tobook", { onclick: () => app.go("book"), "data-hint": "word:book", "aria-label": stampsDue(s) ? "Field book, new stamps" : "Field book" }, ic("contract", 22), stampsDue(s) > 0 && h("span.dot")), h("span", { "aria-hidden": "true" }, "Book")), !first && h("div.iconcap", null, h("button.iconbtn", { onclick: () => app.go("store", { from: "home" }), "data-hint": "word:store", "aria-label": "Store" }, ic("store", 22)), h("span", { "aria-hidden": "true" }, "Store")), h("div.iconcap", null, h("button.iconbtn", { onclick: () => app.go("settings"), "aria-label": "Settings" }, ic("settings", 22)), h("span", { "aria-hidden": "true" }, "Settings"))),
-    h("button.emblem", { "data-hint": "word:power", onclick: () => app.go("power"), "aria-label": `Power ${n(pw)}. See what adds to it` }, art("power", 104, "damage"), h("span", null, h("span.cap", null, "Power"), P.el), P.up > 0 && h("span.plus", null, `+${n(P.up)}`)),
-    !first && h("div.homekit", null, kit("bench", "Bench", "bench", "word:homebench", benchNews(s, app.hall)), kit("shop", "Shop", "scrap", "word:shop", 0)),
-    !first && (rk.due.length ? collectStrip(root, app) : (!back && sideCard(app)) || nextStrip(app)),
-    !first && coins(app),
-    h("div.space", null, !first && h("button.swapper.athome", { onclick: () => app.go("ringers"), "aria-label": `Riding as ${RINGERS[s.ringer].name}. Switch character` }, ic("swap", 20), "Switch character")),
-    h("div.base", null,
-      h("div.lever", { "data-left": true },
-        h("button.pullme", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
-          h("span.strip", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.where", { class: back ? "full" : "" }, h("b", null, back ? "On the way" : next ? lineOf(level).name : `Depth ${level - 30}`), h("span", null, back ? back.sub : next ? lineOf(level).line : "Choose a rule"), !back && !first && h("span.needs", null, `Needs ${n(need)} Power`)), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
-          h("span.main.go", null, ic("tram", 30), h("span", null, words)),
-          !first && !back && h("span.pays", null, h("span", null, "Pays"), deep ? chip("core", "2 boss cores") : chip("core", "Boss core"), chip("chest", "4 gear"), pay >= 1.05 && h("b.good", null, `+${Math.round((pay - 1) * 100)}% for the risk`))),
-        !first && !back && h("button.side.rides", { onclick: () => app.go("lines") }, ic("map", 20), "All rides"),
-        !first && !back && guestChip(app), !first && !back && mateChip(app)),
-      even !== null && h("button.side.evenline", { onclick: () => app.play({ mode: "line", level: even }), "aria-label": `Ride line ${even} instead, ${matchup(pw, recommendedPower(even)).word === "Even" ? "an even fight" : "an easy one"}` }, ic("tram", 22), `Line ${even}, ${matchup(pw, recommendedPower(even)).word === "Even" ? "even fight" : "easy ride"}`),
-      back?.drop && h("button.text.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now"),
-      first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.") : h("div.tiles", { class: `n${[!!(up || build || gear!.all > 0), open2, !!near, true].filter(Boolean).length}` },
-        build ? h("button.tile.lit.glow", { onclick: () => app.go("depot"), "aria-label": `Build the ${build.name}. You can pay for it now` }, plate(`build_${build.id}`, 50, 0, build.id), h("span.t1line.two", null, "Build the ", h("br"), build.name))
-          : gear!.all > 0 ? tile(plate(gear!.wear.length ? "chest" : "tab_gear", 50, 0, "gear"), "Gear", h("span.t2line.gainy", null, `+${n(gear!.all)} Power`), () => app.go("gear"), "lit")
-          : up && tile(plate(up.pic, 50, up.tier, up.glyph), up.kind === "build" ? "Build" : up.kind === "equip" ? "Equip" : "Upgrade", h("span.t2line.gainy", null, `+${n(up.gain)} Power`), () => open(app, up), "lit"),
-        open2 && daily,
-        near && (today && near.n >= CONTRACT_BY_ID[near.id].goal * 0.7 ? tile(contractPlate(near.id, 50), "Contract", `${n(Math.max(1, left))} to go`, () => app.go("contracts"), "today")
-          : tile(contractPlate(near.id, 50), "Contracts", !near.n ? h("span.t2line.paysit", { "aria-label": `Pays ${n(Math.round(CONTRACT_BY_ID[near.id].pay.scrap * yieldAt(s.lineOpen)))} scrap and more` }, "Pays ", art("scrap", 20), n(Math.round(CONTRACT_BY_ID[near.id].pay.scrap * yieldAt(s.lineOpen)))) : h("span.t2line", null, bar(near.n / CONTRACT_BY_ID[near.id].goal, "b", `Closest contract, ${near.n} of ${CONTRACT_BY_ID[near.id].goal}`)), () => app.go("contracts"))),
-        gt ? tile(plate(gt.pic, 50, 0, gt.glyph), gt.name, gt.line, gt.go, gt.gold ? "today gold" : "today")
-          : tile(plate(`face_${s.ringer}`, 50, 0, "person"), "Ringers", `${s.ringersOwned.length} of ${RINGER_IDS.length}`, () => app.go("ringers")))));
-  app.stage?.view("home", { ringer: s.ringer }); if (app.stage && !first) app.stage.onPick = () => app.go("ringers");
-}
+export { mountHome } from "./home";
+export const inShort = (ms: number) => { const hr = Math.floor(ms / 36e5); return hr > 0 ? `${hr} h left` : `${Math.max(1, Math.floor(ms / 6e4))} min left`; };
 
 /** The words on a button that starts a ranked ride. The same everywhere, so nobody spends the only try unknowingly. */
 export const rankedLabel = (left: number | null | undefined): string => (left === 0 ? "Practice" : left ? `Ride ranked, ${left} ${left === 1 ? "try" : "tries"}` : "Ride ranked");
@@ -280,7 +211,7 @@ const TIP: Record<ModeId, { head: string; text: string }> = {
 function lesson(app: App, run: Run, item1: (id: number) => void = (id) => app.go("item", id)): { pic: string; glyph: string; head: string; text: string; go?: () => void; label?: string } {
   const p = run.played[run.played.length - 1], need = recommendedPower(run.level), r = p?.result, o = p?.offer, up = upgrades(app.save, app.hall).find((u) => !u.short);
   if (isMode(run.mode)) return { pic: MODES[run.mode].pic, glyph: MODES[run.mode].glyph, ...TIP[run.mode] };
-  if (!run.equal && run.power < need * 0.92) return { pic: "power", glyph: "damage", head: `You had ${n(run.power)} Power of ${n(need)}`, text: up ? `${up.name} adds ${n(up.gain)} right now.` : "Ride an easier line once for scrap, then come back.", go: up && (() => (up.kind === "build" ? open(app, up) : item1(up.id as number))), label: up?.kind === "build" ? "Build it" : up?.kind === "equip" ? "Equip it" : "Upgrade it" };
+  if (!run.equal && run.power < need * 0.92) return { pic: "power", glyph: "damage", head: `You had ${n(run.power)} Power of ${n(need)}`, text: up ? `${up.name} adds ${n(up.gain)} right now.` : "Ride an easier line once for scrap, then come back.", go: up && (() => (up.kind === "build" ? openStep(app, up) : item1(up.id as number))), label: up?.kind === "build" ? "Build it" : up?.kind === "equip" ? "Equip it" : "Upgrade it" };
   if (o?.spec.job === "boss") { const b = bossOf(o), t: Record<string, string> = { sexton: "It follows the loudest thing. Throw your bell at a drum, then fire.", haulback: "It charges at noise. Ring a bell by a wall and step aside.", choir: "Shoot when it stops singing. Until then, keep moving.", lamplighter: "Stay by a lamp. It is weaker in the light." }; return { pic: `foe_${b}`, glyph: "boss", head: `${FOES[b].name} stopped you`, text: t[b] }; }
   if (r && r.stirMax >= 4) return { pic: "siren", glyph: "stir", head: "It got too loud", text: "Use a quiet tool or creep until Stir drops, then fight." };
   if (o?.spec.rules.length) { const k = o.spec.rules[0]; return { pic: `rule_${k}`, glyph: RULE_IC[k], head: `${RULES[k].name} is hard`, text: run.equal ? `${RULES[k].brief}.` : `${RULES[k].brief}. Pick a ticket without it next time.` }; }
@@ -339,7 +270,7 @@ function railway(s: Save, from: number): { el: HTMLElement; light: () => () => v
 function afterFall(app: App, run: Run, look: (id: ScreenId, arg?: unknown) => void): HTMLElement | null {
   const s = app.save, w = idea(s), u = upgrades(s, app.hall).find((q) => !q.short), other = w && typeof w.y === "number" ? s.items.find((i) => i.id === w.y)! : null, junk = w && !other ? s.junk[(w.y as { part: number }).part] : null;
   const weld: Next | null = w ? { pic: "", glyph: "scrap", text: other ? `Weld two guns into one: ${w.name}` : `Weld the ${PARTS[junk!].name.toLowerCase()} to your ${w.on}`, label: "Bench", go: () => look("bench", { on: [w.x, w.y] }) } : null;
-  const up = u ? { pic: u.pic, glyph: u.glyph, text: `${u.name}: ${small1(u.what)}, +${n(u.gain)} Power`, label: u.kind === "build" ? "Depot" : "Open", share: u.gain / Math.max(1, power(s, app.hall)), go: () => (u.kind === "build" ? open(app, u) : look("item", u.id)) } : null, b = bestStep(app, run.level, { weld, up }); if (!b) return null;
+  const up = u ? { pic: u.pic, glyph: u.glyph, text: `${u.name}: ${small1(u.what)}, +${n(u.gain)} Power`, label: u.kind === "build" ? "Depot" : "Open", share: u.gain / Math.max(1, power(s, app.hall)), go: () => (u.kind === "build" ? openStep(app, u) : look("item", u.id)) } : null, b = bestStep(app, run.level, { weld, up }); if (!b) return null;
   return h("button.helprow", { onclick: b.go, "aria-label": `What helps most now: ${b.text}. ${b.label}` }, b === weld ? (other ? gunArt(buildOf(other), 44) : part(junk!, 44)) : plate(b.pic, 48, b === up ? u!.tier : 0, b.glyph), h("span.grow", null, h("small", null, "What helps most now"), h("b", null, b.text)), h("span.hr-go", null, b.label, ic("next", 18)));
 }
 /** The one thing at home that would help most on the next ride and can be done now: a weld, someone to bring, or an upgrade. */
@@ -347,7 +278,7 @@ function helpRow(app: App, look: (id: ScreenId, arg?: unknown) => void, head = "
   const s = app.save, w = idea(s), m = freeHand(app), up = upgrades(s, app.hall).find((u) => !u.short), row = (pic: HTMLElement, text: string, label: string, go: () => void) => h("button.helprow", { onclick: go, "aria-label": `${head}: ${text}. ${label}` }, pic, h("span.grow", null, h("small", null, head), h("b", null, text)), h("span.hr-go", null, label, ic("next", 18)));
   if (w) { const other = typeof w.y === "number" ? s.items.find((i) => i.id === w.y)! : null; return row(other ? gunArt(buildOf(other), 44) : part(s.junk[(w.y as { part: number }).part], 44), other ? `Weld two guns into one: ${w.name}` : `Weld the ${PARTS[s.junk[(w.y as { part: number }).part]].name.toLowerCase()} to your ${w.on}`, "Bench", () => look("bench", { on: [w.x, w.y] })); }
   if (m) return row(personFace(m, 44), `Bring ${m.name}. ${TRADES[m.trade].line}`, "People", () => look("people"));
-  return up ? row(plate(up.pic, 48, up.tier, up.glyph), `${up.name}: ${small1(up.what)}, +${n(up.gain)} Power`, up.kind === "build" ? "Depot" : "Open", () => (up.kind === "build" ? open(app, up) : look("item", up.id))) : null;
+  return up ? row(plate(up.pic, 48, up.tier, up.glyph), `${up.name}: ${small1(up.what)}, +${n(up.gain)} Power`, up.kind === "build" ? "Depot" : "Open", () => (up.kind === "build" ? openStep(app, up) : look("item", up.id))) : null;
 }
 /** The next ride from here, in words. leave is set for contests, which have their own way back. */
 function onward(app: App, run: Run, done: () => void, leave?: string): { words: string; /** which ride, under Ride again */ again?: string; go: () => void } {
@@ -491,7 +422,7 @@ export function mountPower(root: HTMLElement, app: App): void {
     h("div.panel.fr-screws.gain", null, h("div.r", null, art("power", 96, "damage"), h("div.grow", null, h("span.cap", null, "Your Power"), P.el)), pull(pw, need), h("p.small.vs", null, h("b", null, level > 30 ? `Depth ${level - 30}` : `Line ${level}`), " is ", h("b", { class: HARD[m.word].cls }, m.word.toLowerCase()), " for you. ", m.word === "Easy" || m.word === "Even" ? "Ride it now" : "Raise your Power below, or ride an easier line", mark("word:danger"))),
     rk.due.length > 0 && h("div.fr-ticket-gold.news.rankup", null, art("power", 64, "damage"), h("div.grow", null, h("b", null, `New rank: ${rk.name}`), rankPays(rankPay(rk.due))), h("button.side", { onclick: () => void collect(), "aria-label": `Collect the reward for ${rk.name}` }, "Collect")),
     h("div.panel.standing", null, h("span.cap", null, "Your Power rank"), h("h2.withq", null, rk.name || "Newcomer", rk.next && mark(`rank:${RANKS.indexOf(rk.next)}`)), rk.next && bar(rk.share, "b", `${n(pw)} of ${n(rk.next.at)} Power`), rk.next && h("p.small", null, h("b", null, rk.next.name), ` at ${n(rk.next.at)} Power pays`), rk.next && rankPays(rk.next.pay)),
-    todo.length > 0 && [h("h2", null, todo[0].short ? "Save up for these" : "Do this next"), h("div.todo", null, todo.map((u, i) => h("button.fr-ticket.step", { class: u.short ? "later" : "", onclick: () => open(app, u) }, plate(u.pic, 58, u.tier, u.glyph), h("span.grow", null, h("b", null, u.name), h("span", null, u.short || u.what)), h("span.adds", null, h("b", null, `+${n(u.gain)}`), h("i", null, "Power")), ic("next", 20))))],
+    todo.length > 0 && [h("h2", null, todo[0].short ? "Save up for these" : "Do this next"), h("div.todo", null, todo.map((u, i) => h("button.fr-ticket.step", { class: u.short ? "later" : "", onclick: () => openStep(app, u) }, plate(u.pic, 58, u.tier, u.glyph), h("span.grow", null, h("b", null, u.name), h("span", null, u.short || u.what)), h("span.adds", null, h("b", null, `+${n(u.gain)}`), h("i", null, "Power")), ic("next", 20))))],
     h("h2", null, "Where it comes from"), stack,
     h("div.sources", null, src.map((x) => { const [p, g] = SOURCE[x.id]; return h("button", { "data-hint": SOURCE_WHY[x.id], class: `c-${x.id}${x.power > 0 ? "" : " none"}`, onclick: go[x.id] }, art(p || `face_${s.ringer}`, 52, g), h("span.grow", null, h("b", null, x.name), h("span", null, x.detail)), h("b.num", null, x.power > 0 ? n(x.power) : "0")); })),
     h("p.note", null, "Power never counts on the Daily Bell or Weekly Line."));

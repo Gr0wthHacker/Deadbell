@@ -48,14 +48,14 @@ describe("the bench at home", () => {
     const s = app.save; for (const id of [1, 4]) s.items.find((i) => i.id === id)!.lv = 9; s.items.push(gun(20, "nailer"), gun(21, "nailer"), gun(22, "sawcaster", { tier: 2, lv: 20 })); app.go("bench"); await click(/^Scrap the 2 worse guns for/); expect(guns(s).length).toBe(5); expect(btn(/^Scrap them/)).toBeTruthy(); await click(/^Scrap them/); expect(guns(s).map((i) => i.id)).toEqual([1, 4, 22]);
   });
   it("the mark at home counts what is new and goes once the bench was opened", async () => {
-    app.save.scrap = 0; app.save.junk = ["saw"]; expect(benchNews(app.save)).toBe(1); app.go("home"); expect(btn(/^Bench, 1 new thing/).querySelector(".newn")!.textContent).toBe("1"); await click(/^Bench/); expect(app.at).toBe("bench"); app.go("home"); expect(name(root.querySelector(".tobench")!)).toBe("Bench"); expect(root.querySelector(".newn")).toBeNull();
+    app.save.scrap = 0; app.save.junk = ["saw"]; expect(benchNews(app.save)).toBe(1); app.go("home"); expect(btn(/^Bench, 1 new thing/).querySelector(".newn")!.textContent).toBe("1"); await click(/^Bench/); expect(app.at).toBe("bench"); app.go("home"); expect(name(root.querySelector(".tobench")!)).toBe("Bench"); expect(root.querySelector(".tobench .newn")).toBeNull();
   });
   it("offers a weld worth making and puts both things on the bench with one press", async () => {
     app.save.junk = ["pillow", "anvil"]; const t = idea(app.save)!; expect(t.w.ok).toBe(true); app.go("bench"); await click(/^Try this/); expect(root.querySelector(".hb-bench")!.className).toContain("m-two");
   });
   it("focus stays on what was pressed", async () => { app.go("bench"); const b = btn(/^Tin Nailer/); b.focus(); b.click(); expect((document.activeElement as HTMLElement).dataset.b).toBe("g1"); });
-  it("the first ride of a new player shows none of it", () => { app.save.stats.runs = 0; app.go("home"); expect(root.querySelector(".homekit")).toBeNull(); expect(root.querySelector(".matechip")).toBeNull(); });
-  it("from home the gear, the shop, the store, the guild and the bench are one press away", () => { for (const [r, id] of [[/^Gear$/, "gear"], [/^Shop$/, "shop"], [/^Store$/, "store"], [/^Guild/, "guild"], [/^Bench/, "bench"]] as const) { app.go("home"); const b = r.source === "^Gear$" || r.source.startsWith("^Guild") ? [...root.querySelectorAll<HTMLElement>(".nav button")].find((x) => r.test(x.textContent!))! : btn(r); b.click(); expect(app.at).toBe(id); } });
+  it("the first ride of a new player shows none of it", () => { app.save.stats.runs = 0; app.go("home"); expect(root.querySelector(".hm-quick")).toBeNull(); expect(root.querySelector(".matechip")).toBeNull(); });
+  it("from home the gear, the store, the guild and the bench are one press away", () => { for (const [r, id] of [[/^Gear$/, "gear"], [/^Store$/, "store"], [/^Guild/, "guild"], [/^Bench/, "bench"]] as const) { app.go("home"); const b = r.source === "^Gear$" || r.source.startsWith("^Guild") ? [...root.querySelectorAll<HTMLElement>(".nav button")].find((x) => r.test(x.textContent!))! : btn(r); b.click(); expect(app.at).toBe(id); } });
 });
 
 describe("gear", () => {

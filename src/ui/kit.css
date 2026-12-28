@@ -92,7 +92,6 @@
 /* home */
 :where(.scr).home { padding-bottom: 76px; min-height: 100vh; min-height: 100dvh; }
 :where(.scr).home .pw { padding: 2px 16px 0; }
-.scr .home-power { display: flex; align-items: baseline; gap: 10px; }
 .scr .bignum { font: 700 calc(54px * var(--t))/1 var(--head); color: var(--bronze); }
 :where(.scr).home::before { content: ""; position: absolute; left: -50vw; right: -50vw; top: 0; height: 300px; background: linear-gradient(rgba(14,23,24,.92), rgba(14,23,24,.72) 55%, rgba(14,23,24,0)); z-index: -1; }
 :where(.scr).home { z-index: 0; }

@@ -63,7 +63,7 @@ export class Stage implements StageApi {
   private t = 0; private yaw = 0; private turn = 0; private act: { k: string; t: number; id: string } = { k: "", t: -9, id: "" }; private pops = new Map<string, number>(); private wasRoom: Record<string, number> | null = null; private wasDepot: Record<string, number> | null = null; private hm = new THREE.Matrix4(); private wm = new THREE.Matrix4(); private v3 = new THREE.Vector3(); private col = new THREE.Color(); private col2 = new THREE.Color(); private puffT = 0; private at0: Place = "town"; private at1: Place = "town"; /** the place on screen this frame */ private seen: Place = "town"; private fit: { room: THREE.Group; rail: THREE.Group; disc: THREE.Group; floor: THREE.Mesh; stand: THREE.Mesh; bell: THREE.Mesh; tram: THREE.Mesh; pulse: Pulse; trail: Trail; lamps: Lamp[]; rails: Lamp[] } | null = null; private show: Shown = shownOf("", "mara", -9); private showWas: Shown = shownOf("", "mara", -9); private wide = 0.58; private spun = 0; private walked = 0; private stepT = -9; private fitT = 0; private side = 1; private trams = new Map<string, THREE.BufferGeometry>(); private arrive = false; private low: boolean;
 
   constructor(private r: THREE.WebGLRenderer, private kit: Pack, people: PeoplePack, low = false) {
-    this.low = low; const s = this.scene, T = this.time; s.fog = this.fogC; s.add(this.hemi, this.key, this.key.target, this.town, this.hall); this.hall.visible = false;
+    this.low = low; this.tops = people.json.meshes as never; const s = this.scene, T = this.time; s.fog = this.fogC; s.add(this.hemi, this.key, this.key.target, this.town, this.hall); this.hall.visible = false;
     this.key.castShadow = !low; this.key.shadow.mapSize.set(1536, 1536); Object.assign(this.key.shadow.camera, { near: 1, far: 90 }); this.key.shadow.normalBias = 0.06; this.key.shadow.bias = -0.0006;
     for (let i = 0; i < (low ? 3 : 5); i++) { const p = new THREE.PointLight(0xffffff, 0, 10, 1.6); this.pts.push(p); s.add(p); }
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(200, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU, vertexShader: "varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.); gl_Position=p.xyww; }", fragmentShader: `uniform vec3 top,mid,low; uniform float stars,sun,uT; varying vec3 vD;
@@ -182,7 +182,7 @@ export class Stage implements StageApi {
   // ------------------------------------------------------------------ framing
   /** Finds the camera for a view: the listed points must fit the free part of the picture. */
   /** how high the frame has to reach over someone's feet: hats, and the horns and crowns of a Lord set */
-  private tall(id = this.chosen()) { const w = this.wear(id); return w && setOf(w) ? 2.5 : 2.2; }
+  private tall(id = this.chosen()) { const w = this.wear(id); return w && setOf(w) ? 2.5 : (this.tops[id]?.max[1] ?? 2.1) + 0.06; } private tops: Record<string, { max: number[] }>;
   private frame(): Pose {
     const wide = this.w / this.h > 1, v = this.v, o = this.o, H: V3 = [HERO.x, PY, HERO.z], side = this.left / this.w; let pts: V3[] = [], az = 0, pitch = 0.1, fov = 40, area: Area = [0.03, 0.1, 0.97, 0.52];
     const w = wide && !this.column; if (w) area = [side + 0.02, 0.1, 0.98, 0.93];
