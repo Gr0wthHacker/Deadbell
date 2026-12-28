@@ -3,7 +3,7 @@
 import { hashStr } from "./rng";
 import type { ZoneConfig } from "./contract";
 import { benchSeen, onBench, pressGun, pry, sellJunk, weldHome, worseGuns } from "./homebench";
-import { Act, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
+import { Act, askAlong, capStats, computeStats, levelFromXp, power, POWER_ONE, powerOf, type HallBonus, type Outcome, type Save } from "./meta";
 import { liftRun, applyResult, dayKey, makeOffers, pickOffer, runScore, takeOver, type Haul, weekKey, weekday, type Run } from "./route";
 import { buyScrap, collectStep, setLimit, wear } from "./looks";
 import { payRanks } from "./ranks";
@@ -75,7 +75,7 @@ export function applyChange(s: Save, hall: HallBonus, name: string, args: Change
     case "pressGun": return pressGun(s, String(x ?? "").split(",").filter(Boolean).slice(0, 20).map(Number));
     case "scrapWorse": { const w = worseGuns(s); for (const i of w) Act.salvage(s, i.id); return w.length ? "" : "No gun here is worse than yours"; }
     case "benchSeen": return benchSeen(s, hall);
-    case "mate": { if (!id) { s.mate = null; return ""; } const p = s.people.find((q) => q.id === id); if (!p) return "They are not here"; if (p.hurt) return `${p.name} is hurt and rests for one ride`; s.mate = id; return ""; }
+    case "mate": return askAlong(s, id ?? 0);
     case "mode": { // side rides: a card put away for today, or the junk asked for
       const v = String(y); if (x === "want") { if (!PART_IDS.includes(v as PartId)) return "No such junk"; modesOf(s).want = v as PartId; return ""; }
       if (!isMode(v)) return "No such ride"; if (x === "away") putAway(s, dayKey(now), v); else tellMode(s, v); return "";

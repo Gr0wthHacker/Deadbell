@@ -4,7 +4,7 @@ import type { ZoneSpec } from "./gen/zone";
 import type { StreetId } from "./street";
 import type { Kit } from "./parts";
 import type { TrickId } from "./tricks";
-import type { Mate } from "./people";
+import type { LookId, Mate } from "./people";
 
 /** Lasting growth, already added up. Everything is 1 (or 0) on equal-kit boards. */
 export interface Stats {
@@ -18,7 +18,7 @@ export const FLAT_STATS: Stats = { dmg: 1, hp: 1, resist: 0, crit: 0, critDmg: 1
 export interface ZoneConfig {
   spec: ZoneSpec;
   ringer: RingerId; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
-  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit; /** what is carried comes home: never on equal-kit boards */ keeps?: boolean; /** who rides along */ mate?: Mate;
+  /** what is welded to what, and the bag, carried in from earlier stops */ kit?: Kit; /** what is carried comes home: never on equal-kit boards */ keeps?: boolean; /** who rides along, at most three */ crew?: Mate[];
   /** finds carried in from earlier stops */
   finds: string[]; level: number; xp: number; rerolls: number;
   /** health on arrival, 0 to 1 */
@@ -39,7 +39,7 @@ export interface ZoneResult {
   scrap: number; bronze: number; meds: number; rescued: number; drops: number;
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
   /** how far a side ride got, 0 to 1 */ goal?: number; /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
-  kit?: Kit; /** the one who rode along was hurt */ mateDown?: boolean; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
+  kit?: Kit; /** who of the crew was hurt, by id */ crewDown?: number[]; /** faces of the people brought to the tram */ met?: LookId[]; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
   /** bells thrown */ rung?: number; /** after a fall: what struck last, a foe or a cause */ by?: string; /** after a fall: how much of the job or the boss was done, 0 to 1 */ near?: number;
 }
 /** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */

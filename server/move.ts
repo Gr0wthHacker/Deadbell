@@ -4,7 +4,7 @@ import { BELL_IDS, RINGER_IDS, WEAPON_IDS, type WeaponId } from "../src/core/dat
 import { levelCap, levelCost, refineCost, SET_IDS, SLOT_IDS, tierCost, tierOfLine, type Item, type Tier } from "../src/core/gear";
 import { readTried, welcome } from "../src/core/ringers";
 import { scrapPay } from "../src/core/route";
-import { bronzeAt, CONTRACT_BY_ID, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, STOP_XP, yieldAt, type Save } from "../src/core/meta";
+import { bronzeAt, CONTRACT_BY_ID, crewSlots, DEPOT, depotCost, fillContracts, gadgetPool, helperSlots, HELPERS, loadSave, power, recommendedPower, STOP_XP, yieldAt, type Save } from "../src/core/meta";
 
 import { FREE, give, LOOK, payEarned, owns, ridePoints, scrapFor, stepAt, tidyLooks } from "../src/core/looks";
 import { rankPay, RANKS } from "../src/core/ranks";
@@ -120,7 +120,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
   }
   s.scrap = cap(c.scrap, pay.scrap); s.bronze = cap(c.bronze, pay.bronze); s.meds = cap(c.meds, pay.meds); s.cores = cap(c.cores, pay.cores); s.marks = cap(c.marks, most.marks);
   s.junk = runs ? c.junk : []; s.bench = c.bench;
-  s.people = c.people.slice(0, Math.min(PEOPLE_ROOM, runs * 4 * ZONE.rescued)).map((p) => { const rides = cap(p.rides, runs); return { ...p, rides, lv: cap(p.lv, Math.min(PERSON_MAX, 6 + rides), 1) }; }); if (s.people.length < c.people.length) trimmed = true; s.mate = s.people.some((p) => p.id === c!.mate) ? c.mate : null; s.nextPerson = Math.max(1, ...s.people.map((p) => p.id + 1));
+  s.people = c.people.slice(0, Math.min(PEOPLE_ROOM, runs * 4 * ZONE.rescued)).map((p) => { const rides = cap(p.rides, runs); return { ...p, rides, lv: cap(p.lv, Math.min(PERSON_MAX, 6 + rides), 1) }; }); if (s.people.length < c.people.length) trimmed = true; s.crew = c.crew.filter((id) => s.people.some((p) => p.id === id)).slice(0, crewSlots(s)); s.nextPerson = Math.max(1, ...s.people.map((p) => p.id + 1));
   s.pity = cap(c.pity, 7); s.shop = { ...s.shop, kit: runs ? c.shop.kit : [] }; // what is packed comes along. The shelves are filled again for the new record
   s.gadget = gadgetPool(s).includes(c.gadget) ? c.gadget : "firebomb";
   s.helpers = [...new Set(Array.isArray(c.helpers) ? c.helpers : [])].filter((h) => HELPERS.some((x) => x.id === h && s.rescued >= x.at)).slice(0, helperSlots(s));

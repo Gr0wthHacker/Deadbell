@@ -16,7 +16,7 @@ import { RANKS } from "./ranks";
 import { Rng, hashStr } from "./rng";
 import { buyGood, newShop, openShop, readShop, restock, type ShopState } from "./shop";
 import { HYBRID, JUNK_SCRAP, pairId, PART_IDS, GUN_PARTS, type PartId } from "./parts";
-import { readPeople, type Person } from "./people";
+import { crewRoom, readPeople, type Person } from "./people";
 import { armsValue, attackValue, early, fineValue, fits, guardValue, isTool, itemName, canPad, levelCap, levelCost, padCost, padding, refineCost, salvageValue, setCounts, SET_IDS, SLOT_IDS, slotName, tierCost, TIERS, type Item, type SlotId, type Tier } from "./gear";
 
 export const SAVE_VERSION = 3;
@@ -82,7 +82,7 @@ export const DEPOT: { id: BuildingId; name: string; does: string; step: (lv: num
   { id: "infirmary", name: "Infirmary", does: "Health, and healing between stops", step: (l) => `1% more health. Heal ${healShare(l)}% between stops` },
   { id: "mast", name: "Radio Mast", does: "Know more before you ride", step: (l) => (l === 1 ? "Cards show which Hushed to expect" : l === 3 ? "A third route card" : l === 5 ? "Cards show the events ahead" : l === 7 ? "One route reroll a line" : "Better finds in caches") },
   { id: "greenhouse", name: "Greenhouse", does: "Rerolls and experience", step: (l) => (l === 2 || l === 6 ? "One more free reroll for finds" : "2% more experience") },
-  { id: "bunkhouse", name: "Bunkhouse", does: "Rescued people who help", step: (l) => (l % 3 === 1 ? "Room for one more helper" : "4% more scrap") },
+  { id: "bunkhouse", name: "Bunkhouse", does: "People who ride with you or help at home", step: (l) => (l === 1 ? "One helper can work at home" : l === 4 ? "A second person can ride with you. One more helper at home" : l === 7 ? "A third person can ride with you. One more helper at home" : "4% more scrap") },
 ];
 /** in the order the street hands them out */
 const WEAPON_ORDER: WeaponId[] = [...WEAPON_IDS].sort((a, b) => GUN_AT[a] - GUN_AT[b] || WEAPON_IDS.indexOf(a) - WEAPON_IDS.indexOf(b));
@@ -130,7 +130,7 @@ export interface Save {
   contracts: Contract[]; contractsDone: number;
   /** what was met and done, see book.ts */ book: Book; /** stages of each landmark, see landmarks.ts */ land: Land; /** today's scrap shop and what is packed for the next line ride, see shop.ts */ shop: ShopState;
   /** junk brought home, for the bench there */ junk: PartId[]; /** what the bench had to offer when last seen, see homebench.ts */ bench: string[];
-  /** people brought home, who rides along, and the number the next one gets */ people: Person[]; mate: number | null; nextPerson: number;
+  /** people brought home, who rides along, and the number the next one gets */ people: Person[]; /** who was asked to ride along, in order. Whoever is hurt sits out and keeps the place */ crew: number[]; nextPerson: number;
   /** side rides: today's count, bests, and falls in a row, see modes.ts */ modes: ModeState;
   cosmetics: Cosmetics; settings: Settings; tutorial: number; /** things explained once on the way home or at home: scrap, bronze, meds, cores, marks, depot */ told: string[];
   stats: { runs: number; zones: number; kills: number; hazard: number; takedowns: number; bestPeal: number; fullPeals: number; bestScore: number; /** the longest Long Night, in seconds */ bestNight: number };
@@ -151,7 +151,7 @@ export function newSave(seed: number, name: string, now = 0): Save {
     depot: { workshop: 0, foundry: 0, infirmary: 0, mast: 0, greenhouse: 0, bunkhouse: 0 }, rescued: 0, helpers: [],
     ranked: 0, lineOpen: 1, deepest: 0, linesDone: {}, lineMarks: {}, met: [],
     director: { last: [], seen: {} }, contracts: [], contractsDone: 0, book: newBook(), land: newLand(), shop: newShop(),
-    junk: [], bench: [], people: [], mate: null, nextPerson: 1, modes: newModes(),
+    junk: [], bench: [], people: [], crew: [], nextPerson: 1, modes: newModes(),
     cosmetics: { owned: [], outfit: {}, bell: "", tram: "", gun: "", title: "", trail: "", plate: "", decor: [], season: { p: 0, free: [], paid: [] }, spend: { limit: 3000, list: [] }, scrap: [] }, settings: defaultSettings(), tutorial: 0, told: [],
     stats: { runs: 0, zones: 0, kills: 0, hazard: 0, takedowns: 0, bestPeal: 0, fullPeals: 0, bestScore: 0, bestNight: 0 },
   };
@@ -188,7 +188,7 @@ export function loadSave(text: string): Save | null {
   for (const i of s.items) readWeld(i); // from before guns came home: none has anything welded on
   for (const sl of ["tool", "tool2"] as SlotId[]) { const it = item(s, sl); if (it) it.slot = sl; } // a gun in hand is always filed under that hand
   s.junk = (Array.isArray(o.junk) ? o.junk : []).filter((p: any) => PART_IDS.includes(p)).slice(0, JUNK_ROOM); s.bench = (Array.isArray(o.bench) ? o.bench : []).filter((k: any) => typeof k === "string").slice(0, 400);
-  s.people = readPeople(o.people); s.mate = s.people.some((p) => p.id === o.mate) ? o.mate : null; s.nextPerson = Math.max(1, Math.floor(num(o.nextPerson, 1)), ...s.people.map((p) => p.id + 1));
+  s.people = readPeople(o.people); s.crew = readCrew(o, s); s.nextPerson = Math.max(1, Math.floor(num(o.nextPerson, 1)), ...s.people.map((p) => p.id + 1));
   s.modes = readModes(o.modes); welcome(s); s.ringersOwned = RINGER_IDS.filter((r) => s.ringersOwned.includes(r)); s.tried = readTried(o.tried); s.trial = RINGER_IDS.includes(o.trial) && canTry(s, o.trial) ? o.trial : null; // whoever has been earned by now is here
   s.book = o.book === undefined ? bookFrom(s) : readBook(o.book); s.land = readLand(o.land); s.shop = readShop(o.shop); // saves from before the book get one from what they still know
   if (!RINGER_IDS.includes(s.ringer) || !s.ringersOwned.includes(s.ringer)) s.ringer = "mara";
@@ -325,6 +325,19 @@ export function findRerolls(s: Save): number { return (s.depot.greenhouse >= 2 ?
 export function routeCards(s: Save): number { return s.depot.mast >= 3 ? 3 : 2; }
 /** Times the route cards can be swapped in one run. */
 export function routeSwaps(s: Save, hall: HallBonus = NO_HALL): number { return (s.depot.mast >= 7 ? 1 : 0) + landSwaps(s) + hall.rerolls; }
+/** How many can ride along. */
+export const crewSlots = (s: Save): number => crewRoom(s.depot.bunkhouse);
+/** Who rides along from home now: those asked who are not hurt. */
+export const crewOf = (s: Save): Person[] => s.crew.slice(0, crewSlots(s)).map((id) => s.people.find((p) => p.id === id)).filter((p): p is Person => !!p && !p.hurt);
+/** From a save of any age: before there was a crew, one person rode along. */
+function readCrew(o: any, s: Save): number[] { const ids: unknown[] = Array.isArray(o.crew) ? o.crew : o.mate ? [o.mate] : []; return [...new Set(ids)].filter((id): id is number => s.people.some((p) => p.id === id)).slice(0, crewSlots(s)); }
+/** Asks someone along (id), leaves someone home (-id), or everyone (0). Returns why not, or "". With one place the new one takes it. A hurt one gives up the place first. */
+export function askAlong(s: Save, id: number): string {
+  if (!id) { s.crew = []; return ""; } if (id < 0) { s.crew = s.crew.filter((q) => q !== -id); return ""; }
+  const p = s.people.find((q) => q.id === id), most = crewSlots(s); if (!p) return "They are not here"; if (p.hurt) return `${p.name} is hurt and rests for one ride`; if (s.crew.includes(id)) return "";
+  if (s.crew.length >= most) { const i = most === 1 ? 0 : s.crew.findIndex((q) => s.people.find((x) => x.id === q)?.hurt ?? true); if (i < 0) return `${["", "One", "Two", "Three"][most]} can ride with you. Leave someone home first`; s.crew.splice(i, 1); }
+  s.crew.push(id); return "";
+}
 export function helperSlots(s: Save): number { return (s.depot.bunkhouse >= 7 ? 3 : s.depot.bunkhouse >= 4 ? 2 : s.depot.bunkhouse >= 1 ? 1 : 0) + landHelpers(s); }
 /** Share of health healed between stops, before anything that makes healing stronger. */
 export function stopHeal(s: Save): number { return (healShare(s.depot.infirmary) + landAt(s, "trams")) / 100; }

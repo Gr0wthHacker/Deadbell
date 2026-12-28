@@ -123,7 +123,8 @@ export function padding(j: number[][], who: string, p: Pad): { props: Prop[]; cu
 
 // ------------------------------------------------------------------ people who ride along
 /** Where things lie on the two people the player saves: half width and half depth of what they wear at the chest and the belly */
-const BODY: Record<string, { w: number; d: number; hw: number; hd: number }> = { survivor_a: { w: 0.186, d: 0.138, hw: 0.186, hd: 0.14 }, survivor_b: { w: 0.2, d: 0.15, hw: 0.18, hd: 0.155 } };
+const BODY: Record<string, { w: number; d: number; hw: number; hd: number }> = { survivor_a: { w: 0.186, d: 0.138, hw: 0.186, hd: 0.14 }, survivor_b: { w: 0.2, d: 0.15, hw: 0.18, hd: 0.155 },
+  survivor_c: { w: 0.214, d: 0.192, hw: 0.23, hd: 0.21 }, survivor_d: { w: 0.186, d: 0.148, hw: 0.186, hd: 0.152 }, survivor_e: { w: 0.176, d: 0.158, hw: 0.17, hd: 0.15 }, survivor_f: { w: 0.19, d: 0.166, hw: 0.196, hd: 0.172 } };
 /** a flat strap that follows points on the body. n gives the way each point faces */
 const strap = (P: V3[], N: V3[], w: number, color: number, o: Partial<Prop> = {}): Prop => { const R = P.map((p, i) => { const a = new THREE.Vector3(...P[Math.max(0, i - 1)]), b = new THREE.Vector3(...P[Math.min(P.length - 1, i + 1)]), n = new THREE.Vector3(...N[i]).normalize(), x = b.sub(a).cross(n).normalize(); return ([[-1, -0.003], [-0.9, 0.006], [0.9, 0.006], [1, -0.003]] as const).map(([q, l]) => [p[0] + x.x * q * w + n.x * l, p[1] + x.y * q * w + n.y * l, p[2] + x.z * q * w + n.z * l] as V3); }); return { geo: grid(R, (_i, q) => [color, q === 0 || q === 3 ? 0.6 : 1], false, [0, P[0][1] - 0.2, 0]), color, ...hide, bone: CHEST, at: O, both: true, ...o }; };
 /** a loop from one shoulder to the other hip, in front and behind */
@@ -160,7 +161,7 @@ export const TRADE_WEAR: Record<TradeId, (j: number[][], who: string) => Prop[]>
     out.push(box(0.36, 0.2, 0.2, 0xb08048, [0, sy + 0.17, z - 0.09], { ...wood }), ...[-1, 1].map((s) => box(0.035, 0.215, 0.215, 0x7a5430, [s * 0.13, sy + 0.17, z - 0.09], { ...wood }))); { const R: V3[][] = [], m: V3 = [0, c - 0.06, z - 0.1]; for (let i = 0; i <= 8; i++) { const v = (i / 8) * Math.PI, r = Math.sin(v) ** 0.7; R.push(Array.from({ length: 14 }, (_, a) => { const A = (a / 14) * TAU, k = 1 + 0.06 * Math.sin(A * 5 + i); return [m[0] + Math.sin(A) * 0.155 * r * k, m[1] - Math.cos(v) * 0.15, m[2] + Math.cos(A) * 0.095 * r * k] as V3; })); } out.push({ geo: grid(R, (i, a) => [0x8d8a62, 0.86 + 0.16 * noise(i, a, 1)], true), color: 0x8d8a62, bone: CHEST, at: O, ...cloth }); }
     for (const x of [-0.07, 0.07]) out.push(strap([[x, sy + 0.285, z + 0.02], [x, sy + 0.285, z - 0.19], [x, sy + 0.17, z - 0.206], [x, c, z - 0.203], [x, c - 0.2, z - 0.12]], [[0, 1, 0], [0, 1, -1], [0, 0, -1], [0, 0, -1], [0, -0.6, -1]], 0.013, HIDE));
     for (const r of [0.062, 0.05]) out.push({ geo: new THREE.TorusGeometry(r, 0.0135, 5, 16), color: 0xd8bc80, rough: 1, kind: 3, bone: CHEST, at: [0.2, sy + 0.13, z - 0.09 + (r - 0.056)], turn: [0, Math.PI / 2, 0] });
-    if (who === "survivor_b") for (const s of [-1, 1]) out.push(strap([[s * 0.13, c - 0.1, z], [s * 0.15, sy + 0.03, -0.1], [s * 0.125, sy + 0.09, 0.0], [s * 0.13, sy - 0.0, 0.15], [s * 0.15, c - 0.03, 0.178]], [[0, 0, -1], [0, 1, -1], [0, 1, 0], [0, 0.6, 1], [0, 0, 1]], 0.02, HIDE)); return out;
+    if (who !== "survivor_a") for (const s of [-1, 1]) out.push(strap([[s * 0.13, c - 0.1, z], [s * 0.15, sy + 0.03, -0.1], [s * 0.125, sy + 0.09, 0.0], [s * 0.13, sy - 0.0, 0.15], [s * 0.15, c - 0.03, 0.178]], [[0, 0, -1], [0, 1, -1], [0, 1, 0], [0, 0.6, 1], [0, 0, 1]], 0.02, HIDE)); return out;
   },
   // a bell on a long pole over the shoulder, a red sash with brass buttons
   bellhop(j, who) {

@@ -73,9 +73,9 @@ describe("gear", () => {
 const PEOPLE = [{ id: 1, name: "Ivo", look: "survivor_a", trade: "gunner", lv: 2, xp: 1, rides: 3, hurt: false, line: 2 }, { id: 2, name: "Celia", look: "survivor_b", trade: "medic", lv: 1, xp: 0, rides: 0, hurt: true, line: 3 }] as Save["people"];
 describe("people", () => {
   it("lists everyone, says who is hurt, and takes one along or nobody", async () => {
-    app.go("people"); expect(root.textContent).toContain("The beds are empty"); app.save.people = structuredClone(PEOPLE); app.go("people"); expect(btn(/^Celia, medic.*Hurt/).disabled).toBe(true); await click(/^Ivo, gunner, level 2/); expect(app.save.mate).toBe(1); expect(btn(/^Ivo/).getAttribute("aria-pressed")).toBe("true");
+    app.go("people"); expect(root.textContent).toContain("The beds are empty"); app.save.people = structuredClone(PEOPLE); app.go("people"); expect(btn(/^Celia, medic.*Hurt/).disabled).toBe(true); await click(/^Ivo, gunner, level 2/); expect(app.save.crew).toEqual([1]); expect(btn(/^Ivo/).getAttribute("aria-pressed")).toBe("true");
     app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("Ivo, gunner, rides with you"); app.go("lines"); expect(root.querySelector(".dock .matechip")).not.toBeNull(); const r = startRun(app.save, { mode: "line", level: 1, now: 0 }); mountRoute(root, app, r, () => {}, () => {}); expect(root.querySelector(".withyou")!.textContent).toContain("Ivo rides with you");
-    app.go("people"); await click(/Ride alone/); expect(app.save.mate).toBeNull(); app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("You ride alone"); app.go("depot"); await click(/^People at the depot/); expect(app.at).toBe("people");
+    app.go("people"); await click(/Ride alone/); expect(app.save.crew).toEqual([]); app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("You ride alone"); app.go("depot"); await click(/^People at the depot/); expect(app.at).toBe("people");
   });
 });
 
@@ -87,7 +87,7 @@ function ride(ends: ("win" | "lose")[]): { run: Run; haul: Haul } {
 describe("coming home", () => {
   it("a win shows the found gun with its verdict, the junk and who came along", async () => {
     const { haul } = ride(["win", "win", "win", "win"]); expect(haul.guns.length).toBeGreaterThan(0); const k = root.querySelector(".keep")!; expect(k.textContent).toContain("You kept"); expect(k.querySelector(".vb")).not.toBeNull(); expect(k.textContent).toContain("2 pieces of junk"); expect(k.textContent).toContain(`${haul.people[0].name} came home`);
-    const id = haul.guns.find((g) => g.isNew)!.item.id; await click(/^Take .* in hand/); expect(Object.values(app.save.equipped)).toContain(id); expect(k.textContent).toContain("In hand "); await click(/^Bring .* on the next ride/); expect(app.save.mate).toBe(haul.people[0].id); await click(/^Open the bench/); expect(root.querySelector(".over1 .benchscr")).not.toBeNull(); expect(root.querySelector(".gone")).toBeNull();
+    const id = haul.guns.find((g) => g.isNew)!.item.id; await click(/^Take .* in hand/); expect(Object.values(app.save.equipped)).toContain(id); expect(k.textContent).toContain("In hand "); await click(/^Bring .* on the next ride/); expect(app.save.crew).toEqual([haul.people[0].id]); await click(/^Open the bench/); expect(root.querySelector(".over1 .benchscr")).not.toBeNull(); expect(root.querySelector(".gone")).toBeNull();
     const order = [...root.querySelector(".ride-haul")!.children].map((e) => e.className); expect(order[0]).toContain("result"); expect(order[1]).toContain("homecome"); expect(root.querySelector(".homecome > .score")).toBeTruthy();
   });
   it("a fall says what stayed behind, that home is safe, and rides again with one press", async () => {

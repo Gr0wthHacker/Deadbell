@@ -67,7 +67,7 @@ export function border(run: Run, before: Kit | undefined, s: Sim, at: string, sa
 /** a save that has been played for a while: three guns, people and a hauler to ride along, some of it nearly full */
 export function player(line: number, i: number): Save {
   const s = newSave(i * 131 + line * 7 + 3, "l"), g = new Rng(i * 31 + line, "home"); s.lineOpen = line; s.depot.workshop = Math.min(10, Math.floor(line * 0.8)); s.depot.foundry = Math.min(4, Math.floor(line * 0.5)); s.depot.mast = 3; s.gadget = g.pick(["firebomb", "caltrops"]); s.scrap = 500;
-  s.people = [{ id: 1, name: "Ada", look: "survivor_a", trade: g.pick(["hauler", "hauler", "medic", "gunner"]), lv: 2, xp: 0, rides: 0, hurt: false, line: 1 }]; s.mate = 1; s.nextPerson = 2; s.junk = Array(g.int(0, 20)).fill("saw"); return s;
+  s.people = [{ id: 1, name: "Ada", look: "survivor_a", trade: g.pick(["hauler", "hauler", "medic", "gunner"]), lv: 2, xp: 0, rides: 0, hurt: false, line: 1 }]; s.crew = [1]; s.nextPerson = 2; s.junk = Array(g.int(0, 20)).fill("saw"); return s;
 }
 export function ride(mode: Mode, line: number, i: number, wild: boolean, say: (l: Loss) => void, longest = 900): Run {
   const save = player(line, i), run = startRun(save, { mode, level: mode === "deep" ? 30 + line : line, now: Date.UTC(2026, 11, 1 + i), seed: i * 7717 + line * 31 }), name = `${mode} ${line} ride ${i}${wild ? " wild" : ""}`; if (!run.equal) run.stats = statsAt(Math.min(30, line), 1.2);

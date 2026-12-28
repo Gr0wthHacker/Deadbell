@@ -18,6 +18,9 @@ export const WALL: Record<number, Partial<Climb>> = { 3: { hp: 0.93, dmg: 0.86 }
 const usual = (line: number): number => Math.log(54 * (1.5 + 0.05 * Math.min(8, Math.max(0, line - 4))));
 /** The dead by a line have met good guns before. best: might() of the better gun in hand. What it has over the usual one is made up for in part, more of it at a wall, never all */
 export function mettle(line: number, best: number, gear: number): { hp: number; dmg: number } { const over = Math.min(1.1, Math.max(0, best - usual(line))) * gear; return { hp: Math.exp(over), dmg: Math.exp(over * 0.7) }; }
+/** A crew makes the street easier, so the dead push back a little for the second and the third one along, more at a wall. One companion is what every line is made for. */
+export function crewed(line: number, n: number): { hp: number; dmg: number } { const more = Math.max(0, Math.min(3, n) - 1) * clampLine(line); return { hp: 1 + more * (isWall(line) ? 0.12 : 0.06), dmg: 1 + more * (isWall(line) ? 0.09 : 0.045) }; }
+const clampLine = (line: number) => Math.max(0, Math.min(1, (line - 2) / 6));
 /** plain: the same fresh guns for everyone, so nothing to keep up with */
 export function climb(line: number, plain = false): Climb {
   const l = Math.max(1, Math.min(30, line)); let i = 0; while (i < PTS.length - 2 && PTS[i + 1][0] <= l) i++; const [a, p] = PTS[i], [b, q] = PTS[i + 1], t = (l - a) / (b - a), out = {} as Climb;

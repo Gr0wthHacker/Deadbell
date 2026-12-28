@@ -20,7 +20,7 @@ function at(line: number, o: (s: Save) => void = () => {}): Save {
   for (const i of s.items) { i.lv = Math.max(1, line - 1); i.tier = Math.min(5, line >> 2) as Item["tier"]; }
   s.scrap = line * 300; s.bronze = line * 20; s.meds = line * 12; s.cores = line >> 1; s.marks = line * 25; s.rescued = line * 3; o(s); return loadSave(JSON.stringify(s))!;
 }
-const crew = (s: Save, k: number) => { const g = new Rng(5, "crew"); for (let i = 0; i < k; i++) s.people.push({ ...newPerson(g, s.nextPerson++, s.lineOpen, s.people), hurt: i === 1 }); s.mate = s.people[0].id; };
+const crew = (s: Save, k: number) => { const g = new Rng(5, "crew"); for (let i = 0; i < k; i++) s.people.push({ ...newPerson(g, s.nextPerson++, s.lineOpen, s.people), hurt: i === 1 }); s.crew = [s.people[0].id]; };
 const more = (s: Save, k = 8) => { let id = Math.max(...s.items.map((i) => i.id)) + 1; for (let i = 0; i < k; i++) s.items.push(gun(id++, WEAPON_IDS[(i * 3) % WEAPON_IDS.length], 1 + (i % s.lineOpen))); const sl = SLOT_IDS.filter((q) => !q.startsWith("tool")); for (let i = 0; i < k; i++) s.items.push({ id: id++, slot: sl[i % sl.length], kind: "", tier: (i % 5) as Item["tier"], lv: 1 + (i % s.lineOpen), refine: 0, set: SET_IDS[i % SET_IDS.length], spent: 0 } as Item); s.nextItem = id; };
 /** Every kind of player the menus have to work for. */
 export const SAVES: Record<string, () => Save> = {

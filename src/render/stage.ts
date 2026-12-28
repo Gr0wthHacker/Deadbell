@@ -99,8 +99,8 @@ export class Stage implements StageApi {
   private wear(id: string): string | undefined { return this.save?.cosmetics.outfit[id as never] || undefined; }
   /** padded clothes, on whoever rides next */
   private pad(id: string): Pad | undefined { return this.save && id === this.chosen() ? padded(this.save) : undefined; }
-  /** the i-th person at home, as they look. The one who rides along comes first */
-  private guest(i: number, look: string): [string, AddOpts | undefined] { const P = this.save?.people ?? [], m = this.save?.mate, L = m ? [...P.filter((p) => p.id === m), ...P.filter((p) => p.id !== m)] : P, p = L[i]; return p ? [p.look, { trade: p.trade }] : [look, undefined]; }
+  /** the i-th person at home, as they look. Those who ride along come first */
+  private guest(i: number, look: string): [string, AddOpts | undefined] { const P = this.save?.people ?? [], C = this.save?.crew ?? [], L = [...P.filter((p) => C.includes(p.id)), ...P.filter((p) => !C.includes(p.id))], p = L[i]; return p ? [p.look, { trade: p.trade }] : [look, undefined]; }
   /** what a Lord set does to the air round whoever stands in front, and who that is this frame */
   lord!: LordFx; onLord: ((set: string) => void) | null = null; private lordAt: { x: number; y: number; z: number; yaw: number; who: string; wear: string } | null = null; private guns = new Map<string, THREE.BufferGeometry>(); private armed = "nailer"; private lordT = 0;
   private kitOf(id: string | undefined, tram = false): THREE.Material { const s = setOf(id); return s ? lordKit(s, { fade: false, key: tram ? "tram" : "" }) : this.mat; }

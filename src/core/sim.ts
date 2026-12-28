@@ -14,7 +14,9 @@ import { foundSlots, planOf, rollGun, rollPair, rollPart, softAt, type Plan, typ
 import { oddsOf, PRESS, pull, streetPool } from "./press";
 import { bellName, copyBuild, copyKit, gunOf, hybridOf, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, isGun, PRY_COST, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
 import { TRICKS, type TrickId } from "./tricks";
-import { BELLHOP, GUNNER, HAULER, LOOKOUT, MEDIC, type Mate, type TradeId } from "./people";
+import { BELLHOP, GUNNER, HAULER, LOOK_IDS, LOOKOUT, MEDIC, SAME_TRADE, type LookId, type Mate, type TradeId } from "./people";
+/** where those who ride along keep, from straight behind you: how far round, how far off */
+const PLACES: readonly (readonly [number, number])[] = [[0.7, 1.9], [-0.7, 1.9], [0, 2.8]];
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
 import { FAMILIES, familyCount, FINDS, FIND_BY_ID, modsFrom, type Family, type Mods } from "./finds";
 import { buildZone, walk } from "./gen/build";
@@ -37,7 +39,7 @@ export interface FoeE extends LateBits, NumbBits {
   st: St; t: number; cd: number; attr: number; prio: number; lost: number; sp: number; burn: number; burnDps: number; slow: number; stun: number; hitT: number;
   tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; gun?: Build; /** when a hazard last caught it */ hazT?: number; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number; /** how far it has set, seconds frozen solid, wet, and dragged in: see arms.ts */ ice: number; frz: number; soak: number; reel: number; /** blows that wait for the clock to go on */ held?: Held; /** a boss: its phase and what it is up to, see bosses.ts */ b?: BossState;
 }
-export interface Ally { id: number; k: "survivor_a" | "survivor_b" | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** rides along from home, by trade */ mate?: TradeId; lv?: number; name?: string; /** what they have given so far */ gave?: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
+export interface Ally { id: number; k: LookId | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** rides along from home, by trade */ mate?: TradeId; /** which one at home, the place they keep behind you, and what they add beside others of their trade */ pid?: number; at?: number; k2?: number; lv?: number; name?: string; /** what they have given so far */ gave?: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
 export interface Attr { id: number; kind: "bell" | "gun" | "alarm" | "machine" | "echo" | "drop" | "tram" | "herd" | "scream"; x: number; y: number; r: number; prio: number; until: number; field: Uint16Array; bell: BellId | null; own: number; slow: number }
 export interface Shot { id: number; k: "shot" | "flame" | "saw" | "lob" | "spit" | "spray" | "roll" | "tar" | "spike"; w: WeaponId | null; x: number; y: number; px: number; py: number; vx: number; vy: number; life: number; age: number; dmg: number; pierce: number; r: number; hits: number[]; tx: number; ty: number; T: number; back: boolean; foe: boolean; crit: boolean; blast: number; /** the gun it came from, walls it can still turn back from, and whether its first hit has been */ gun: Gun | null; bounce: number; split: boolean; look: string }
 export interface Fire { x: number; y: number; r: number; until: number; dps: number; haz: boolean; /** the player stood in it when it was born by their own hand: until then, or until they step out, it leaves them alone */ spare?: number }
@@ -80,7 +82,7 @@ export class Sim {
   bell: BellId; bellCharges: number; bellCd = 0; gadget: GadgetId | null; gadgets: number;
   finds: string[]; mods: Mods; chimes = new Set<Family>(); level: number; xp: number; rerolls: number; draft: DraftOpt[] | null = null; drafts = 0; /** choices waiting for a quiet moment, and how long they have */ owed = 0; private owedT = 0;
   // world
-  foes: FoeE[] = []; allies: Ally[] = []; /** who came along from home. Stays here when they are down */ mate: Ally | null = null; /** what a lookout has seen: for the map */ spots: { x: number; y: number; k: "foe" | "loot" }[] = []; /** seconds a lookout calls a horde ahead of time */ private early = 0; private called = new Set<string>(); private calledT = 0; attrs: Attr[] = []; shots: Shot[] = []; fires: Fire[] = []; haz: Haz[] = []; thrown: Thrown[] = []; bells: BellE[] = []; traps: Trap[] = []; picks: Pick[] = []; sites: SiteE[] = []; caches: { x: number; y: number; k: string; open: boolean; p: number; /** behind a cracked wall that still stands */ sealed?: boolean }[] = [];
+  foes: FoeE[] = []; allies: Ally[] = []; /** who came along from home. They stay here when they are down */ crew: Ally[] = []; /** what a lookout has seen: for the map */ spots: { x: number; y: number; k: "foe" | "loot" }[] = []; /** seconds a lookout calls a horde ahead of time */ private early = 0; private called = new Set<string>(); private calledT = 0; attrs: Attr[] = []; shots: Shot[] = []; fires: Fire[] = []; haz: Haz[] = []; thrown: Thrown[] = []; bells: BellE[] = []; traps: Trap[] = []; picks: Pick[] = []; sites: SiteE[] = []; caches: { x: number; y: number; k: string; open: boolean; p: number; /** behind a cracked wall that still stands */ sealed?: boolean }[] = [];
   corpses: { x: number; y: number; k: FoeId; t: number }[] = []; spores: { x: number; y: number; vx: number; vy: number }[] = []; lampsOn: boolean[] = []; cutUntil = 0; danger: { x: number; y: number; r: number; at: number; dmg: number; by: number; /** what it is, when it is not a plain blow */ k?: string }[] = [];
   trams: { rail: number; x: number; dir: number; y: number; n: number }[] = []; nextTram: number[] = []; horned: boolean[] = [];
   playerField: Uint16Array; private pfCell = -1; private pfTick = -99; private pool: Uint16Array[] = [];
@@ -115,7 +117,7 @@ export class Sim {
     for (const s of z.sites) {
       const e: SiteE = { k: s.k, x: s.x, y: s.y, done: false, p: 0, on: 0, foe: -1, side: false, need: s.k === "breaker" ? 5 : s.k === "vault" ? 45 : s.k === "bigbell" ? 10 : 1 };
       this.sites.push(e);
-      if (s.k === "survivor") this.allies.push({ id: this.nid++, k: this.allies.length ? "survivor_b" : "survivor_a", x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: Math.round(70 * cfg.stats.hp), max: Math.round(70 * cfg.stats.hp), found: false, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 });
+      if (s.k === "survivor") this.allies.push({ id: this.nid++, k: LOOK_IDS[(z.spec.seed + this.allies.length * 2 + (this.allies.length >> 1)) % LOOK_IDS.length], x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: Math.round(70 * cfg.stats.hp), max: Math.round(70 * cfg.stats.hp), found: false, safe: false, dead: false, cd: 0, sp: 0, hurtT: 9 });
       if (s.k === "nest") e.foe = this.addFoe("nest", s.x, s.y, St.idle)!.id;
       if (s.k === "marked") e.foe = this.addFoe("marked", s.x, s.y, St.idle)!.id;
       if (s.k === "boss") { e.foe = this.addFoe(bossOf(cfg.spec), s.x, s.y, St.sleep)!.id; }
@@ -130,7 +132,7 @@ export class Sim {
       for (let i = 0; i < Math.min(n, pool.length); i++) this.events.push({ at: (this.first ? 60 : 22) + i * 32 + this.rng.range(-2, 2), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); if (cfg.mate) this.joinMate(cfg.mate); else if (this.kit.sack) delete this.kit.sack; if (!cfg.spec.play || cfg.spec.play === "quiet") this.jb = startJob(this); this.md = startPlay(this); if (this.twist === "den") this.settleDen(); settleRinger(this); if (cfg.help) leaveBox(this, cfg.help);
+    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); if (cfg.crew) for (const m of cfg.crew.slice(0, 3)) this.joinMate(m); /* a load stays on the tram when its hauler stays behind */ if (this.kit.sack && !this.kit.sack.parts.length && !this.kit.sack.guns.length && !this.crew.some((a) => a.mate === "hauler")) delete this.kit.sack; if (!cfg.spec.play || cfg.spec.play === "quiet") this.jb = startJob(this); this.md = startPlay(this); if (this.twist === "den") this.settleDen(); settleRinger(this); if (cfg.help) leaveBox(this, cfg.help);
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it only as hard as they are. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1; /** how steep this line is, see climb.ts */ cl: Climb = climb(1);
@@ -394,7 +396,7 @@ export class Sim {
     this.emit({ t: "picked", k: o.id });
   }
   /** is there a place for one more gun, on you or on whoever carries for you */
-  private get gunRoom(): boolean { const k = this.kit; return k.builds.length < 2 || k.guns.length < BAG_GUNS || (!!k.sack && k.sack.guns.length < HAULER.guns); }
+  private get gunRoom(): boolean { const k = this.kit; return k.builds.length < 2 || k.guns.length < BAG_GUNS || (!!k.sack && k.sack.guns.length < this.load.guns); }
   /** a new gun goes in the bag, then to a hauler. With no room anywhere it takes the place of the one in hand, which lies at your feet */
   private takeGun(b: Build) {
     if (this.kit.builds.length < 2) { this.kit.builds.push(b); this.ammo.push(gunOf(b).mag); } else if (this.kit.guns.length < BAG_GUNS) this.kit.guns.push(b); else if (this.gunRoom) { this.kit.sack!.guns.push(b); this.emit({ t: "stowed", x: this.x, y: this.y, k: gunOf(b).name, n: 0 }); }
@@ -741,7 +743,9 @@ export class Sim {
   /** junk off a gun: into the bag, and what does not fit lies at your feet */
   private stow(ps: readonly PartId[]) { for (const p of ps) if (this.kit.parts.length < BAG_PARTS) this.kit.parts.push(p); else this.dropPart(this.x, this.y, p); }
   /** no room for another piece of junk, on you or on whoever carries for you */
-  get stuffed(): boolean { const k = this.kit; return k.parts.length >= BAG_PARTS && !(k.sack && this.mate && k.sack.parts.length < HAULER.junk(this.mate.lv ?? 1)); }
+  get stuffed(): boolean { const k = this.kit; return k.parts.length >= BAG_PARTS && !(k.sack && k.sack.parts.length < this.load.junk); }
+  /** what the haulers along can carry, all told */ get load(): { junk: number; guns: number } { let junk = 0, guns = 0; for (const a of this.crew) if (a.mate === "hauler" && !a.dead) { junk += Math.round(HAULER.junk(a.lv ?? 1) * (a.k2 ?? 1)); guns += HAULER.guns; } return { junk, guns }; }
+  /** who has what your bag had no room for */ get porter(): string { return this.crew.find((a) => a.mate === "hauler" && !a.dead)?.name ?? "Your hauler"; }
   /** what the press would make of the junk at these places */
   pressOdds(at: readonly number[]) { const k = this.kit; return oddsOf(at.map((n) => k.parts[n]), streetPool(this.cfg.spec.line, this.cfg.pool, this.cfg.ranked), new Set([...k.builds, ...k.guns].flatMap((b) => (b.b ? [b.a, b.b] : [b.a])))); }
   /** A gun from home is never scrapped in the street: it goes back as it is, with what was welded to it on the way, and pays nothing. */
@@ -1168,7 +1172,7 @@ export class Sim {
           break;
         }
         case St.hunt: {
-          let tx = this.x, ty = this.y, td = d, ally: Ally | null = null; const pal = this.mate; if (pal && !pal.dead && !f.tgt && d > 2.6 && this.tick % 12 === f.id % 12 && inside(pal.x - f.x, pal.y - f.y, 1.7)) f.tgt = pal.id; // whoever is after you may turn on them on the way
+          let tx = this.x, ty = this.y, td = d, ally: Ally | null = null; if (this.crew.length && !f.tgt && d > 2.6 && this.tick % 12 === f.id % 12) for (const pal of this.crew) if (!pal.dead && inside(pal.x - f.x, pal.y - f.y, 1.7)) { f.tgt = pal.id; break; } // whoever is after you may turn on them on the way
           if (f.tgt) { ally = this.allies.find((a) => a.id === f.tgt && !a.dead && !a.safe) ?? null; if (!ally) f.tgt = 0; else { tx = ally.x; ty = ally.y; td = Math.sqrt((tx - f.x) ** 2 + (ty - f.y) ** 2); if (d < td - 1.5) { f.tgt = 0; ally = null; tx = this.x; ty = this.y; td = d; } } }
           if (this.tick % 6 === f.id % 6) { const deaf = f.k === "waxer"; if ((!deaf && this.quietT < 3 && d < 18 && !ally) || (td < 9 && ((ally && !ally.mate) || this.sense(f, d, dx, dy) || (d < 7 && this.los(f.x, f.y, tx, ty) && !this.inSmoke(this.x, this.y))))) f.lost = 0; else f.lost += DT * 6; if (f.lost > (deaf ? 1.5 : d > 14 ? 2.5 : 5)) { f.st = St.idle; f.t = 1; f.lost = 0; break; } }
           if (huntLate(this, f, sp, tx, ty, td)) break;
@@ -1280,13 +1284,13 @@ export class Sim {
       const d = Math.sqrt((a.x - this.x) ** 2 + (a.y - this.y) ** 2);
       if (!a.found) { if (d < 2.2) { a.found = true; this.emit({ t: "found", x: a.x, y: a.y, k: a.k }); if (a.k !== "ringer") this.beat(9); this.noise(a.x, a.y, 9, "gun", 1.6, 2, 0.02, {}); if (a.k === "ringer") this.sc.side += 150 * this.mult; } else continue; }
       const sp = a.k === "dog" ? 5.4 : a.mate ? 4.9 : a.k === "ringer" ? 4.5 : this.cfg.ringer === "bram" ? TRAIT.bram.lead : 3.7;
-      if (d > 2.1) {
+      if (a.mate && d < 3.4 && this.takePlace(a, d)) { /* close by, and in nobody's way */ } else if (d > 2.1) {
         const cx = Math.floor(a.x), cy = Math.floor(a.y); let bv = this.playerField[cy * this.w + cx], bx = 0, by = 0;
         for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { if ((!ox && !oy) || this.sol(cx + ox, cy + oy) || (ox && oy && (this.sol(cx + ox, cy) || this.sol(cx, cy + oy)))) continue; const v = this.playerField[(cy + oy) * this.w + cx + ox]; if (v < bv) { bv = v; bx = ox; by = oy; } }
         const gx = bx || by ? cx + bx + 0.5 - a.x : this.x - a.x, gy = bx || by ? cy + by + 0.5 - a.y : this.y - a.y, L = Math.sqrt(gx * gx + gy * gy) || 1, s = sp * (d < 3.2 ? 0.6 : 1); a.x += (gx / L) * s * DT; a.y += (gy / L) * s * DT; a.face += angDiff(a.face, datan2(gy, gx)) * 0.25; a.sp = s; this.collide(a, 0.34);
       } else a.sp *= 0.7;
       if (this.tick % 30 === 0) this.keepUp(a, d);
-      for (const o of this.allies) if (o !== a && !o.dead && inside(o.x - a.x, o.y - a.y, 0.7)) { const q = o.x - a.x || 0.01; a.x -= q > 0 ? 0.02 : -0.02; }
+      for (const o of this.allies) if (o !== a && !o.dead && inside(o.x - a.x, o.y - a.y, 0.8)) { const q = o.x - a.x || (o.id > a.id ? 0.01 : -0.01), p = o.y - a.y; a.x -= q > 0 ? 0.025 : -0.025; if (a.mate && Math.abs(p) > 0.05) a.y -= p > 0 ? 0.025 : -0.025; }
       this.keepOut(a);
       if (a.k.startsWith("survivor") && !a.mate && this.tick % 24 === 0 && a.sp > 1) this.noise(a.x, a.y, 5.5, "gun", 1.4, 1.2, 0.0008, {});
       if (a.k === "ringer" && a.cd <= 0) { let f: FoeE | null = null, bd = 99; this.near(a.x, a.y, 9, (q, d2) => { if (d2 < bd && (q.st === St.hunt || q.st === St.wind) && this.los(a.x, a.y, q.x, q.y)) { bd = d2; f = q; } }); if (f) { const q = f as FoeE; a.cd = 0.55; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, 17 * this.cfg.stats.dmg, "shot", a.face, false, 0.3); } }
@@ -1298,29 +1302,38 @@ export class Sim {
 
   /** Someone from home gets on. They make no sound of their own and nobody quiet takes notice of them. */
   private joinMate(m: Mate) {
-    const o = this.landing(this.x - dcos(this.face) * 1.3, this.y - dsin(this.face) * 1.3), hp = Math.round((80 + m.lv * 5) * this.cfg.stats.hp);
-    this.mate = { id: this.nid++, k: m.look, x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp, max: hp, found: true, safe: false, dead: false, cd: 3, sp: 0, hurtT: 9, mate: m.trade, lv: m.lv, name: m.name, gave: 0 }; this.allies.push(this.mate);
-    if (m.trade === "lookout") this.early = LOOKOUT.warn(m.lv); if (m.trade === "hauler") this.kit.sack ??= { parts: [], guns: [] }; else delete this.kit.sack;
+    const i = this.crew.length, w = this.face + Math.PI + PLACES[i][0], o = this.landing(this.x + dcos(w) * PLACES[i][1] * 0.8, this.y + dsin(w) * PLACES[i][1] * 0.8), hp = Math.round((80 + m.lv * 5) * this.cfg.stats.hp), same = this.crew.filter((q) => q.mate === m.trade).length, k2 = SAME_TRADE ** same;
+    const a: Ally = { id: this.nid++, k: m.look, x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp, max: hp, found: true, safe: false, dead: false, cd: 3 + i * 0.35, sp: 0, hurtT: 9, mate: m.trade, lv: m.lv, name: m.name, gave: 0, pid: m.id, at: i, k2 }; this.crew.push(a); this.allies.push(a);
+    if (m.trade === "lookout") this.early += LOOKOUT.warn(m.lv) * k2; if (m.trade === "hauler") this.kit.sack ??= { parts: [], guns: [] };
   }
   private mateFalls(a: Ally) {
-    this.emit({ t: "matedown", x: a.x, y: a.y, k: a.name }); this.early = 0; this.spots = []; const s = this.kit.sack; if (!s) return; delete this.kit.sack; // what a hauler carried lies in the street
-    for (const p of s.parts) { this.drop("part", a.x, a.y, 1); this.picks[this.picks.length - 1].part = p; } for (const b of s.guns) { this.drop("gun", a.x, a.y, 1); this.picks[this.picks.length - 1].gun = b; }
+    this.emit({ t: "matedown", x: a.x, y: a.y, k: a.name, id: a.id }); if (a.mate === "lookout") { this.early = 0; let n = 0; for (const q of this.crew) if (q.mate === "lookout" && !q.dead) this.early += LOOKOUT.warn(q.lv ?? 1) * SAME_TRADE ** n++; if (!n) this.spots = []; }
+    const s = this.kit.sack; if (a.mate !== "hauler" || !s) return; const left = this.load; // what nobody else can carry lies in the street
+    for (const p of s.parts.splice(left.junk)) { this.drop("part", a.x, a.y, 1); this.picks[this.picks.length - 1].part = p; } for (const b of s.guns.splice(left.guns)) { this.drop("gun", a.x, a.y, 1); this.picks[this.picks.length - 1].gun = b; } if (!left.guns) delete this.kit.sack;
+  }
+  /** Keeps someone who rides along behind you and out of the way of your shots: a place each, held loosely. False when the place is walled off. */
+  private takePlace(a: Ally, d: number): boolean {
+    const P = PLACES[a.at ?? 0], w = this.face + Math.PI + P[0], tx = this.x + dcos(w) * P[1], ty = this.y + dsin(w) * P[1], gx = tx - a.x, gy = ty - a.y, L = Math.sqrt(gx * gx + gy * gy) || 1;
+    const off = angDiff(this.face, datan2(a.y - this.y, a.x - this.x)), front = Math.abs(off) < 0.75; if (this.sol(Math.floor(tx), Math.floor(ty))) return d < 2.1 && !front;
+    if (!front && L < (a.sp > 0.5 ? 0.45 : 1.7)) { a.sp *= 0.7; return true; }
+    let vx = gx / L, vy = gy / L; if (front || d < 1) { const s = off >= 0 ? 1 : -1, q = this.face + s * (Math.PI / 2 + 0.35); vx = dcos(q); vy = dsin(q); } // round you, never across you
+    const v = front ? 4.6 : L > 1.5 ? 4.2 : 2.6; a.x += vx * v * DT; a.y += vy * v * DT; a.face += angDiff(a.face, datan2(vy, vx)) * 0.25; a.sp = v; this.collide(a, 0.34); return true;
   }
   private stepMate(a: Ally) {
-    const lv = a.lv ?? 1; if (a.hurtT > 6 && a.hp < a.max && this.tick % 30 === 0) a.hp = Math.min(a.max, a.hp + a.max * 0.015);
+    const lv = a.lv ?? 1, k2 = a.k2 ?? 1; if (a.hurtT > 6 && a.hp < a.max && this.tick % 30 === 0) a.hp = Math.min(a.max, a.hp + a.max * 0.015);
     if (this.over || a.cd > 0) return;
     if (a.mate === "gunner") {
       let f: FoeE | null = null, bd = 99; this.near(a.x, a.y, GUNNER.reach, (q, d2) => { if (d2 < bd && (q.st === St.hunt || q.st === St.wind) && this.los(a.x, a.y, q.x, q.y)) { bd = d2; f = q; } }); const q = f as FoeE | null; if (!q) { a.cd = 0.2; return; }
-      a.cd = GUNNER.every; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, GUNNER.hit(lv) * this.cfg.stats.dmg, "shot", a.face, false, 0.2);
+      a.cd = GUNNER.every; a.face = datan2(q.y - a.y, q.x - a.x); this.emit({ t: "allyfire", x: a.x, y: a.y, a: a.face, r: Math.sqrt(bd) }); this.hurtFoe(q, GUNNER.hit(lv) * k2 * this.cfg.stats.dmg, "shot", a.face, false, 0.2);
     } else if (a.mate === "medic") {
-      a.cd = 0.5; if (this.hurtT < MEDIC.calm || this.hp >= this.maxHp - 1 || this.hp <= 0 || (a.gave ?? 0) >= MEDIC.most(lv) || !inside(a.x - this.x, a.y - this.y, 6) || this.pressed(7)) return;
+      a.cd = 0.5; if (this.hurtT < MEDIC.calm || this.hp >= this.maxHp - 1 || this.hp <= 0 || (a.gave ?? 0) >= MEDIC.most(lv) * k2 || !inside(a.x - this.x, a.y - this.y, 6) || this.pressed(7)) return;
       a.cd = MEDIC.every; a.gave = (a.gave ?? 0) + MEDIC.heal; this.heal(MEDIC.heal);
     } else if (a.mate === "lookout") { a.cd = 0.5; this.lookAround(LOOKOUT.sight(lv)); }
     else if (a.mate === "bellhop") {
       a.cd = 0.5; if (this.bells.length || this.tramHere) return; let n = 0, cx = 0, cy = 0; this.near(this.x, this.y, BELLHOP.reach, (q) => { if ((q.st === St.hunt || q.st === St.wind) && !q.d.boss) { n++; cx += q.x; cy += q.y; } }); if (n < BELLHOP.crowd) return;
       // behind the crowd, so that it turns round
       const w = datan2(cy / n - this.y, cx / n - this.x), o = this.landing(this.x + dcos(w) * BELLHOP.away, this.y + dsin(w) * BELLHOP.away); if (inside(o.x - this.x, o.y - this.y, 5)) return;
-      a.cd = BELLHOP.every(lv); a.face = datan2(o.y - a.y, o.x - a.x); a.gave = (a.gave ?? 0) + 1; this.thrown.push({ id: this.nid++, k: "bell", bell: "hand", x: a.x, y: a.y, sx: a.x, sy: a.y, tx: o.x, ty: o.y, t: 0, T: 0.55, small: true }); this.emit({ t: "matebell", x: a.x, y: a.y, k: a.name });
+      a.cd = BELLHOP.every(lv) / k2; a.face = datan2(o.y - a.y, o.x - a.x); a.gave = (a.gave ?? 0) + 1; this.thrown.push({ id: this.nid++, k: "bell", bell: "hand", x: a.x, y: a.y, sx: a.x, sy: a.y, tx: o.x, ty: o.y, t: 0, T: 0.55, small: true }); this.emit({ t: "matebell", x: a.x, y: a.y, k: a.name });
     } else a.cd = 1;
   }
   /** What a lookout sees goes on the map. Now and then they point out one good thing you have not been to: a gun first, then a box. */
@@ -1577,7 +1590,7 @@ export class Sim {
   private grab(bag: boolean, hand: number) {
     if (hand === 3) { this.nextGun(); return; }
     const q = this.floor, k = this.kit; if (!q || this.carry) return; const g = copyBuild(q.gun!), name = gunOf(g).name;
-    if (bag && k.guns.length >= BAG_GUNS && k.sack && k.sack.guns.length < HAULER.guns) { this.shut(q); this.want = 0; k.sack.guns.push(g); this.picks.splice(this.picks.indexOf(q), 1); this.floor = null; this.emit({ t: "stowed", x: q.x, y: q.y, k: name, n: 0 }); return; }
+    if (bag && k.guns.length >= BAG_GUNS && k.sack && k.sack.guns.length < this.load.guns) { this.shut(q); this.want = 0; k.sack.guns.push(g); this.picks.splice(this.picks.indexOf(q), 1); this.floor = null; this.emit({ t: "stowed", x: q.x, y: q.y, k: name, n: 0 }); return; }
     if (bag && k.guns.length >= BAG_GUNS) { this.openBag(); return; } this.shut(q); this.want = 0;
     if (bag || k.builds.length < 2) { if (bag) k.guns.push(g); else { k.builds.push(g); this.ammo.push(gunOf(g).mag); this.wi = k.builds.length - 1; this.reload = 0; this.fireCd = 0.18; } this.picks.splice(this.picks.indexOf(q), 1); this.emit({ t: "gotgun", x: q.x, y: q.y, k: name, n: bag ? 1 : 0 }); }
     else { const i = hand === 1 || hand === 2 ? hand - 1 : this.wi, old = k.builds[i]; k.builds[i] = g; q.gun = copyBuild(old); q.t = 0; this.wi = i; this.ammo[i] = gunOf(g).mag; this.reload = 0; this.fireCd = 0.18; this.emit({ t: "took", x: q.x, y: q.y, k: name, n: i, id: q.id }); }
@@ -1600,7 +1613,7 @@ export class Sim {
   }
   result(): ZoneResult {
     const s = this.score();
-    return { cleared: this.over === "cleared", died: this.over === "down", ...(this.mate?.dead ? { mateDown: true } : {}), seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), ...(this.md?.junk ? { weapons: [...this.cfg.weapons], ...(this.cfg.kit ? { kit: copyKit(this.cfg.kit) } : {}) } : { weapons: [...this.weapons], kit: this.carried() }), ...(this.md ? { goal: Math.round(this.md.got * 1000) / 1000 } : {}), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, rung: this.rung, ...(this.over === "down" && !this.md ? fell(this) : {}), bell: this.bell, gadget: this.md ? this.cfg.gadget : this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
+    return { cleared: this.over === "cleared", died: this.over === "down", ...(this.crew.some((a) => a.dead) ? { crewDown: this.crew.filter((a) => a.dead).map((a) => a.pid!) } : {}), ...(this.rescued && this.allies.some((a) => a.safe && !a.mate) ? { met: this.allies.filter((a) => a.safe && !a.mate && a.k !== "ringer" && a.k !== "dog").map((a) => a.k as LookId) } : {}), seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), ...(this.md?.junk ? { weapons: [...this.cfg.weapons], ...(this.cfg.kit ? { kit: copyKit(this.cfg.kit) } : {}) } : { weapons: [...this.weapons], kit: this.carried() }), ...(this.md ? { goal: Math.round(this.md.got * 1000) / 1000 } : {}), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, rung: this.rung, ...(this.over === "down" && !this.md ? fell(this) : {}), bell: this.bell, gadget: this.md ? this.cfg.gadget : this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
   }
   /** a fingerprint of the whole state, for repeatability tests */
   hash(): number {

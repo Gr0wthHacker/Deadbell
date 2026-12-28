@@ -67,7 +67,7 @@ export const STYLES: Record<string, Style> = {
   vesper: S({ ...H, hunch: -0.07, head: -0.02, stride: 1.05, armOut: -0.18, own: (p, u) => { const a = sin(TAU * u), k = 0.75 + 0.25 * sin(TAU * u - 1); p.a(HIPS, 0, 0.05, 0.05); p.a(SPINE, 0, 0, -0.07); p.a(CHEST, -0.03, 0.12, 0.03); p.a(HEAD, -0.03, 0, -0.08 + a * 0.03); p.a(ARML, -0.42 * k, 0.12, 0.3); p.a(FOREL, -1.75 * k, 0.2); p.a(HANDL, 0.25 * a, 0.25); p.a(THIGHR, -0.05, -0.1, -0.05); } }),
   // never still: bounces on the toes, the brass hand opens and shuts
   cass: S({ ...H, hunch: 0.05, stride: 1.04, armOut: -0.12, roll: 0.035, own: (p, u) => { const b = Math.abs(sin(TAU * u * 2)), a = sin(TAU * u * 2); p.oy += 0.012 * b; p.a(CHEST, 0, a * 0.05); p.a(HEAD, -0.03, 0, a * 0.05); p.a(ARML, -0.3, 0.05, 0.04); p.a(FOREL, -1.15 - b * 0.12, -0.35); p.a(HANDL, 0, 0, a * 0.3); } }),
-  survivor_a: S({ ...H, hunch: 0.12 }), survivor_b: S({ ...H, hunch: 0.16 }),
+  survivor_a: S({ ...H, hunch: 0.06 }), survivor_b: S({ ...H, hunch: 0.08 }), survivor_c: S({ ...H, hunch: 0.08 }), survivor_d: S({ ...H, hunch: 0.08 }), survivor_e: S({ ...H, hunch: 0.08 }), survivor_f: S({ ...H, hunch: 0.08 }),
   // one good leg: throws itself forward on it and drags the other, one arm out, one arm dead
   drifter_a: S({ hunch: 0.3, headRoll: 0.35, armF: [1.05, 0.15], elbow: [0.5, 0.25], limp: 0.88, lurch: 0.17, dangle: [0.25, 1.35], loll: 0.24, tic: 0.3 }),
   // a sleepwalker: stiff knees, both arms held out, head back

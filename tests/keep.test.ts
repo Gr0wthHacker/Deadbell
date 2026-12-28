@@ -69,9 +69,9 @@ describe("guns from the street", () => {
 
 describe("equal gear", () => {
   it("nothing from home reaches it and nothing found there comes home", () => {
-    const rich = fresh(); rich.items[0].weld = { b: "sawcaster", parts: ["saw", "saw"] }; rich.junk = ["saw"]; rich.people = [newPerson(new Rng(1, "p"), 1, 5, [])]; rich.mate = 1;
+    const rich = fresh(); rich.items[0].weld = { b: "sawcaster", parts: ["saw", "saw"] }; rich.junk = ["saw"]; rich.people = [newPerson(new Rng(1, "p"), 1, 5, [])]; rich.crew = [1];
     for (const mode of ["daily", "weekly"] as const) {
-      const a = startRun(rich, { mode, now: NOW }), b = startRun(fresh(), { mode, now: NOW }); expect(a.kit).toBeUndefined(); expect(a.mate).toBeUndefined(); expect(configFor(a, a.offers[0])).toEqual(configFor(b, b.offers[0]));
+      const a = startRun(rich, { mode, now: NOW }), b = startRun(fresh(), { mode, now: NOW }); expect(a.kit).toBeUndefined(); expect(a.crew).toBeUndefined(); expect(configFor(a, a.offers[0])).toEqual(configFor(b, b.offers[0]));
       const n = rich.items.length; for (let i = 0; i < a.stops; i++) stop(a, (k) => { k.guns = [saw()]; k.parts = ["saw"]; }); const h = bank(rich, a); expect(h.guns).toEqual([]); expect(h.junk).toEqual([]); expect(rich.items.length).toBe(n); expect(rich.junk).toEqual(["saw"]);
     }
   });
@@ -101,18 +101,18 @@ describe("the bench at home", () => {
 });
 
 describe("people", () => {
-  const with1 = (trade: TradeId, lv = 5): Save => { const s = fresh(); s.people = [{ ...newPerson(new Rng(3, "p"), 1, 5, []), trade, lv }]; s.nextPerson = 2; s.mate = 1; return s; };
+  const with1 = (trade: TradeId, lv = 5): Save => { const s = fresh(); s.people = [{ ...newPerson(new Rng(3, "p"), 1, 5, []), trade, lv }]; s.nextPerson = 2; s.crew = [1]; return s; };
   it("get on the tram, stay, ride along, get hurt and recover", () => {
-    const s = fresh(), run = startRun(s, { mode: "line", now: NOW }); expect(run.mate).toBeUndefined(); stop(run, () => {}, { rescued: 2 }); stop(run, () => {}, { rescued: 2, cleared: false }); const h = bank(s, run); expect(h.people).toHaveLength(2); expect(s.people.map((p) => p.id)).toEqual([1, 2]); expect(s.people[0].trade).not.toBe(s.people[1].trade);
-    expect(change(s, "mate", 9)).not.toBe(""); expect(change(s, "mate", 1)).toBe(""); const r2 = startRun(s, { mode: "line", now: NOW }); expect(pickOffer(r2, 0).mate!.id).toBe(1); r2.current = null; r2.picked = [];
-    stop(r2); stop(r2, () => {}, { mateDown: true }); expect(configFor(r2, r2.offers[0]).mate).toBeUndefined(); rideHome(r2); const h2 = bank(s, r2); expect(h2.mate!.person).toMatchObject({ id: 1, hurt: true, rides: 1, xp: 2 }); expect(change(s, "mate", 1)).toMatch(/hurt/);
-    const r3 = startRun(s, { mode: "single", now: NOW }); expect(r3.mate).toBeUndefined(); stop(r3); bank(s, r3); expect(s.people[0].hurt).toBe(false); expect(startRun(s, { mode: "single", now: NOW }).mate!.id).toBe(1);
-    for (let i = 0; i < 12; i++) { const r = startRun(s, { mode: "single", now: NOW }); stop(r, () => {}, { rescued: 2 }); bank(s, r); } expect(s.people).toHaveLength(PEOPLE_ROOM); expect(new Set(s.people.map((p) => p.trade)).size).toBe(5); expect(s.people[0].lv).toBeGreaterThan(1); { const q = loadSave(JSON.stringify(s))!; expect([q.people, q.mate, q.nextPerson, q.junk, q.items]).toEqual([s.people, s.mate, s.nextPerson, s.junk, s.items]); }
+    const s = fresh(), run = startRun(s, { mode: "line", now: NOW }); expect(run.crew).toBeUndefined(); stop(run, () => {}, { rescued: 2 }); stop(run, () => {}, { rescued: 2, cleared: false }); const h = bank(s, run); expect(h.people).toHaveLength(2); expect(s.people.map((p) => p.id)).toEqual([1, 2]); expect(s.people[0].trade).not.toBe(s.people[1].trade);
+    expect(change(s, "mate", 9)).not.toBe(""); expect(change(s, "mate", 1)).toBe(""); const r2 = startRun(s, { mode: "line", now: NOW }); expect(pickOffer(r2, 0).crew!.map((m) => m.id)).toEqual([1]); r2.current = null; r2.picked = [];
+    stop(r2); stop(r2, () => {}, { crewDown: [1] }); expect(configFor(r2, r2.offers[0]).crew).toBeUndefined(); rideHome(r2); const h2 = bank(s, r2); expect(h2.crew[0].person).toMatchObject({ id: 1, hurt: true, rides: 1, xp: 2 }); expect(change(s, "mate", 1)).toMatch(/hurt/);
+    const r3 = startRun(s, { mode: "single", now: NOW }); expect(r3.crew).toBeUndefined(); stop(r3); bank(s, r3); expect(s.people[0].hurt).toBe(false); expect(startRun(s, { mode: "single", now: NOW }).crew![0].id).toBe(1);
+    for (let i = 0; i < 12; i++) { const r = startRun(s, { mode: "single", now: NOW }); stop(r, () => {}, { rescued: 2 }); bank(s, r); } expect(s.people).toHaveLength(PEOPLE_ROOM); expect(new Set(s.people.map((p) => p.trade)).size).toBe(5); expect(s.people[0].lv).toBeGreaterThan(1); { const q = loadSave(JSON.stringify(s))!; expect([q.people, q.crew, q.nextPerson, q.junk, q.items]).toEqual([s.people, s.crew, s.nextPerson, s.junk, s.items]); }
   });
-  const cfg = (trade: TradeId | null, seed = 5) => setup(seed, "power", [], { ringer: "mara", weapons: ["repeater", "crossbow"], ...(trade ? { mate: { id: 1, name: "Ada", look: "survivor_a", trade, lv: 5 } } : {}) }, 4, "oldtown");
+  const cfg = (trade: TradeId | null, seed = 5) => setup(seed, "power", [], { ringer: "mara", weapons: ["repeater", "crossbow"], ...(trade ? { crew: [{ id: 1, name: "Ada", look: "survivor_a", trade, lv: 5 }] } : {}) }, 4, "oldtown");
   it("follow, keep still streets asleep, and are found again by the record", () => {
     for (const t of TRADE_IDS) { const live = playLive(cfg(t), 1, 60, 60), again = playLive(cfg(t), 1, 60, 60); expect(live.hash).toBe(again.hash); expect(JSON.stringify(live.result)).toBe(JSON.stringify(again.result)); }
-    const quiet = (t: TradeId | null, seed = 5) => { const s = new Sim(cfg(t, seed)); let near = 0; for (let i = 0; i < 360; i++) { s.step({ dir: 0, mag: i < 120 ? 1 : 0, b: 32, aim: 0, dist: 0, pick: 0 }); near = Math.max(near, s.mate ? Math.hypot(s.mate.x - s.x, s.mate.y - s.y) : 0); } return { heard: s.noiseSum - s.takedowns * 2.5 /* a takedown rustles */, awake: s.foes.filter((f) => f.st === 3).length, near }; };
+    const quiet = (t: TradeId | null, seed = 5) => { const s = new Sim(cfg(t, seed)); let near = 0; for (let i = 0; i < 360; i++) { s.step({ dir: 0, mag: i < 120 ? 1 : 0, b: 32, aim: 0, dist: 0, pick: 0 }); near = Math.max(near, s.crew[0] ? Math.hypot(s.crew[0].x - s.x, s.crew[0].y - s.y) : 0); } return { heard: s.noiseSum - s.takedowns * 2.5 /* a takedown rustles */, awake: s.foes.filter((f) => f.st === 3).length, near }; };
     // one street alone is luck: whoever wanders by may wake. Over four, company wakes no more than one extra each
     const S = [5, 6, 7, 8], a = S.map((n) => quiet(null, n)), woke = (l: { awake: number }[]) => l.reduce((x, y) => x + y.awake, 0); for (const t of TRADE_IDS) { const b = S.map((n) => quiet(t, n)); b.forEach((q, i) => { expect(q.heard).toBeCloseTo(a[i].heard, 6); expect(q.near).toBeLessThan(6); }); expect(woke(b), t).toBeLessThanOrEqual(woke(a) + 4); }
   });
@@ -123,22 +123,22 @@ describe("people", () => {
     const gun = at("gunner"); (gun as any).addFoe("slab", gun.x + 5, gun.y, 3); gun.hp = gun.maxHp = 1e6; expect(run(gun, 8)).toContain("allyfire");
     const bell = at("bellhop"); bell.hp = bell.maxHp = 1e6; for (let i = 0; i < 8; i++) (bell as any).addFoe("drifter", bell.x + 3 + (i % 3) * 0.6, bell.y - 1 + i * 0.3, 3); expect(run(bell, 8)).toContain("matebell");
     const haul = at("hauler"); haul.kit.parts = Array(6).fill("saw"); for (let i = 0; i < 6; i++) haul.dropPart(haul.x, haul.y, "glue"); run(haul, 3, () => { haul.foes.length = 0; }); expect(haul.kit.sack!.parts).toEqual(["glue", "glue", "glue", "glue"]); expect(haul.kit.parts).toHaveLength(6);
-    haul.mate!.hp = 0; run(haul, 0.2); expect(haul.kit.sack).toBeUndefined(); expect(haul.picks.filter((q) => q.part === "glue").length).toBeGreaterThan(3); expect(haul.result().mateDown).toBe(true);
+    haul.crew[0].hp = 0; run(haul, 0.2); expect(haul.kit.sack).toBeUndefined(); expect(haul.picks.filter((q) => q.part === "glue").length).toBeGreaterThan(3); expect(haul.result().crewDown).toEqual([1]);
   });
   it("a hauler's load comes home", () => { const s = with1("hauler"), run = startRun(s, { mode: "single", now: NOW }); stop(run, (k) => { k.sack = { parts: ["glue"], guns: [saw()] }; }); const h = bank(s, run); expect(h.guns).toHaveLength(1); expect(s.junk).toEqual(["glue"]); });
 });
 
 describe("old saves and old rides", () => {
   it("load, and broken welds and people do no harm", () => {
-    const o = JSON.parse(JSON.stringify(fresh())); for (const k of ["junk", "bench", "people", "mate", "nextPerson"]) delete o[k]; const s = loadSave(JSON.stringify(o))!; expect([s.junk, s.people, s.mate, s.nextPerson]).toEqual([[], [], null, 1]);
+    const o = JSON.parse(JSON.stringify(fresh())); for (const k of ["junk", "bench", "people", "crew", "nextPerson"]) delete o[k]; const s = loadSave(JSON.stringify(o))!; expect([s.junk, s.people, s.crew, s.nextPerson]).toEqual([[], [], [], 1]);
     o.items[0].weld = { b: "nothing", parts: ["saw", 7, "x", "saw", "saw", "saw"] }; o.items[2].weld = { b: null, parts: ["saw"] }; o.junk = ["saw", null, "zz"]; o.people = [null, { id: 1 }, { id: 2, trade: "medic", lv: 99 }]; o.mate = 1;
-    const b = loadSave(JSON.stringify(o))!; expect(b.items[0].weld).toEqual({ b: null, parts: ["saw", "saw", "saw"] }); expect(b.items[2].weld).toBeUndefined(); expect(b.junk).toEqual(["saw"]); expect(b.people).toHaveLength(1); expect(b.people[0].lv).toBe(10); expect(b.mate).toBeNull();
+    const b = loadSave(JSON.stringify(o))!; expect(b.items[0].weld).toEqual({ b: null, parts: ["saw", "saw", "saw"] }); expect(b.items[2].weld).toBeUndefined(); expect(b.junk).toEqual(["saw"]); expect(b.people).toHaveLength(1); expect(b.people[0].lv).toBe(10); expect(b.crew).toEqual([]);
   });
   it("a ride saved half way before guns came home still pays, and never copies your own", () => {
     const s = fresh(), run = startRun(s, { mode: "single", now: NOW }); delete run.took; delete run.kit; stop(run, (k) => { k.guns.push(saw()); }); const h = bank(s, JSON.parse(JSON.stringify(run))); expect(h.guns.map((g) => g.name)).toEqual(["Tin Bouncing Sawcaster"]); expect(s.items.filter((i) => i.kind === "nailer" && i.found)).toEqual([]);
   });
   it("an honest save moves online whole", () => {
-    const s = fresh(); s.created = NOW - 864e5; for (let i = 0; i < 6; i++) { const run = startRun(s, { mode: "line", now: NOW }); while (!run.over) stop(run, (k) => { if (run.stop === 0) { k.guns = [saw()]; k.parts = ["glue"]; } }, { rescued: 1 }); bank(s, run); } s.mate = 1; expect(change(s, "weldHome", 1, "part:0")).toBe("");
+    const s = fresh(); s.created = NOW - 864e5; for (let i = 0; i < 6; i++) { const run = startRun(s, { mode: "line", now: NOW }); while (!run.over) stop(run, (k) => { if (run.stop === 0) { k.guns = [saw()]; k.parts = ["glue"]; } }, { rescued: 1 }); bank(s, run); } s.crew = [1]; expect(change(s, "weldHome", 1, "part:0")).toBe("");
     const m = moveSave(s, newSave(5, "New"), NOW)!; expect(m.trimmed).toBe(false); expect(m.save.items.filter((i) => i.weld).length).toBe(7); expect(m.save.junk).toEqual(s.junk); expect(m.save.people.map((p) => p.lv)).toEqual(s.people.map((p) => p.lv));
   });
 });

@@ -2,6 +2,7 @@
 import "./drain";
 import { bytes } from "./bytes";
 import * as THREE from "three";
+import { LOOK_IDS } from "../core/people";
 import { dressAs, wearKey, type Wear } from "./dress";
 import type { Pad } from "./padded";
 import { lordCloth, setOf, type LordSet } from "./lordmat";
@@ -44,7 +45,7 @@ export interface AddOpts {
   wear?: string;
   /** padded clothes over whatever they wear, Ringers only */
   pad?: Pad;
-  /** what someone who rides along does: survivor_a and survivor_b carry the things of that trade */
+  /** what someone who rides along does: townspeople carry the things of that trade */
   trade?: string;
   /** posed by rig() in this row, not by the clip */
   posed?: number;
@@ -257,10 +258,10 @@ export interface CrowdOptions {
   few?: string[];
 }
 const RINGERS = ["mara", "wren", "odell", "ash", "juno", "bram", "tilda", "hollis", "vesper", "cass"];
-const FEW = [...RINGERS, "button", "survivor_a", "survivor_b", "sexton", "haulback", "choir", "lamplighter", "marked", "dog", ...["postmaster", "carousel", "ridehorse", "diver", "understudy", "signalman", "hush"]];
+const FEW = [...RINGERS, "button", ...LOOK_IDS, "sexton", "haulback", "choir", "lamplighter", "marked", "dog", ...["postmaster", "carousel", "ridehorse", "diver", "understudy", "signalman", "hush"]];
 /** late bosses whose meshes have parts that come and go */
 const STAGED = new Set(["postmaster", "diver", "understudy", "signalman", "hush", "carousel", "ridehorse"]);
-const WARM = new Set([...RINGERS, "button", "survivor_a", "survivor_b", "dog"]);
+const WARM = new Set<string>([...RINGERS, "button", ...LOOK_IDS, "dog"]);
 
 export class Crowd {
   baked: Baked; private batches = new Map<string, Batch>(); private order: Batch[] = [];

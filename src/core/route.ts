@@ -1,10 +1,10 @@
 /** Runs: which zones are offered, what each is worth, and what comes home. Deterministic from the seed. */
-import { climb } from "./climb";
+import { climb, crewed } from "./climb";
 import { bossAt, JOB_AT, LINES, lineOf, RULE_AT } from "./lines";
 import { payMarks, type Won } from "./marks";
 import { copyKit, gunOf, gunsIn, junkIn, nameOf, newKit, plain, sameGun, unsaved, type Build, type Kit, type PartId } from "./parts";
 import { verdict } from "./compare";
-import { newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
+import { lookOf, newPerson, PEOPLE_ROOM, teach, type Mate, type Person } from "./people";
 import { FLAT_STATS, type Stats, type ZoneConfig, type ZoneResult } from "./contract";
 import { GADGETS, BELL_IDS, BIOMES, GADGET_IDS, MIXES, RINGERS, RINGER_IDS, ROUTE_JOBS, RULE_IDS, WEAPON_IDS, type BellId, type BiomeId, type GadgetId, type JobId, type RingerId, type RuleId, type WeaponId } from "./data";
 import type { ZoneSpec } from "./gen/zone";
@@ -14,7 +14,7 @@ import { payRanks, type PowerRank } from "./ranks";
 import { addPoints, payEarned, ridePoints } from "./looks";
 import { Rng, hashStr } from "./rng";
 import { buildOf, isTool, itemName, levelCap, makeDrop, SET_IDS, setBuild, SLOT_IDS, tierOfLine, slotName, type Item, type SlotId } from "./gear";
-import { bellPool, bronzeAt, capStats, computeStats, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, JUNK_ROOM, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
+import { askAlong, bellPool, bronzeAt, capStats, computeStats, crewOf, findRerolls, foeDmg, foeHp, gadgetPool, item, levelFromXp, NO_HALL, JUNK_ROOM, payFactor, power, POWER_ONE, powerOf, rankFromXp, recommendedPower, routeCards, stopHeal, storeJunk, weaponPool, workContracts, yieldAt, zoneXp, type ContractDef, type DirectorMemory, type HallBonus, type Save } from "./meta";
 import { nextRider, usedTrial, welcome } from "./ringers";
 import { packRun, type SupplyId } from "./shop";
 import { isMode, junkChoice, MODES, modePay, modesOf, noteLine, type ModeId, type ModePay } from "./modes";
@@ -31,7 +31,7 @@ export interface Run {
   stop: number; stops: number;
   ringer: RingerId; /** the one free ride with a sold Ringer */ trial?: true; stats: Stats; power: number; pool: WeaponId[]; heal: number; cards: number;
   /** carried between stops */
-  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** what was carried when the last finished stop ended: this comes home whatever happens */ safe?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along, and whether they were hurt on the way */ mate?: Mate; mateDown?: boolean;
+  weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null; finds: string[]; lv: number; xp: number; rerolls: number; hp: number; /** what is welded to what, and the bag */ kit?: Kit; /** what was carried when the last finished stop ended: this comes home whatever happens */ safe?: Kit; /** guns from home as they left it. Missing in rides from before guns came home */ took?: Build[]; /** who rides along */ crew?: Mate[]; /** who of them was hurt on this ride, by id */ crewDown?: number[]; /** finished stops each one rode, by id */ crewStops?: Record<number, number>;
   /** who set out, once someone else took over */ first?: { ringer: RingerId; power: number }; /** changes of Ringer between stops: from which stop on, who, and what they are worth */ moves?: { at: number; ringer: RingerId; stats: Stats; power: number }[];
   equal: boolean; board: string | null; key: string;
   memory: DirectorMemory; offers: Offer[]; picked: number[];
@@ -186,14 +186,14 @@ export function startRun(save: Save, o: StartOptions): Run {
   let ringer = guest ?? save.ringer, weapons = [o.weapon ?? (t1?.kind as WeaponId) ?? RINGERS[ringer].weapon, (t2?.kind as WeaponId) ?? "crossbow"] as WeaponId[];
   // guns from home come as they are, welds and all, two of a kind too. What fills an empty hand is a loaner
   const took: Build[] = [], hand = (t: Item | null, w: WeaponId): Build => { if (!t || t.kind !== w) return { ...plain(w), own: 0 }; took.push(buildOf(t)); return buildOf(t); };
-  const hands: Build[] = [hand(t1, weapons[0]), hand(t2, weapons[1])], pal0 = save.people.find((p) => p.id === save.mate && !p.hurt);
+  const hands: Build[] = [hand(t1, weapons[0]), hand(t2, weapons[1])], ask = crewOf(save);
   if (weapons[0] === weapons[1] && took.length < 2) { const i = hands[1].own && !o.weapon ? 0 : 1; if (hands[i].own) took.pop(); weapons[i] = weaponPool(save).find((w) => w !== weapons[1 - i]) ?? "crossbow"; hands[i] = { ...plain(weapons[i]), own: 0 }; }
-  let pal = pal0, bell = (b?.kind as BellId) ?? "hand", gadget: GadgetId | null = save.gadget, pool = weaponPool(save), rerolls = findRerolls(save), memory: DirectorMemory = JSON.parse(JSON.stringify(save.director));
+  let along = ask, bell = (b?.kind as BellId) ?? "hand", gadget: GadgetId | null = save.gadget, pool = weaponPool(save), rerolls = findRerolls(save), memory: DirectorMemory = JSON.parse(JSON.stringify(save.director));
   switch (o.mode) {
     case "line": stops = 4; level = Math.min(level, 30, save.lineOpen); break;
     case "deep": stops = 4; level = 30 + Math.max(1, (o.level ?? 31) - 30); board = "deep"; key = br; break;
     case "single": level = Math.min(level, 30, save.lineOpen); break;
-    case "junk": case "watch": case "cavein": case "quiet": case "bosses": level = sideLevel(save, pw); key = day; if (o.mode === "quiet") pal = undefined; break; // nobody shoots on a quiet round
+    case "junk": case "watch": case "cavein": case "quiet": case "bosses": level = sideLevel(save, pw); key = day; if (o.mode === "quiet") along = []; break; // nobody shoots on a quiet round
     case "daily": seed = hashStr("daily|" + day); level = 6 + (seed % 5); key = day; board = "daily"; cards = 1; break;
     case "weekly": seed = hashStr("weekly|" + week); level = 9 + (seed % 5); stops = 4; key = week; board = "weekly"; cards = 1; break;
     case "night": seed = hashStr(`night|${week}|${br}`); level = BRACKETS[br].level; key = `${week}|${br}`; board = "night"; memory = emptyMemory(); break;
@@ -215,7 +215,7 @@ export function startRun(save: Save, o: StartOptions): Run {
     weapons, bell, gadget, finds: [], lv: 0, xp: 0, rerolls, hp: 1, equal, board, key, memory, offers: [], picked: [], played: [], current: null, over: "",
     extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
   };
-  if (!equal) { run.kit = { ...newKit([]), builds: hands }; run.took = took; if (pal) run.mate = { id: pal.id, name: pal.name, look: pal.look, trade: pal.trade, lv: pal.lv }; }
+  if (!equal) { run.kit = { ...newKit([]), builds: hands }; run.took = took; if (along.length) run.crew = along.map(mateIn); }
   if (o.mode === "line") { const m = modesOf(save); if (m.line === level && m.falls >= 2) run.help = Math.min(2, m.falls - 1); }
   if (guest) run.trial = true; if (o.mode === "line") packRun(run, save.shop.kit);
   run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
@@ -223,6 +223,7 @@ export function startRun(save: Save, o: StartOptions): Run {
 }
 /** Runs kept from before Power was ten times larger: lifts their Power numbers once, in place. */
 export function liftRun(run: Run): Run {
+  const o = run as Run & { mate?: Mate; mateDown?: boolean }; if (o.mate) { run.crew = [{ ...o.mate, look: lookOf(o.mate.name, o.mate.id) }]; if (o.mateDown) run.crewDown = [o.mate.id]; run.crewStops = { [o.mate.id]: run.played.filter((p) => p.result.cleared).length }; delete o.mate; delete o.mateDown; }
   if (run.ps === 10) return run;
   const up = (o: Offer | null) => { if (o) o.rec *= 10; };
   run.power *= 10; run.offers.forEach(up); run.played.forEach((p) => up(p.offer)); up(run.current); run.ps = 10;
@@ -233,6 +234,17 @@ export function rerollRoute(run: Run, allowed: number): boolean {
   if (run.equal || run.current || run.routeRerolls >= allowed || run.offers.length < 2) return false;
   run.routeRerolls++; run.offers = makeOffers(run);
   return true;
+}
+const mateIn = (p: Person): Mate => ({ id: p.id, name: p.name, look: p.look, trade: p.trade, lv: p.lv });
+/** Who gets off at the next stop: the crew, less whoever is hurt. Nobody on equal-kit boards. */
+export const crewNow = (run: Run): Mate[] => (run.equal ? [] : (run.crew ?? []).filter((m) => !run.crewDown?.includes(m.id)));
+/** Between stops people can get on and off, on any ride that takes a crew at all. */
+export const canCrew = (run: Run): boolean => !run.equal && run.mode !== "quiet" && !run.current && !run.over && run.stop > 0;
+/** Swaps the crew between stops: id gets on, -id gets off, 0 clears it. Whoever was hurt on this ride waits on the tram. Home remembers the choice. Returns why not, or "". */
+export function swapCrew(run: Run, save: Save, id: number): string {
+  if (!canCrew(run)) return "Nobody can get on or off now"; if (id > 0 && run.crewDown?.includes(id)) return `${save.people.find((p) => p.id === id)?.name ?? "They"} is hurt and waits on the tram`;
+  for (const q of run.crewDown ?? []) if (id > 0) save.crew = save.crew.filter((x) => x !== q); const why = askAlong(save, id); if (why) return why;
+  run.crew = [...(run.crew ?? []).filter((m) => run.crewDown?.includes(m.id)), ...crewOf(save).filter((p) => !run.crewDown?.includes(p.id)).map(mateIn)]; return "";
 }
 /** Between stops anyone at the depot can take over. Never on equal-kit boards, on a free ride with someone, or where there is only one stop. */
 export const canSwitch = (run: Run): boolean => !run.equal && !run.trial && !run.current && !run.over && run.stops > 1;
@@ -265,9 +277,10 @@ export function pickOffer(run: Run, i: number): ZoneConfig {
 export function configFor(run: Run, o: Offer): ZoneConfig {
   const k = run.stops > 1 ? STOP_K[Math.min(3, run.stop)] : 1;
   const flat = run.equal ? 1 + 0.12 * run.stop : 0; // equal-kit runs use fixed strength
+  const with_ = crewNow(run), tough = crewed(run.level, with_.length);
   return {
-    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.took && !run.equal ? { keeps: true } : {}), ...(run.mate && !run.mateDown && !run.equal ? { mate: { ...run.mate } } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
-    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k, foeDmg: run.equal ? flat : foeDmg(run.level) * k, ranked: run.board !== null, pool: [...run.pool], ...(run.help && !run.stop ? { help: run.help } : {}),
+    spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.took && !run.equal ? { keeps: true } : {}), ...(with_.length ? { crew: with_.map((m) => ({ ...m })) } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
+    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k * tough.hp, foeDmg: run.equal ? flat : foeDmg(run.level) * k * tough.dmg, ranked: run.board !== null, pool: [...run.pool], ...(run.help && !run.stop ? { help: run.help } : {}),
   };
 }
 /** Folds a finished zone into the run. Sets run.over when the run ends. */
@@ -276,7 +289,7 @@ export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
   run.played.push({ offer: run.current, result: r, inputs });
   remember(run.memory, run.current.spec);
   run.current = null;
-  run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); if (r.mateDown) run.mateDown = true; run.bell = r.bell; run.gadget = r.gadget;
+  run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); if (r.crewDown?.length) run.crewDown = [...new Set([...(run.crewDown ?? []), ...r.crewDown])]; for (const m of crewNow(run)) (run.crewStops ??= {})[m.id] = (run.crewStops[m.id] ?? 0) + (r.cleared ? 1 : 0); for (const id of r.crewDown ?? []) (run.crewStops ??= {})[id] = (run.crewStops[id] ?? 0) + (r.cleared ? 1 : 0); run.bell = r.bell; run.gadget = r.gadget;
   if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
   run.stop++; if (run.kit) run.safe = copyKit(run.kit);
   run.hp = Math.min(1, r.hp + run.heal * run.stats.heal * (run.equal ? 1 : climb(run.level).mend));
@@ -300,7 +313,7 @@ export interface Haul {
   /** Power ranks reached and paid by this run */ ranks: PowerRank[]; /** new stamps waiting in the field book after this run */ stamps: number;
   /** guns found on the ride that are yours now, and your own that came back changed */ guns: { item: Item; name: string; isNew: boolean; better: boolean }[];
   /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number }; /** pieces of junk the box at home had no room for, sold: their scrap is counted above */ sold?: number; /** people who got on the tram and found every bed taken */ noBed?: number;
-  /** the one who rode along, after the ride */ mate: { person: Person; up: boolean } | null;
+  /** those who rode along, after the ride */ crew: { person: Person; up: boolean }[];
   contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; /** marks of a line earned on this ride */ won?: Won; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
 /** Guns and junk after a ride. What was carried at the end of a finished stop comes home for good. A fall or an early end costs only what was found or welded since. */
@@ -339,10 +352,9 @@ function useUp(save: Save, it: Item, two: Item): void {
 }
 /** Survivors who got on the tram stay at the depot while there are beds. Whoever rode along learns from it, or rests if they were hurt. */
 function keepPeople(save: Save, run: Run, h: Haul): void {
-  run.played.forEach((p, i) => { if (!p.result.cleared) return; const g = new Rng(run.seed, "people" + i); for (let k = 0; k < p.result.rescued; k++) { if (save.people.length >= PEOPLE_ROOM) { h.noBed = (h.noBed ?? 0) + 1; continue; } const q = newPerson(g, save.nextPerson++, run.equal ? Math.min(30, save.lineOpen) : run.level, save.people); save.people.push(q); h.people.push(q); } });
-  for (const p of save.people) if (p.id !== run.mate?.id) p.hurt = false;
-  const p = run.mate && save.people.find((q) => q.id === run.mate!.id); if (!p) return;
-  p.rides++; p.hurt = !!run.mateDown; h.mate = { person: p, up: teach(p, run.played.filter((q) => q.result.cleared).length) };
+  run.played.forEach((p, i) => { if (!p.result.cleared) return; const g = new Rng(run.seed, "people" + i); for (let k = 0; k < p.result.rescued; k++) { const face = p.result.met?.[k]; if (save.people.length >= PEOPLE_ROOM) { h.noBed = (h.noBed ?? 0) + 1; continue; } const q = newPerson(g, save.nextPerson++, run.equal ? Math.min(30, save.lineOpen) : run.level, save.people, face); save.people.push(q); h.people.push(q); } });
+  const down = run.crewDown ?? [], rode = new Set([...Object.keys(run.crewStops ?? {}).map(Number), ...down]);
+  for (const p of save.people) { p.hurt = down.includes(p.id); if (!rode.has(p.id)) continue; p.rides++; h.crew.push({ person: p, up: teach(p, run.crewStops?.[p.id] ?? 0) }); }
 }
 /** What a side ride pays on top of what was picked up. */
 function paySide(save: Save, run: Run, h: Haul): void {
@@ -361,7 +373,7 @@ const SIDE_BRONZE = 4;
 export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   if (!run.over) throw new Error("the run is still going");
   const p0 = power(save, hall), l0 = levelFromXp(save.ringerXp[run.equal ? save.ringer : run.ringer]).lv, r0 = rankFromXp(save.totalXp).rank;
-  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], guns: [], junk: [], people: [], lost: { guns: [], junk: 0 }, mate: null, stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false, season: addPoints(save, ridePoints(run.played.filter((p) => p.result.cleared).length, run.stops, run.over === "cleared")) };
+  const h: Haul = { power: { before: p0, after: p0 }, xp: 0, level: { before: l0, after: l0 }, rank: { before: r0, after: r0 }, scrap: 0, bronze: 0, meds: 0, cores: 0, marks: 0, rescued: 0, items: [], pity: save.pity, ranks: [], guns: [], junk: [], people: [], lost: { guns: [], junk: 0 }, crew: [], stamps: -stampsDue(save), contracts: [], opened: [], score: runScore(run), best: false, season: addPoints(save, ridePoints(run.played.filter((p) => p.result.cleared).length, run.stops, run.over === "cleared")) };
   // equal-kit runs pay a set amount for the player's own line, so ranked play never falls behind
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
   const f = run.equal ? 1 : payFactor(ridePower(run), recommendedPower(run.level));

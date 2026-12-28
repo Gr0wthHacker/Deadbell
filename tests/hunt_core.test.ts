@@ -41,7 +41,7 @@ describe("on the bench", () => {
 });
 describe("off the ground", () => {
   it("a hauler takes the gun of a pair and the other one is shut, not both", () => {
-    const s = street({ guns: [plain("burner"), plain("thumper")] }); s.mate = { id: 999, k: "survivor_a", x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: 90, max: 90, found: true, safe: false, dead: false, cd: 3, sp: 0, hurtT: 9, mate: "hauler", lv: 1, name: "Ada" }; s.kit.sack = { parts: [], guns: [] };
+    const s = street({ guns: [plain("burner"), plain("thumper")] }); s.crew = [{ pid: 1, id: 999, k: "survivor_a", x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: 90, max: 90, found: true, safe: false, dead: false, cd: 3, sp: 0, hurtT: 9, mate: "hauler", lv: 1, name: "Ada" }]; s.kit.sack = { parts: [], guns: [] };
     lay(s, { gun: plain("repeater"), two: 500 }); lay(s, { part: "dice", two: 500, x: s.x + 1.7 }); calm(s, 2); const ev = calm(s, 1, act(7, 255)); expect(s.kit.sack.guns).toHaveLength(1); expect(s.picks).toEqual([]); expect(ev.map((e) => e.t)).toEqual(expect.arrayContaining(["shut", "stowed"]));
   });
   it("two guns on the ground can't trade places in the bag, and nothing breaks", () => {
@@ -52,7 +52,7 @@ describe("off the ground", () => {
 describe("a choice or a trade with a full bag", () => {
   const full = () => ({ guns: [plain("burner"), plain("thumper")] });
   it("says which gun was put down", () => { const s = street(full()); s.draft = [{ kind: "weapon", id: "repeater" }]; const ev = calm(s, 1, act(1)); expect(ev.find((e) => e.t === "leftgun")?.k).toBe(gunOf(plain("nailer")).name); expect(s.kit.builds[0].a).toBe("repeater"); expect(s.picks.map((q) => q.gun?.a)).toEqual(["nailer"]); });
-  it("gives a hauler the gun first", () => { const s = street(full()); s.kit.sack = { parts: [], guns: [] }; s.draft = [{ kind: "weapon", id: "repeater" }]; const ev = calm(s, 1, act(1)); expect(ev.map((e) => e.t)).toContain("stowed"); expect(s.kit.builds.map((b) => b.a)).toEqual(["nailer", "crossbow"]); expect(s.kit.sack!.guns.map((b) => b.a)).toEqual(["repeater"]); });
+  it("gives a hauler the gun first", () => { const s = street(full()); s.crew = [{ pid: 1, id: 999, k: "survivor_a", x: s.x, y: s.y, px: s.x, py: s.y, face: 0, hp: 90, max: 90, found: true, safe: false, dead: false, cd: 3, sp: 0, hurtT: 9, mate: "hauler", lv: 1, name: "Ada" }]; s.kit.sack = { parts: [], guns: [] }; s.draft = [{ kind: "weapon", id: "repeater" }]; const ev = calm(s, 1, act(1)); expect(ev.map((e) => e.t)).toContain("stowed"); expect(s.kit.builds.map((b) => b.a)).toEqual(["nailer", "crossbow"]); expect(s.kit.sack!.guns.map((b) => b.a)).toEqual(["repeater"]); });
   it("offers no gun on the step of the tram, where the old one would stay behind", () => {
     let seen = 0; for (let k = 0; k < 60; k++) for (const tram of [false, true]) { const s = street(full(), { pool: ["repeater", "sawcaster"] }); s.rng = new Rng(k, "draft"); s.tramHere = tram; (s as any).offer(); const gun = s.draft!.some((o) => o.kind === "weapon"); if (tram) expect(gun).toBe(false); else seen += +gun; } expect(seen).toBeGreaterThan(3);
   });
@@ -101,7 +101,7 @@ describe("coming home", () => {
 });
 
 describe("a save", () => {
-  const rich = (): Save => { const s = fresh(), run = single(s); stop(run, (k) => { k.parts.push("saw", "dice"); k.guns.push({ ...plain("thumper"), parts: ["nails"] }); }); bank(s, run); s.people.push(newPerson(new Rng(3, "p"), 1, 4, [])); s.nextPerson = 2; s.mate = 1; s.lineOpen = 12; s.scrap = 900; return s; };
+  const rich = (): Save => { const s = fresh(), run = single(s); stop(run, (k) => { k.parts.push("saw", "dice"); k.guns.push({ ...plain("thumper"), parts: ["nails"] }); }); bank(s, run); s.people.push(newPerson(new Rng(3, "p"), 1, 4, [])); s.nextPerson = 2; s.crew = [1]; s.lineOpen = 12; s.scrap = 900; return s; };
   it("reads back as it was written", () => { const s = loadSave(JSON.stringify(rich()))!; expect(JSON.parse(JSON.stringify(importSave(exportSave(s))))).toEqual(JSON.parse(JSON.stringify(s))); });
   it("with any field missing still loads, rides, and keeps its guns and junk", () => {
     const o = JSON.parse(JSON.stringify(rich())); for (const k of Object.keys(o)) { if (["v", "id"].includes(k)) continue; const c = { ...o }; delete c[k]; const s = loadSave(JSON.stringify(c)); expect(s, k).not.toBeNull(); if (k !== "items") expect(s!.items, k).toHaveLength(o.items.length); if (k !== "junk") expect(s!.junk, k).toEqual(o.junk); if (k !== "people") expect(s!.people, k).toHaveLength(1); const r = single(s!); expect(r.offers.length, k).toBeGreaterThan(0); expect(JSON.stringify(s), k).not.toContain("null,null"); }
