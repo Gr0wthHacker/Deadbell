@@ -73,9 +73,9 @@ describe("gear", () => {
 const PEOPLE = [{ id: 1, name: "Ivo", look: "survivor_a", trade: "gunner", lv: 2, xp: 1, rides: 3, hurt: false, line: 2 }, { id: 2, name: "Celia", look: "survivor_b", trade: "medic", lv: 1, xp: 0, rides: 0, hurt: true, line: 3 }] as Save["people"];
 describe("people", () => {
   it("lists everyone, says who is hurt, and takes one along or nobody", async () => {
-    app.go("people"); expect(root.textContent).toContain("The beds are empty"); app.save.people = structuredClone(PEOPLE); app.go("people"); expect(btn(/^Celia, medic.*Hurt/).disabled).toBe(true); await click(/^Ivo, gunner, level 2/); expect(app.save.crew).toEqual([1]); expect(btn(/^Ivo/).getAttribute("aria-pressed")).toBe("true");
-    app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("Ivo, gunner, rides with you"); app.go("lines"); expect(root.querySelector(".dock .matechip")).not.toBeNull(); const r = startRun(app.save, { mode: "line", level: 1, now: 0 }); mountRoute(root, app, r, () => {}, () => {}); expect(root.querySelector(".withyou")!.textContent).toContain("Ivo rides with you");
-    app.go("people"); await click(/Ride alone/); expect(app.save.crew).toEqual([]); app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("You ride alone"); app.go("depot"); await click(/^People at the depot/); expect(app.at).toBe("people");
+    app.go("people"); expect(root.textContent).toContain("The beds are empty"); app.save.people = structuredClone(PEOPLE); app.go("people"); expect(btn(/^Celia, medic.*Hurt/).disabled).toBe(true); await click(/^Ivo, gunner, level 2/); expect(app.save.crew).toEqual([1]); expect(btn(/^Ivo, gunner, level/).getAttribute("aria-pressed")).toBe("true");
+    app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("Ivo, gunner, rides with you"); app.go("lines"); expect(root.querySelector(".dock .matechip")).not.toBeNull(); const r = startRun(app.save, { mode: "line", level: 1, now: 0 }); mountRoute(root, app, r, () => {}, () => {}); expect(root.querySelector(".crewbar")!.textContent).toContain("IvoReady");
+    app.go("people"); await click(/^Everyone stays home/); expect(app.save.crew).toEqual([]); app.go("home"); expect(name(root.querySelector(".matechip")!)).toContain("You ride alone"); app.go("depot"); await click(/^People at the depot/); expect(app.at).toBe("people");
   });
 });
 

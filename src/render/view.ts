@@ -6,6 +6,7 @@ import type { Ev, FoeE, Sim } from "../core/sim";
 import { OWN, St } from "../core/sim";
 import { BELLS, DT, WEAPONS, type WeaponId } from "../core/data";
 import { bodyOf } from "./bodies";
+import { deepLight } from "./deepfx";
 import { FALLS, S as FLOOR } from "../core/gen/zone";
 import type { ClipName } from "./anim";
 import { Crowd, type AddOpts, type PeoplePack } from "./crowd";
@@ -461,6 +462,7 @@ export class View {
   private drawThings(s: Sim, al: number, x: number, z: number) {
     const T = this.t, fx = this.fx, G = this.glows; G.begin(); G.near.value.set(x, z); const L = (a: number, b: number) => a + (b - a) * al;
     if (this.lord.set) { let n = 0; for (const f of s.foes) if ((f.x - x) ** 2 + (f.y - z) ** 2 < 49) n++; this.lord.frame({ t: T, dt: this.step, x, z, yaw: this.pYaw, h: this.crowd.height(s.cfg.ringer), vx: s.vx, vz: s.vy, foes: n, dash: s.dashT > 0, off: s.over === "down" || this.toll.k === "wren" }); }
+    if (s.strange) deepLight(s, G, x, z, T, !this.flashOn);
     this.readable(s, al, x, z); this.late.frame(s, al, this.hands, x, z); for (const q of this.lits) { const k = (T - q.t) / q.T; if (k < 1) G.add(q.x, 0.075, q.y, q.r * (0.85 + 0.15 * k), q.col, q.a * (1 - k) * (1 - k), true); } if (this.toll.k === "odell") G.add(x, 0.07, z, 2.6, 0xffb820, 0.26 + 0.1 * Math.sin(T * 14), true);
     for (const h of s.haz) {
       if (h.k === "drum") { if (h.st < 2) { if (h.vx || h.vy) { this.d("drum", 40).add(h.x - h.vx * DT * (1 - al), 0.4, h.y - h.vy * DT * (1 - al), -Math.atan2(h.vy, h.vx), 1, 0, -h.t * 13); if (this.on(3)) fx.p(h.x, 0.15, h.y, 0, 0.6, 0, -0.2, 0x9a9080, 0.35, 0.2, 0.7, 0.5, 0); } else {

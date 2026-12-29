@@ -146,7 +146,7 @@ async function start(c: Ctx, p: Player, b: any, now: number): Promise<unknown> {
   }
   // campaign seeds come from the server, so a good zone cannot be picked by asking again and again on the phone
   const seed = randomBytes(4).readUInt32BE(0);
-  const run = startRun(p.save, { mode, level, now, seed, hall: m.hall, war, raid, extraRule: b.extraRule ?? null });
+  const run = startRun(p.save, { mode, level, now, seed, hall: m.hall, war, raid, pact: Number(b.pact) || 0 });
   // the ticket goes first and the try is counted after it, so a server that stops in between never takes a try and gives nothing
   if (!(await c.store.addTicket({ id, player: p.id, run, version: c.version, made: now, guild: m.g?.id ?? null }))) { const t = await c.store.ticket(id); if (t) return { ticket: id, run: t.run }; return no(409, "Busy. Try again"); }
   if (!same) try {

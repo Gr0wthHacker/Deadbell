@@ -1,12 +1,13 @@
 /** Looks: what is worn, what the store sells, and the season line. Nothing here changes a number in a fight, on a board or in Power.
  *  Shared by the game and the server, so what is owned and worn is checked in one place. */
 import { RINGER_IDS, type RingerId } from "./data";
+import { DEEP_MARKS, DEEP_TITLES } from "./deep";
 import type { Save } from "./meta";
 
 export type LookKind = "outfit" | "bell" | "tram" | "trail" | "plate" | "decor" | "title" | "pack" | "season" | "gun";
 export interface Look {
   id: string; kind: LookKind; name: string; line: string;
-  /** Lord gear: glowing runes, a moving cape, an entrance and a finish */ tier?: "lord"; /** the Lord set it belongs to */ set?: string; /** earned by riding, never sold: see EARN */ earn?: string;
+  /** Lord gear: glowing runes, a moving cape, an entrance and a finish */ tier?: "lord"; /** the Lord set it belongs to */ set?: string; /** earned by riding, never sold: see EARN */ earn?: string; /** earned the first time this depth of the Deep Line is finished, never sold */ deep?: number;
   /** outfits: who wears it. Without one it fits every Ringer */ ringer?: RingerId; /** outfits: a new color of the usual coat, not a new coat */ dye?: true;
   /** decor: the guild hall room it dresses */ room?: string;
   /** store price in US cents. Without one it comes only from the season line or the supporter pack */ cents?: number;
@@ -24,11 +25,12 @@ export const NIGHT_GOAL = 720;
 /** What earns the Lord sets that are never sold. */
 export const EARN: Record<string, { text: string; done: (s: Save) => boolean; /** how far along: done, of */ at?: (s: Save) => [number, number] }> = { line: { text: "Finish line 25", done: (s) => s.lineOpen > 25, at: (s) => [Math.min(25, s.lineOpen - 1), 25] }, night: { text: `Last ${NIGHT_GOAL / 60} minutes in the Long Night`, done: (s) => s.stats.bestNight >= NIGHT_GOAL, at: (s) => [Math.min(NIGHT_GOAL / 60, Math.floor(s.stats.bestNight / 60)), NIGHT_GOAL / 60] } };
 /** Hands over the Lord sets a save has earned by now, and says which are new. Called when a ride ends and when a save is read */
-export function payEarned(s: Save): string[] { const got: string[] = []; for (const set of LORDS) { const L = LOOKS.filter((l) => l.set === set && l.earn && EARN[l.earn].done(s)), fresh = L.filter((l) => !s.cosmetics.owned.includes(l.id)); if (fresh.length) got.push(set); for (const l of fresh) s.cosmetics.owned.push(l.id); } return got; }
+export function payEarned(s: Save): string[] { const got: string[] = []; for (const set of LORDS) { const L = LOOKS.filter((l) => l.set === set && l.earn && EARN[l.earn].done(s)), fresh = L.filter((l) => !s.cosmetics.owned.includes(l.id)); if (fresh.length) got.push(set); for (const l of fresh) s.cosmetics.owned.push(l.id); } for (const l of LOOKS) if (l.deep && s.deepest >= l.deep && !s.cosmetics.owned.includes(l.id)) s.cosmetics.owned.push(l.id); return got; }
 export const LORDS = ["ember", "tide", "thorn", "storm", "dawn", "hollow"] as const;
 /** What a look costs in scrap: 10,000 for Lord gear, 5,000 for the rest. 0: not sold for scrap. The supporter pack, the season line and people are not. */
 export const SCRAP_PRICE = { plain: 5000, lord: 10000 };
 export const scrapFor = (l: Look): number => (!l.cents || l.kind === "pack" || l.kind === "season" ? 0 : l.tier === "lord" ? SCRAP_PRICE.lord : SCRAP_PRICE.plain);
+const DEEP_PLATES: Record<number, [string, string]> = { 5: ["Platform enamel", "#2f6e6a"], 10: ["Depot brass", "#c9a04c"], 20: ["Slate and lamplight", "#333e4a"], 30: ["Off the map", "#0e2038"], 50: ["Bell metal", "#7a4a18"] };
 export const LOOKS: Look[] = [
   { id: "supporter", kind: "pack", name: "Supporter pack", line: "Four outfits, a title, a gold name plate and the soundtrack. Once, for good", cents: 499, tint: "#d99a4e" },
   { id: SEASON_ID, kind: "season", name: SEASON_NAME, line: "30 looks to ride for. Yours to finish at any time", cents: 499, tint: "#4fa394" },
@@ -66,6 +68,8 @@ export const LOOKS: Look[] = [
   plate("tin", "Tin plate", "Hammered flat", "#8a9494"), plate("chalk", "Chalkboard", "Written fresh each morning", "#2f4a40"), plate("ivy", "Ivy plate", "It grew there by itself", "#5f8a52"),
   title("keeper", "Lamp Keeper", "In the supporter pack"),
   title("m_haggler", "Haggler", "In the Night Market"), title("m_owl", "Night Owl", "In the Night Market"), title("m_vip", "Best Customer", "In the Night Market"), title("m_eater", "Swallower of Fire", "In the Night Market"), title("m_last", "Last Stall Open", "In the Night Market"),
+  // the first time down to a depth: a title and a name plate each
+  ...DEEP_MARKS.flatMap((d): Look[] => [{ ...title(DEEP_TITLES[d].id, DEEP_TITLES[d].name, `Finish depth ${d} of the Deep Line`), deep: d }, { ...plate(DEEP_TITLES[d].id, DEEP_PLATES[d][0], `For the ones who came back from depth ${d}`, DEEP_PLATES[d][1]), deep: d }]),
   title("m_window", "Window Shopper", "In the Night Market"), title("m_early", "Early Bird", "In the Night Market"), title("m_regular", "Regular", "In the Night Market"),
 ];
 export const LOOK: Record<string, Look> = Object.fromEntries(LOOKS.map((l) => [l.id, l]));

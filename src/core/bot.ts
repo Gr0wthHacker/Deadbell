@@ -23,6 +23,7 @@ export const GHOST: BotStyle = { name: "ghost", quiet: 1, greed: 0, skill: 0.95 
 /** The bench, the trader's table and the big move, for both kinds of stand-in: weld what fits when it is quiet, buy what is affordable, let go when the crowd is thick. */
 function benchwork(s: Sim, care: number, f: () => number): Input | null {
   const o = (pick: number, aim = 0, dist = 0): Input => ({ dir: 0, mag: 0, b: 0, aim, dist, pick }), k = s.kit;
+  if (s.draft) return null; // a find comes first, also when both open in one tick: the street takes no other answer until it is picked
   if (s.deal) { const c = s.deal.findIndex((q) => !q.sold && q.cost <= s.scrap && (q.kind !== "heal" || s.hp < s.maxHp * 0.6)); return o(c >= 0 && f() < 0.6 ? c + 1 : 5); }
   if (s.bag) return o(5);
   if (s.bench) {

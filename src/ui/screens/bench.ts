@@ -6,7 +6,7 @@ import { item, JUNK_ROOM, power, type Save } from "../../core/meta";
 import { gunOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
 import { PRESS } from "../../core/press";
 import { part } from "../../play/art";
-import { gunArt, pips, places, tierWord } from "../../play/bench";
+import { backLine, gunArt, pips, places, tierWord } from "../../play/bench";
 import { badge, meter, short } from "../../play/rating";
 import "../look-bench.css";
 import "../look-press.css";
@@ -61,7 +61,7 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
     if (!w!.ok) return [h("b.hb-title", null, w!.why)];
     const now = b ? together(a, b) : { ...buildOf(a), parts: [...buildOf(a).parts, s.junk[(y as { part: number }).part]] }, top = b && b.tier > a.tier ? b : a, better = b ? { ...top, lv: Math.max(a.lv, b.lv), refine: Math.max(a.refine, b.refine) } : a;
     return [h("div.hb-res", null, h("span.plate.hb-big", { class: `t${better.tier}` }, gunArt(now, 78)), h("div.grow", null, h("b.hb-title", null, w!.name), h("p.small", null, w!.line))),
-      w!.verdict && verdictLine(w!.verdict, `next to your ${bare(a)}`), bars(tuned(better, now), tuned(a), 4),
+      w!.verdict && verdictLine(w!.verdict, `next to your ${bare(a)}`), bars(tuned(better, now), tuned(a), 4), w!.back?.length ? backLine(w!.back, "It goes back in the box", "They go back in the box") : null,
       h("button.main.hb-go", { "data-b": "weld", onclick: () => void weld(), "aria-label": `Weld them. Makes ${w!.name}` }, ic("scrap", 24), "Weld them", w!.gain > 0 && h("span.gplus", null, `+${n(w!.gain)} Power`)),
       h("p.small.hb-foot", null, b ? `Uses up both guns. The new one keeps the better level${last ? ", and one hand is left empty" : ""}` : "The piece stays on. You can pry it off later for a little scrap")].filter((k): k is HTMLElement => !!k);
   };

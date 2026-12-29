@@ -19,6 +19,8 @@ import { nextRider, usedTrial, welcome } from "./ringers";
 import { packRun, type SupplyId } from "./shop";
 import { isMode, junkChoice, MODES, modePay, modesOf, noteLine, type ModeId, type ModePay } from "./modes";
 import { bracketOf, BRACKETS, warStops, type BracketId, type WarStop } from "./guild";
+import { deepClimb, deepOffers, depthOf, landmarkAt, ODDS, type DeepOffer } from "./deep";
+import { payDeep, type DeepWon } from "./deeppay";
 
 export type Mode = "line" | "single" | "deep" | "daily" | "weekly" | "night" | "war" | "raid" | ModeId;
 export const MODE_NAME: Record<Mode, string> = { line: "Line", single: "Single stop", deep: "Deep Line", daily: "Daily Bell", weekly: "Weekly Line", night: "Long Night", war: "Bell War", raid: "Guild raid", junk: MODES.junk.name, watch: MODES.watch.name, cavein: MODES.cavein.name, quiet: MODES.quiet.name, bosses: MODES.bosses.name };
@@ -39,7 +41,7 @@ export interface Run {
   played: { offer: Offer; result: ZoneResult; inputs: string }[];
   current: Offer | null; over: "" | "cleared" | "home" | "down";
   /** Deep Line: rule the player chose for this depth */
-  extraRule: RuleId | null; routeRerolls: number; /** streets offered so far, so a line shows new ones first */ dealt?: string[]; /** the box the depot sends ahead after falls in a row, see fell.ts */ help?: number;
+  extraRule: RuleId | null; /** Deep Line: which of the three offers was taken, see deep.ts. Rides from before there were any have a rule instead */ pact?: DeepOffer; routeRerolls: number; /** streets offered so far, so a line shows new ones first */ dealt?: string[]; /** the box the depot sends ahead after falls in a row, see fell.ts */ help?: number;
   /** supplies from the scrap shop used on this ride. Line rides only */ pack?: SupplyId[];
 }
 
@@ -114,8 +116,13 @@ function clash(r: RuleId, have: RuleId[], biome: BiomeId, job: JobId): boolean {
 /** Share of all setups that repeat the one before. Used by the tests. */
 export function makeOffers(run: Run): Offer[] {
   const out = draw(run), l = run.level;
-  for (const { spec: z } of out) { z.stop = run.stop; if (z.job === "boss") z.boss = run.mode === "line" ? lineOf(l).boss : bossAt(l, z.seed); if (run.mode === "line" || run.mode === "single") z.foe = lineOf(l).foe; else if (run.mode === "deep") z.foe = LINES[z.seed % LINES.length].foe; }
+  for (const { spec: z } of out) { z.stop = run.stop; if (z.job === "boss") z.boss = run.mode === "line" ? lineOf(l).boss : bossAt(l, z.seed); if (run.mode === "line" || run.mode === "single") z.foe = lineOf(l).foe; else if (run.mode === "deep") goDeep(run, z); }
   if (run.mode === "line") run.dealt = [...(run.dealt ?? []), ...out.map((o) => o.spec.layout!)]; return out;
+}
+/** Makes a street part of the depth it is on: what is strange there, who hunts and who waits */
+function goDeep(run: Run, z: ZoneSpec): void {
+  const d = depthOf(run.level), p = run.pact, land = landmarkAt(d); z.foe = LINES[z.seed % LINES.length].foe; z.depth = d; if (z.job === "boss" && land) z.boss = land.boss; if (!p) return;
+  z.odds = [...p.odds]; z.rules = z.rules.filter((r) => !p.odds.some((o) => ODDS[o].bars?.includes(r))); if (z.time !== 3 && p.odds.includes("spark")) z.time = 3; if (p.hunter && z.job !== "boss") z.hunter = p.hunter;
 }
 /** The stops of a line. It begins on its own street and ends at home, in a street kept back for its boss; most cards between are at home too, one is elsewhere. Its rule and its mood are on the first card and on one later stop. Which streets, goals and stops is up to the seed. */
 function dealLine(run: Run, g: Rng): ZoneSpec[] {
@@ -140,7 +147,7 @@ function draw(run: Run): Offer[] {
   const g = new Rng(run.seed, `stop${run.stop}.${run.routeRerolls}`);
   const boss = run.stop === run.stops - 1 && (run.mode === "line" || run.mode === "deep" || run.mode === "weekly");
   if (run.mode === "raid" || boss) {
-    const z = run.mode === "line" ? dealLine(run, g)[0] : pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss" });
+    const z = run.mode === "line" ? dealLine(run, g)[0] : pickZone(g, run.memory, Math.max(run.level, 2), [], { job: "boss", ...(run.pact ? { biome: run.pact.home } : {}) });
     return [{ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : "core" }];
   }
   if (isMode(run.mode)) {
@@ -158,7 +165,7 @@ function draw(run: Run): Offer[] {
   if (run.mode === "line" && run.level === 1 && run.stop === 0 && !run.memory.last.length) { const z = pickZone(g, run.memory, 1, [], { job: "power", rule: null }); z.biome = "oldtown"; z.layout = "square"; z.mood = "plain"; z.time = 0; z.mix = 0; return [{ spec: z, rec: recommendedPower(1), reward: slots[0] }]; }
   if (run.mode === "line") return dealLine(run, g).map((z, i) => ({ spec: z, rec: recommendedPower(run.level), reward: slots[i % slots.length] }));
   for (let i = 0; i < run.cards; i++) {
-    const z = pickZone(g, run.memory, run.level, out.map((o) => o.spec), run.extraRule && i >= 0 ? { rule: run.extraRule } : undefined);
+    const z = pickZone(g, run.memory, run.level, out.map((o) => o.spec), run.extraRule ? { rule: run.extraRule } : run.pact ? { ...(run.pact.odds.includes("spark") ? { had: ["lamps"] as JobId[] } : {}), ...(!i && !run.stop ? { biome: run.pact.home } : {}) } : undefined);
     out.push({ spec: z, rec: recommendedPower(run.level), reward: run.equal ? null : slots[i % slots.length] });
   }
   return out;
@@ -171,7 +178,7 @@ export interface StartOptions {
   mode: Mode; level?: number; now: number; seed?: number; hall?: HallBonus;
   /** Bell War: which stop, and the pairing's key */
   war?: { stop: WarStop; bracket: BracketId }; raid?: { bracket: BracketId; tier: number };
-  extraRule?: RuleId | null; weapon?: WeaponId;
+  /** Deep Line: which of the three offers, 0 to 2 */ pact?: number; weapon?: WeaponId;
 }
 /** Side rides follow the player's strength: the hardest line that is still an even fight, a few below the open one at most. */
 export function sideLevel(save: Save, pw: number): number { const top = Math.min(30, save.lineOpen); let l = top; while (l > Math.max(1, top - 4) && pw < recommendedPower(l) * 0.97) l--; return l; }
@@ -213,10 +220,11 @@ export function startRun(save: Save, o: StartOptions): Run {
     v: 1, ps: 10, id: `${o.mode}-${seed.toString(36)}-${save.stats.runs}`, mode: o.mode, seed, level, stop: 0, stops, ringer, stats, power: pw, pool,
     heal: equal ? 0.35 : stopHeal(save), cards,
     weapons, bell, gadget, finds: [], lv: 0, xp: 0, rerolls, hp: 1, equal, board, key, memory, offers: [], picked: [], played: [], current: null, over: "",
-    extraRule: o.mode === "deep" ? o.extraRule ?? null : null, routeRerolls: 0,
+    extraRule: null, routeRerolls: 0,
   };
   if (!equal) { run.kit = { ...newKit([]), builds: hands }; run.took = took; if (along.length) run.crew = along.map(mateIn); }
   if (o.mode === "line") { const m = modesOf(save); if (m.line === level && m.falls >= 2) run.help = Math.min(2, m.falls - 1); }
+  if (o.mode === "deep") run.pact = deepOffers(save.id, depthOf(level))[Math.max(0, Math.min(2, Math.floor(Number(o.pact)) || 0))];
   if (guest) run.trial = true; if (o.mode === "line") packRun(run, save.shop.kit);
   run.offers = o.mode === "war" ? [{ spec: o.war!.stop.spec, rec: recommendedPower(level), reward: null }] : makeOffers(run);
   return run;
@@ -280,7 +288,7 @@ export function configFor(run: Run, o: Offer): ZoneConfig {
   const with_ = crewNow(run), tough = crewed(run.level, with_.length);
   return {
     spec: o.spec, ringer: run.ringer, weapons: [...run.weapons], bell: run.bell, gadget: run.gadget, ...(run.kit ? { kit: copyKit(run.kit) } : {}), ...(run.took && !run.equal ? { keeps: true } : {}), ...(with_.length ? { crew: with_.map((m) => ({ ...m })) } : {}), finds: [...run.finds], level: run.lv, xp: run.xp, rerolls: run.rerolls,
-    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k * tough.hp, foeDmg: run.equal ? flat : foeDmg(run.level) * k * tough.dmg, ranked: run.board !== null, pool: [...run.pool], ...(run.help && !run.stop ? { help: run.help } : {}),
+    hp: run.hp, stats: { ...run.stats }, foeHp: run.equal ? flat : foeHp(run.level) * k * tough.hp, foeDmg: run.equal ? flat : foeDmg(run.level) * k * tough.dmg, ranked: run.board !== null, pool: [...run.pool], ...(run.help && !run.stop ? { help: run.help } : {}), ...(run.pact?.hunter ? { hunt: run.played.at(-1)?.result.hunter ?? 1 } : {}),
   };
 }
 /** Folds a finished zone into the run. Sets run.over when the run ends. */
@@ -292,7 +300,7 @@ export function applyResult(run: Run, r: ZoneResult, inputs = ""): void {
   run.finds = [...r.finds]; run.lv = r.level; run.xp = r.xp; run.rerolls = r.rerolls; run.weapons = [...r.weapons]; if (r.kit) run.kit = copyKit(r.kit); if (r.crewDown?.length) run.crewDown = [...new Set([...(run.crewDown ?? []), ...r.crewDown])]; for (const m of crewNow(run)) (run.crewStops ??= {})[m.id] = (run.crewStops[m.id] ?? 0) + (r.cleared ? 1 : 0); for (const id of r.crewDown ?? []) (run.crewStops ??= {})[id] = (run.crewStops[id] ?? 0) + (r.cleared ? 1 : 0); run.bell = r.bell; run.gadget = r.gadget;
   if (!r.cleared) { run.over = run.mode === "night" ? "cleared" : "down"; return; }
   run.stop++; if (run.kit) run.safe = copyKit(run.kit);
-  run.hp = Math.min(1, r.hp + run.heal * run.stats.heal * (run.equal ? 1 : climb(run.level).mend));
+  run.hp = Math.min(1, r.hp + run.heal * run.stats.heal * (run.equal ? 1 : run.mode === "deep" ? deepClimb(depthOf(run.level)).mend : climb(run.level).mend));
   if (run.stop >= run.stops) { run.over = "cleared"; return; }
   run.offers = makeOffers(run);
 }
@@ -314,7 +322,7 @@ export interface Haul {
   /** guns found on the ride that are yours now, and your own that came back changed */ guns: { item: Item; name: string; isNew: boolean; better: boolean }[];
   /** junk brought home, people who came along, and what a fall cost */ junk: PartId[]; people: Person[]; lost: { guns: string[]; junk: number }; /** pieces of junk the box at home had no room for, sold: their scrap is counted above */ sold?: number; /** people who got on the tram and found every bed taken */ noBed?: number;
   /** those who rode along, after the ride */ crew: { person: Person; up: boolean }[];
-  contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; /** marks of a line earned on this ride */ won?: Won; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
+  contracts: ContractDef[]; /** what a side ride paid */ mode?: ModePay; /** marks of a line earned on this ride */ won?: Won; /** how the Deep Line paid */ deep?: DeepWon; opened: string[]; score: number; best: boolean; /** points on the season line */ season: number;
 }
 /** Guns and junk after a ride. What was carried at the end of a finished stop comes home for good. A fall or an early end costs only what was found or welded since. */
 function keepFinds(save: Save, run: Run, h: Haul): void {
@@ -378,7 +386,7 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
   const level = run.equal ? Math.min(30, save.lineOpen) : run.level;
   const f = run.equal ? 1 : payFactor(ridePower(run), recommendedPower(run.level));
   const xpMul = (run.equal ? computeStats(save, hall).xp : run.stats.xp) * f;
-  const lootMul = f * (1 + hall.loot) * (1 + (save.depot.bunkhouse ? 0.04 * save.depot.bunkhouse : 0));
+  const lootMul = (run.mode === "deep" ? Math.min(f, payFactor(ridePower(run), recommendedPower(30))) : f) /* past line 30 a harder depth is no better place to earn scrap */ * (1 + hall.loot) * (1 + (save.depot.bunkhouse ? 0.04 * save.depot.bunkhouse : 0));
   const topXp = Math.max(...Object.values(save.ringerXp));
   const learned: Partial<Record<RingerId, number>> = {}; // each stop teaches whoever rode it
   run.played.forEach((p, i) => {
@@ -422,16 +430,11 @@ export function bank(save: Save, run: Run, hall: HallBonus = NO_HALL): Haul {
       for (const g of gadgetPool(save).slice(had)) h.opened.push(`New gadget: ${GADGETS[g].name}`);
     }
   }
-  if (run.mode === "deep" && run.over === "cleared") { const d = run.level - 30; if (d > save.deepest) { save.deepest = d; h.opened.push(`Depth ${d} reached`); } }
+  payDeep(save, run, h);
   if (run.mode === "night" && !run.equal) save.stats.bestNight = Math.max(save.stats.bestNight, Math.floor(run.played[0]?.result.seconds ?? 0)); const lords = payEarned(save); if (lords.length) h.lords = lords;
   if (run.trial) usedTrial(save, run.ringer); for (const id of welcome(save)) h.opened.push(`${RINGERS[id].name} joins the depot`);
   h.level.after = levelFromXp(save.ringerXp[who]).lv; h.rank.after = rankFromXp(save.totalXp).rank; h.pity = save.pity; h.power.after = power(save, hall);
   h.ranks = payRanks(save, h.power.after); h.stamps = Math.max(0, h.stamps + stampsDue(save));
   return h;
-}
-/** Three rules to choose from before each depth of the Deep Line. */
-export function deepRules(save: Save, depth: number): RuleId[] {
-  const g = new Rng(hashStr(`${save.id}|deep|${depth}|${save.stats.runs}`), "rules");
-  return g.shuffle([...RULE_IDS].filter((r) => r !== "lasttram")).slice(0, 3);
 }
 export { warStops };

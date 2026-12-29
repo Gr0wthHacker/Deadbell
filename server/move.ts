@@ -55,7 +55,7 @@ function hold(raw: unknown, own: Save, now: number, far: number): Moved | null {
     const l = Math.min(top, r);
     most.scrap += 4 * ZONE.scrap * yieldAt(l) * Math.max(1, scrapPay(l)) * EXTRA + 400 * yieldAt(l);
     most.bronze += 4 * ZONE.bronze * bronzeAt(l) * EXTRA + 24 * bronzeAt(l);
-    most.meds += 4 * ZONE.meds + 8; most.cores += l > 30 ? 2 : 1; most.marks += 60 + 60;
+    most.meds += 4 * ZONE.meds + 8; most.cores += l > 30 ? 5 : 1; most.marks += 60 + 60 + (l > 30 ? 130 : 0); /* a depth pays more the first time */
     most.xp += 4 * STOP_XP * (1 + 0.11 * (l - 1)) * ZONE.xp * EXTRA;
   }
   s.ranked = c.ranked; // a rank the save claims was paid is never paid again

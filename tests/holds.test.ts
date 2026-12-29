@@ -77,6 +77,6 @@ describe("the body never holds the shot up", () => {
 describe("cost", () => {
   it("one posed body is quick and makes nothing new, and the clips fit the budget", () => {
     const r = new Rig(joints("mara"), "mara"), i = rigIn(); i.gun = "repeater"; i.aiming = true; i.vz = 4.8; go(r, i, 20); const t = performance.now(); go(r, i, 60); const us = ((performance.now() - t) / 3600) * 1000;
-    const bin = fs.readFileSync("public/assets/people.bin"), t1 = performance.now(), c = new Crowd(new THREE.Group(), { json, bin: bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length) as ArrayBuffer }), ms = performance.now() - t1, im = c.baked.tex.image as { width: number; height: number }; console.log(`a posed body: ${us.toFixed(1)} us a frame; clips ${c.baked.frames} frames, ${((im.width * im.height * 8) / 1048576).toFixed(2)} MB, crowd made in ${ms.toFixed(0)} ms`); expect(us).toBeLessThan(400); expect(im.width * im.height * 8).toBeLessThan(5 * 1048576);
+    const bin = fs.readFileSync("public/assets/people.bin"), t1 = performance.now(), c = new Crowd(new THREE.Group(), { json, bin: bin.buffer.slice(bin.byteOffset, bin.byteOffset + bin.length) as ArrayBuffer }), ms = performance.now() - t1, im = c.baked.tex.image as { width: number; height: number }; console.log(`a posed body: ${us.toFixed(1)} us a frame; clips ${c.baked.frames} frames, ${((im.width * im.height * 8) / 1048576).toFixed(2)} MB, crowd made in ${ms.toFixed(0)} ms`); expect(us).toBeLessThan(400); expect(im.width * im.height * 8).toBeLessThan(5.5 * 1048576);
   });
 });

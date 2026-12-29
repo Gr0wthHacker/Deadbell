@@ -3,6 +3,7 @@ import type { Stop } from "./stops";
 import { Rng } from "../rng";
 import type { BiomeId, FoeId, JobId, RuleId } from "../data";
 import type { ModeId } from "../modes";
+import type { OddId } from "../deep";
 
 /** What a cell blocks. */
 export const OPEN = 0, WALL = 1, LOW = 2, VOID = 3;
@@ -24,7 +25,7 @@ export interface Site { k: string; x: number; y: number }
 export interface Lamp { x: number; y: number; /** 0 street, 1 fire, 2 cold white, 3 red signal, 4 a small warm one in a sealed room */ c: number; on: boolean; ht: number }
 export interface FoeSpawn { k: string; x: number; y: number; sleep: boolean }
 
-export interface ZoneSpec { seed: number; biome: BiomeId; job: JobId; rules: RuleId[]; line: number; mix: number; time: number; size?: number; /** which street plan, see levels.ts. The place's first one when missing */ layout?: string; /** what its hazards are like */ mood?: MoodId; /** which stop of the ride, from 0 */ stop?: number; /** a side ride with rules of its own, see modes.ts */ play?: ModeId; /** who waits at the terminus, see bossOf in lines.ts */ boss?: FoeId; /** the enemy this line is known for: more of them */ foe?: FoeId }
+export interface ZoneSpec { seed: number; biome: BiomeId; job: JobId; rules: RuleId[]; line: number; mix: number; time: number; size?: number; /** which street plan, see levels.ts. The place's first one when missing */ layout?: string; /** what its hazards are like */ mood?: MoodId; /** which stop of the ride, from 0 */ stop?: number; /** a side ride with rules of its own, see modes.ts */ play?: ModeId; /** who waits at the terminus, see bossOf in lines.ts */ boss?: FoeId; /** the enemy this line is known for: more of them */ foe?: FoeId; /** how deep in the Deep Line, what is strange there, and who hunts: see deep.ts */ depth?: number; odds?: OddId[]; hunter?: FoeId }
 
 export interface Zone {
   spec: ZoneSpec; tries: number; narrow: boolean;

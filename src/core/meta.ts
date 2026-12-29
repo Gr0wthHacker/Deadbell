@@ -6,6 +6,7 @@ import { BELL_IDS, BIOMES, FOE_IDS, FOE_LINE, GADGET_IDS, RINGERS, RINGER_IDS, R
 import { canTry, isSold, readTried, setTrial, wayTo, welcome } from "./ringers";
 import { ipow } from "./dmath";
 import { RULE_AT } from "./lines";
+import { deepDmg, deepHp } from "./deep";
 import { placeAt } from "./levels";
 import { bookBonus, bookFrom, newBook, readBook, stampsHeld, takeStamps, type Book } from "./book";
 import { buildLand, contractPay, contractSlots, landAt, landGadgets, landHelpers, landRerolls, landSwaps, newLand, readLand, type Land, type LandId } from "./landmarks";
@@ -30,11 +31,11 @@ const HP_STEP = 1.0994, DMG_STEP = 1.0615;
 /** Foe health for a line (1-30) or a Deep Line depth past 30. */
 export function foeHp(level: number): number {
   const a = Math.min(level, 30), d = Math.max(0, level - 30);
-  return early(a - 1, 0.32, 0.5) * ipow(HP_STEP, a - 1) * ipow(1.08, d);
+  return early(a - 1, 0.32, 0.5) * ipow(HP_STEP, a - 1) * deepHp(d);
 }
 export function foeDmg(level: number): number {
   const a = Math.min(level, 30), d = Math.max(0, level - 30);
-  return early(a - 1, 0.26, 0.5) * ipow(DMG_STEP, a - 1) * ipow(1.05, d);
+  return early(a - 1, 0.26, 0.5) * ipow(DMG_STEP, a - 1) * deepDmg(d);
 }
 export function recommendedPower(level: number): number {
   return Math.round(POWER_ONE * Math.sqrt(foeHp(level) * foeDmg(level)));
@@ -549,7 +550,7 @@ export function workContracts(s: Save, r: ZoneResult, c: ZoneConfig): ContractDe
 }
 
 // ------------------------------------------------------------------ yields
-export function yieldAt(level: number): number { return ipow(1.072, Math.min(level, 30) - 1) * ipow(1.03, Math.max(0, level - 30)); }
+export function yieldAt(level: number): number { return ipow(1.072, Math.min(level, 30) - 1) * (1 + (0.1 * Math.max(0, level - 30)) / (Math.max(0, level - 30) + 10)); } // past line 30 it all but stops growing: the deep pays in other things
 export function bronzeAt(level: number): number { return 1 + 0.075 * (Math.min(level, 45) - 1); }
 export const STOP_XP = 130;
 export function zoneXp(level: number, r: ZoneResult): number {

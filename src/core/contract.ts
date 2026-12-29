@@ -29,7 +29,7 @@ export interface ZoneConfig {
   ranked: boolean;
   /** falls in a row on this line have earned a box at the first stop: 1 for two pieces of junk to choose from, 2 for a gun or a piece */ help?: number;
   /** weapons the draft may offer */
-  pool: WeaponId[];
+  pool: WeaponId[]; /** what is left of the boss that hunts on this ride, 0 to 1. Missing: all of it */ hunt?: number;
 }
 export interface ZoneResult {
   cleared: boolean; died: boolean; seconds: number;
@@ -40,7 +40,7 @@ export interface ZoneResult {
   finds: string[]; level: number; xp: number; rerolls: number; hp: number; weapons: WeaponId[]; bell: BellId; gadget: GadgetId | null;
   /** how far a side ride got, 0 to 1 */ goal?: number; /** street events won. Missing in runs kept from before the field book */ street?: StreetId[];
   kit?: Kit; /** who of the crew was hurt, by id */ crewDown?: number[]; /** faces of the people brought to the tram */ met?: LookId[]; tricks?: Partial<Record<TrickId, number>>; /** pairs of guns joined, see HYBRID */ welds?: string[]; hordes?: number; /** share added to the job for holding the tram doors, in percent */ doors?: number;
-  /** bells thrown */ rung?: number; /** after a fall: what struck last, a foe or a cause */ by?: string; /** after a fall: how much of the job or the boss was done, 0 to 1 */ near?: number;
+  /** bells thrown */ rung?: number; /** after a fall: what struck last, a foe or a cause */ by?: string; /** after a fall: how much of the job or the boss was done, 0 to 1 */ near?: number; /** what is left of the boss that hunts on this ride */ hunter?: number;
 }
 /** How finely a player aims: steps to a full turn, and steps from the player to the end of a throw or shot. */
 export const AIM = 256, FAR = 63;

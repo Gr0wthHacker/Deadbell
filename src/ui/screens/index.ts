@@ -1,5 +1,6 @@
 import type { App, ScreenId } from "./app";
 import { mountDepot, mountGear, mountItem } from "./depot";
+import { DEPOT } from "../../core/meta";
 import { mountRingers } from "./ringers";
 import { RINGER_IDS, type RingerId } from "../../core/data";
 import { mountBench } from "./bench";
@@ -12,6 +13,7 @@ import { mountGuide } from "./guide";
 import { mountPeople } from "./people";
 import { mountShop } from "./shop";
 import { mountSides } from "./sides";
+import { mountDeep } from "./deep";
 import { mountSeason } from "./season";
 import { mountStore } from "./store";
 import { mountWardrobe } from "./wardrobe";
@@ -19,6 +21,7 @@ import { mountProfile, mountSettings } from "./you";
 
 export { mountHaul, mountRoute } from "./play";
 export { mountRingers } from "./ringers";
+export { mountPeople } from "./people";
 export type { App, ScreenId } from "./app";
 /** Draws a screen into root. Everything on it is replaced. */
 export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: unknown): void {
@@ -27,7 +30,7 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "lines": return mountLines(root, app, arg);
     case "gear": return mountGear(root, app);
     case "item": return mountItem(root, app, arg as number);
-    case "depot": return mountDepot(root, app);
+    case "depot": return mountDepot(root, app, DEPOT.find((d) => d.id === arg)?.id ?? null);
     case "ringers": return mountRingers(root, app, typeof arg === "string" && (RINGER_IDS as string[]).includes(arg) ? (arg as RingerId) : undefined);
     case "power": return mountPower(root, app);
     case "guild": return mountGuild(root, app);
@@ -51,6 +54,7 @@ export function mount(root: HTMLElement, app: App, id: ScreenId = "home", arg?: 
     case "press": return mountPress(root, app);
     case "people": return mountPeople(root, app, arg);
     case "sides": return mountSides(root, app, arg);
+    case "deep": return mountDeep(root, app, arg);
     case "landmarks": return mountLandmarks(root, app, arg as any);
   }
 }

@@ -1,4 +1,5 @@
 /** The two plates that stop play: the pause, and the ticket punched at the end of a zone. */
+import { ODDS } from "../core/deep";
 import { CONTROLS } from "../ui/controls";
 import type { ZoneResult } from "../core/contract";
 import { BIOMES, FOES, JOBS, RULES } from "../core/data";
@@ -37,7 +38,7 @@ export function pauseSheet(s: Sim, d: PauseDeps): HTMLElement {
   const quit = h("button.side.danger", { onclick: () => { const el = quit.closest(".over"); if (!el) return; el.replaceChildren(leaveSheet(s, d, d.resume)); el.querySelector<HTMLElement>(".main")?.focus(); } }, "End the ride");
   return h("div.over", null, h("div.sheet.psheet", { role: "dialog", "aria-label": "Paused" }, h("h1", null, "Paused"),
     h("button.main", { onclick: d.resume }, "Carry on"), d.bag && h("button.side.pbag", { onclick: d.bag }, ic("bag", 22), "Open your bag", h("b", null, String(s.kit.guns.length + s.kit.parts.length))),
-    h("div.remind", null, thing(s.md ? MODES[s.md.id].pic : "job_" + sp.job, 52, sp.job), h("div", null, h("b", null, s.md ? MODES[s.md.id].name : JOBS[sp.job].name), h("span", null, s.md ? `${MODES[s.md.id].goal}. ${MODES[s.md.id].rule}` : s.exitOpen ? "Job done. Ride home from the tram stop" : JOBS[sp.job].brief))), sp.rules.map((r) => h("div.rulel", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief))),
+    h("div.remind", null, thing(s.md ? MODES[s.md.id].pic : "job_" + sp.job, 52, sp.job), h("div", null, h("b", null, s.md ? MODES[s.md.id].name : JOBS[sp.job].name), h("span", null, s.md ? `${MODES[s.md.id].goal}. ${MODES[s.md.id].rule}` : s.exitOpen ? "Job done. Ride home from the tram stop" : JOBS[sp.job].brief))), sp.rules.map((r) => h("div.rulel", null, h("b", null, RULES[r].name), h("span", null, RULES[r].brief))), sp.odds?.map((o) => h("div.rulel", null, h("b", null, ODDS[o].name), h("span", null, ODDS[o].line))),
     h("h2", null, "Finds"), have.length ? [grid, info, sets] : h("p.none", null, "They come with each level and in blue caches"),
     !s.md?.quiet && h("label", null, h("input", { type: "checkbox", checked: d.auto, onchange: (e: Event) => d.setAuto((e.target as HTMLInputElement).checked) }), h("span", null, "Auto-fire: your gun shoots by itself")),
     h("details.how", null, h("summary", null, "Show all the controls"), d.touch ? h("div.keysl.wide", null, CONTROLS.touch.map(([k, t]) => h("span", null, h("b", null, k), t))) : h("div.keysl.wide", null, CONTROLS.keys.map(([k, t]) => h("span", null, h("kbd", null, k), t)))),

@@ -11,10 +11,10 @@ import { RAID_TRIES, WAR_TRIES } from "../../core/guild";
 import { buildOf, isTool, itemName, levelCap, levelCost, SLOT_IDS, slotName, SLOTS, tierCost, tierOfLine, TIERS, type Item, type SlotId } from "../../core/gear";
 import { benchNews } from "../../core/homebench";
 import { PLAYS } from "../../core/ringers";
-import { Act, bestWear, bronzeAt, CONTRACT_BY_ID, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
+import { Act, bestWear, bronzeAt, CONTRACT_BY_ID, crewOf, crewSlots, DEPOT, gadgetPool, item, levelFromXp, matchup, payFactor, power, POWER_ONE, powerSources, recommendedPower, routeSwaps, yieldAt, type BuildingId, type HallBonus, type Save } from "../../core/meta";
 import { stampsDue } from "../../core/book";
-import { HYBRID, PARTS, RECIPE, type PartId } from "../../core/parts";
-import { TRADES } from "../../core/people";
+import { HYBRID, JUNK_SCRAP, PARTS, RECIPE, type PartId } from "../../core/parts";
+import { PEOPLE_ROOM, PERSON_MAX, personNeed, TRADES, type Person } from "../../core/people";
 import { part } from "../../play/art";
 import { isMode, MODES, modesOf, openModes, type ModeId } from "../../core/modes";
 import { sideCard, sidePaid } from "./sides";
@@ -22,7 +22,7 @@ import { gunArt } from "../../play/bench";
 import { badge } from "../../play/rating";
 import { TRICKS, type TrickId } from "../../core/tricks";
 import { rankPay, RANKS, rankView, type RankPay } from "../../core/ranks";
-import { dayKey, deepRules, MODE_NAME, rerollRoute, runScore, startRun, type Haul, type Offer, type Run } from "../../core/route";
+import { dayKey, MODE_NAME, rerollRoute, runScore, startRun, type Haul, type Offer, type Run } from "../../core/route";
 import { hasPic } from "../pics";
 import { lesson as teaches, OWN } from "../../core/gen/hazards";
 import type { ZoneSpec } from "../../core/gen/zone";
@@ -37,11 +37,12 @@ import { EARN, LOOK } from "../../core/looks";
 import { countUp, fill, moves, sequence, soon, tween, type Step } from "./motion";
 import { mountBench } from "./bench";
 import { mountPress } from "./press";
+import { deepOpens, deepPaid, deepStrip, depthName } from "./deep";
 import { mountBook } from "./book";
 import { bare, faceOff, idea, inHand, itemArt, weakHand } from "./guns";
 import { mountGuide } from "./guide";
 import { guestChip, riderChip } from "./ringers";
-import { freeHand, mateChip, mateOf, mountPeople, personFace } from "./people";
+import { crewBar, faces, freeHand, mateChip, mountPeople, namesOf, personFace } from "./people";
 import { mountShop } from "./shop";
 import { myName } from "./store";
 
@@ -135,7 +136,7 @@ export function mountLines(root: HTMLElement, app: App, arg?: unknown): void {
   const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, top = Math.min(30, s.lineOpen), depth = s.deepest + 1;
   const dock = h("section.dock", { "aria-live": "polite" }), nodes = new Map<string, HTMLElement>();
   const tries: Partial<Record<"daily" | "weekly", number | null>> = {};
-  let rule: RuleId | null = deep ? deepRules(s, depth)[0] : null, now: Pick = typeof arg === "number" && arg >= 1 && arg <= s.lineOpen && arg <= 30 ? { k: "line", l: arg } : deep ? { k: "deep" } : { k: "line", l: top };
+  let now: Pick = typeof arg === "number" && arg >= 1 && arg <= s.lineOpen && arg <= 30 ? { k: "line", l: arg } : deep ? { k: "deep" } : { k: "line", l: top };
   const key = (p: Pick) => (p.k === "line" ? `l${p.l}` : p.k);
   const choose = (p: Pick, slide = true) => {
     nodes.get(key(now))?.classList.remove("sel"); now = p; const el = nodes.get(key(p)); el?.classList.add("sel");
@@ -150,7 +151,7 @@ export function mountLines(root: HTMLElement, app: App, arg?: unknown): void {
       const rows = marksRows(s, l), marks = h("details.tkmarks", { open: (globalThis.innerHeight ?? 844) >= 900 }, h("summary", null, pips(s, l), `${markCount(s, l)} of 3 marks`, h("u", null, "Show")), rows);
       return card(photo, L.name, best ? `${sub}. Best ${n(best)}` : sub, [waits, pull(pw, need), help && h("div.tkbox", null, art("chest", 34, "chest"), h("span", null, "A box waits at the first stop. Take one of two"), mark("word:helpbox")), marks], `Ride line ${l}`, () => app.play({ mode: "line", level: l }), m.word, isWall(l) ? "word:wall" : "mode:line");
     }
-    if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), `Deep Line ${depth}`, "Choose a rule", [pull(pw, need), h("div.ruleset", { role: "group", "aria-label": "Rule" }, deepRules(s, depth).map((r) => h("button", { class: r === rule ? "sel" : "", "data-hint": `rule:${r}`, "aria-pressed": r === rule ? "true" : "false", onclick: () => { rule = r; choose({ k: "deep" }, false); } }, art(`rule_${r}`, 40, RULE_IC[r]), h("b", null, RULES[r].name), h("span", null, `+${Math.round(RULES[r].score * 100)}%`)))), h("p.small", null, RULES[rule!].brief)], "Ride the Deep Line", () => app.play({ mode: "deep", level: 30 + depth, extraRule: rule }), matchup(pw, need).word, "board:deep"); }
+    if (p.k === "deep") { const need = recommendedPower(30 + depth); return card(plate("mode_deep", 60, 5, "noise"), depthName(depth), "Three ways down. Take one", [pull(pw, need)], "Choose a way down", () => app.go("deep"), matchup(pw, need).word, "board:deep", null, "same"); }
     if (p.k === "night") return card(plate("mode_night", 60, 0, "endless"), "Long Night", "One zone. Last as long as you can", [], "Start the night", () => app.play({ mode: "night" }), undefined, "board:night");
     if (p.k === "single") return card(plate("mode_single", 60, 0, "tram"), "Single stop", `One zone at line ${top}, about 4 minutes`, [pull(pw, recommendedPower(top))], "Ride one stop", () => app.play({ mode: "single", level: top }), matchup(pw, recommendedPower(top)).word, "mode:single");
     const id = p.k as "daily" | "weekly", left = tries[id], on = startsAt(app, id);
@@ -169,8 +170,8 @@ export function mountLines(root: HTMLElement, app: App, arg?: unknown): void {
 // ------------------------------------------------------------------ route tickets, between stops
 const matchMedia1 = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 const TIMES = ["Dusk", "Evening", "Midnight", "Before dawn"];
-export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void, swap?: () => void): void {
-  const s = app.save, mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
+export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: number) => void, home: () => void, swap?: () => void, crew?: () => void): void {
+  const s = app.save, redraw = () => mountRoute(root, app, run, pick, home, swap, crew), people = crew ?? (() => mountPeople(root, app, { tram: { run, back: redraw } })), mast = s.depot.mast, swaps = routeSwaps(s, app.hall) - run.routeRerolls, last = run.stop === run.stops - 1 && run.stops > 1; let taken = false;
   const card = (o: Offer, i: number) => {
     const z = o.spec, plan = planOf(z), mood = moodOf(z), neu = newHaz(z), first = !s.director.seen[`l:${plan.id}`] && !run.played.some((p) => planOf(p.offer.spec).id === plan.id), m = matchup(run.power, o.rec || POWER_ONE), boss = z.job === "boss", foes: FoeId[] = boss ? [bossOf(o)] : (Object.keys(mixOf(z).w) as FoeId[]).filter((f) => f !== "drifter" && (FOE_LINE[f] ?? 1) <= run.level).sort((a, b) => Number(b === z.foe) - Number(a === z.foe)), known = boss || mast >= 1 || run.equal;
     const pay = o.reward === "core" ? { p: "core", g: "core", t: 5, name: "Boss core", sub: "and gear" } : o.reward ? { p: slotPic[o.reward], g: o.reward, t: tierOfLine(Math.min(30, run.level)), name: slotName(o.reward), sub: `${TIERS[tierOfLine(Math.min(30, run.level))].name} or better` } : null;
@@ -197,10 +198,10 @@ export function mountRoute(root: HTMLElement, app: App, run: Run, pick: (i: numb
   screen(root, app, { title: last ? "The terminus" : run.stops > 1 ? `Stop ${run.stop + 1} of ${run.stops}` : name, sub: `${run.stops > 1 ? `${name}. ` : ""}${last ? "Win here and the line is clear" : run.offers.length > 1 ? "Pick your ticket" : "Ready when you are"}`, cls: "ride-route" },
     run.stops > 1 && h("div.sofar", null, track, h("div.vitals", null, ic("health", 22), bar(run.hp, "d", `Health ${Math.round(run.hp * 100)}%`), h("b", null, `${Math.round(run.hp * 100)}%`), run.stop > 0 && h("span.pts", null, h("b", null, n(runScore(run))), " points")),
       run.finds.length > 0 && h("div.gems", { role: "img", "aria-label": `Finds: ${run.finds.map((f) => FIND_BY_ID[f]?.name ?? f).join(", ")}` }, Object.entries(run.finds.reduce((a, f) => { const k = FIND_BY_ID[f]?.fam ?? "grit"; a[k] = (a[k] ?? 0) + 1; return a; }, {} as Record<string, number>)).map(([f, c]) => h("span", { class: `gem ${f}`, "data-hint": `chime:${f}` }, h("i", null, ic(f, 16)), h("b", null, `${c} ${FAMILIES[f as keyof typeof FAMILIES].name}`))))),
-    swap && riderChip(run, () => { if (!taken) swap(); }),
-    run.mate && h("p.withyou", { "data-hint": "word:mate", class: run.mateDown ? "down" : "" }, personFace(run.mate, 34), h("span", null, h("b", null, run.mate.name), run.mateDown ? " is hurt and waits on the tram" : ` rides with you. ${TRADES[run.mate.trade].line}`)),
+    deepStrip(run),
+    h("div.whorides", null, swap && riderChip(run, () => { if (!taken) swap(); }), crewBar(app, run, () => { if (!taken) people(); })),
     h("div.hand", { class: `h${run.offers.length}` }, run.offers.map(card)), h("p.note.holdto", null, matchMedia1("(pointer: coarse)") ? "Press and hold a picture to see what it is" : "Point at a picture to see what it is"),
-    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) mountRoute(root, app, run, pick, home, swap); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? leaveNow() : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
+    h("div.pair", null, swaps > 0 && run.offers.length > 1 && h("button.side", { onclick: () => { if (!taken && rerollRoute(run, routeSwaps(s, app.hall))) redraw(); } }, ic("replay", 20), `New tickets (${swaps})`), run.stop > 0 && !run.equal ? leaveNow() : !run.stop && (run.board === null || run.board === "deep") && h("button.side", { onclick: () => { if (!taken) home(); } }, ic("depot", 20), "Not now")));
 }
 
 // ------------------------------------------------------------------ coming home
@@ -236,7 +237,7 @@ function sheetOver(under: HTMLElement, app: App, draw: (host: HTMLElement, a: Ap
   const shut = () => { if (!box.isConnected) return; box.remove(); useTips(app); closed(); from?.focus?.({ preventScroll: true }); };
   const box = h("div.over1", { role: "dialog", "aria-modal": "true", "aria-label": "A closer look" }, host, h("div.over1foot", null, h("button.side", { "aria-label": "Close", onclick: shut }, ic("back", 20), "Back to results")));
   const inner: App = Object.create(app, { stage: { value: null }, go: { value: (id: ScreenId, arg?: unknown) => {
-    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "bench") mountBench(host, inner, arg); else if (id === "press") mountPress(host, inner); else if (id === "people") mountPeople(host, inner); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
+    if (id === "item") mountItem(host, inner, arg as number); else if (id === "book") mountBook(host, inner, arg as any); else if (id === "guide") mountGuide(host, inner, arg as string); else if (id === "shop") mountShop(host, inner); else if (id === "bench") mountBench(host, inner, arg); else if (id === "press") mountPress(host, inner); else if (id === "people") mountPeople(host, inner, arg); else if (id === "gear" || id === "depot" || id === "home") return shut(); else { shut(); return app.go(id, arg); }
     host.scrollTop = 0;
   } } });
   under.append(box); draw(host, inner); app.sound?.("uitap", { vol: 0.5 });
@@ -284,10 +285,10 @@ function helpRow(app: App, look: (id: ScreenId, arg?: unknown) => void, head = "
 /** The next ride from here, in words. leave is set for contests, which have their own way back. */
 function onward(app: App, run: Run, done: () => void, leave?: string): { words: string; /** which ride, under Ride again */ again?: string; go: () => void } {
   const s = app.save, won = run.over === "cleared"; if (leave) return { words: leave, go: done };
-  if (run.mode === "deep") return won ? { words: "Choose the next depth", go: () => app.go("lines") } : { words: "Ride again", again: `Depth ${run.level - 30}`, go: () => app.play({ mode: "deep", level: run.level, extraRule: run.extraRule }) };
+  if (run.mode === "deep") return won ? { words: "Choose the next depth", go: () => app.go("deep") } : { words: "Ride again", again: `Depth ${run.level - 30}, the same way down`, go: () => app.play({ mode: "deep", level: run.level, pact: run.pact?.i ?? 0 }) };
   if (isMode(run.mode)) { const id = run.mode; return won ? { words: s.lineOpen > 30 ? "Choose the next ride" : `Ride line ${s.lineOpen}`, go: () => (s.lineOpen > 30 ? app.go("lines") : app.play({ mode: "line", level: s.lineOpen })) } : { words: `Try ${MODES[id].name} again`, go: () => app.play({ mode: id }) }; }
   if (run.over === "down") return run.mode === "single" ? { words: "Ride again", again: "The same stop", go: () => app.play({ mode: "single", level: run.level }) } : { words: "Ride again", again: `Line ${run.level}`, go: () => app.play({ mode: "line", level: run.level }) };
-  if (s.lineOpen > 30) return { words: "Choose the next ride", go: () => app.go("lines") };
+  if (s.lineOpen > 30) return s.deepest ? { words: "Choose the next ride", go: () => app.go("lines") } : { words: "Go down to depth 1", go: () => app.go("deep") };
   return { words: `Ride line ${s.lineOpen}`, go: () => app.play({ mode: "line", level: s.lineOpen }) };
 }
 /** Places a new player is told about, one after each of the first rides. */
@@ -326,7 +327,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const kept = plate1 ? add(h("div.lesson", null, plate1, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear are yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), afterFall(app, run, look)), 300) : down ? (() => { const t = lesson(app, run, (id) => look("item", id)); return add(h("div.lesson", null, h("p.kept", null, ic("check", 20), `${cleared ? "All experience and gear are yours" : "You keep all experience"}, and most of the scrap. Everything at home is safe.`), h("div.panel.fr-dark.tip1", null, h("div.r", null, plate(t.pic, 64, 0, t.glyph), h("div.grow", null, h("h3", null, t.head), h("p.small", null, t.text))), t.go && h("button.side", { onclick: t.go }, ic("up", 20), t.label)), t.go ? null : helpRow(app, look)), 300); })() : null;
   if (plate1 && kept) { const i = steps.findIndex((q) => q.el === kept), [q] = steps.splice(i, 1); steps.splice(steps.findIndex((o) => o.el === strength), 0, q); } // why it ended comes before the sums
   // what the ride brought home for good: guns, junk and people. After a fall, what stayed behind
-  const mateOut = x.mate && (x.mate.up || x.mate.person.hurt) ? x.mate : null, weakNow = () => weakHand(s), MOST = 3;
+  const weakNow = () => weakHand(s), MOST = 3;
   const keepGun = (g: Haul["guns"][number]) => {
     const it = g.item, foot = h("span.kg-side"), says = h("span.kg-say"), draw = () => { const it = s.items.find((q) => q.id === g.item.id) ?? g.item, k = inHand(s, it), w = weakNow(), here = s.items.includes(it); says.replaceChildren(...(!here ? [h("small", null, "Used up")] : k || !w.it ? [h("small", null, g.isNew ? `${TIERS[it.tier].name}, level ${it.lv}` : "Changed on this ride")] : [badge(faceOff(it, w.it)), h("small", null, faceOff(it, w.it).why)]));
       foot.replaceChildren(...(!here ? [] : k ? [h("span.worn", null, ic("check", 18), `In hand ${k}`)] : [h("button.side", { "aria-label": `Take ${bare(it)} in hand${w.it ? `, in place of ${bare(w.it)}` : ""}`, onclick: () => void take() }, "Take in hand")])); };
@@ -335,10 +336,17 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
     return add(h("div.kg", null, h("button.kg-see", { onclick: () => look("bench", it.id), "aria-label": `${g.isNew ? "New gun" : "Your gun"}: ${bare(it)}. See it on the bench` }, h("span.plate", { class: `t${it.tier}` }, gunArt(buildOf(it), 56), g.isNew && h("span.dot")), h("span.grow", null, h("b", null, bare(it)), says)), foot), 220, (quick) => say("chime", quick, { rate: 1.1 }));
   };
   const shownGuns = [...x.guns].sort((a, b) => Number(b.better) - Number(a.better) || Number(b.isNew) - Number(a.isNew)), more = shownGuns.length - MOST, count1 = new Map<PartId, number>(); for (const q of x.junk) count1.set(q, (count1.get(q) ?? 0) + 1);
-  const personRow = (p: Haul["people"][number]) => { const foot = h("span.kg-side"), draw = () => foot.replaceChildren(mateOf(app)?.id === p.id ? h("span.worn", null, ic("check", 18), "Riding") : h("button.side", { "aria-label": `Bring ${p.name} on the next ride`, onclick: () => void bring() }, "Bring along")), bring = async () => { const why = await app.provider.change(s, app.hall, "mate", p.id).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("rally", { vol: 0.5 }); again(); }; redo.push(draw); draw();
+  const personRow = (p: Haul["people"][number]) => { const foot = h("span.kg-side"), draw = () => foot.replaceChildren(crewOf(s).includes(p) ? h("span.worn", null, ic("check", 18), "Riding") : h("button.side", { "aria-label": `Bring ${p.name} on the next ride`, onclick: () => void bring() }, "Bring along")), bring = async () => { if (crewOf(s).length >= crewSlots(s)) return look("people", { ask: p.id }); const why = await app.provider.change(s, app.hall, "mate", p.id).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("rally", { vol: 0.5 }); again(); }; redo.push(draw); draw();
     return add(h("div.kg", null, h("span.kg-see", { "data-hint": `trade:${p.trade}` }, personFace(p, 56), h("span.grow", null, h("b", null, `${p.name} came home`), h("small", null, `${TRADES[p.trade].name}. ${TRADES[p.trade].line}`))), foot), 240, (quick) => say("rally", quick, { vol: 0.5 })); };
-  const keptRows: HTMLElement[] = [...shownGuns.slice(0, MOST).map(keepGun), ...(count1.size ? [add(h("div.kg.kg-junk", null, h("span.kg-parts", null, [...count1].slice(0, 6).map(([q, k]) => h("span", { "data-hint": `junk:${q}`, title: PARTS[q].name }, part(q, 34), k > 1 && h("b", null, `x${k}`)))), h("span.grow", null, h("small", null, `${x.junk.length} ${x.junk.length === 1 ? "piece" : "pieces"} of junk for the bench`))), 180)] : []), ...x.people.slice(0, 3).map(personRow),
-    ...(mateOut ? [add(h("div.kg", null, h("span.kg-see", null, personFace(mateOut.person, 56), h("span.grow", null, h("b", null, mateOut.person.hurt ? `${mateOut.person.name} is hurt` : `${mateOut.person.name} is level ${mateOut.person.lv}`), h("small", null, mateOut.person.hurt ? "They rest for one ride, then they can come again" : TRADES[mateOut.person.trade].at(mateOut.person.lv))))), 180)] : [])];
+  /** who rode along: whoever is hurt or went up a level by name, the others together */
+  const crewRows = (): HTMLElement[] => {
+    const loud = x.crew.filter((c) => c.up || c.person.hurt).sort((a, b) => Number(b.person.hurt) - Number(a.person.hurt)), calm = x.crew.filter((c) => !loud.includes(c)).map((c) => c.person), next = (p: Person) => { const k = personNeed(p.lv) - p.xp; return p.lv >= PERSON_MAX ? "At the top level" : `${k} more ${k === 1 ? "stop" : "stops"} together to level ${p.lv + 1}`; };
+    return [...loud.map(({ person: p, up }) => add(h("div.kg.kg-crew", { class: p.hurt ? "hurt" : "" }, h("span.kg-see", { "data-hint": p.hurt ? "word:hurt" : `trade:${p.trade}` }, personFace(p, 56), h("span.grow", null, h("b", null, p.hurt ? `${p.name} is hurt${up ? `, and now level ${p.lv}` : ""}` : `${p.name} is now level ${p.lv}`), h("small", null, p.hurt ? "Rests for one ride, then can come again" : TRADES[p.trade].at(p.lv)))), h("span.kg-side", null, h("span.pp-tag", { class: p.hurt ? "rest" : "yes" }, p.hurt ? "Hurt" : "Level up"))), 180, (quick) => { if (!p.hurt) say("levelup", quick, { vol: 0.5 }); })),
+      ...(calm.length ? [add(h("div.kg.kg-crew", null, faces(calm, 44), h("span.grow", null, h("b", null, `${namesOf(calm)} rode with you`), h("small", null, calm.length === 1 ? next(calm[0]) : calm.map((p) => (p.lv >= PERSON_MAX ? `${p.name} is at the top level` : `${p.name} ${personNeed(p.lv) - p.xp} to level ${p.lv + 1}`)).join(", ")))), 150)] : [])];
+  };
+  const keptRows: HTMLElement[] = [...shownGuns.slice(0, MOST).map(keepGun), ...(count1.size ? [add(h("div.kg.kg-junk", null, h("span.kg-parts", null, [...count1].slice(0, 6).map(([q, k]) => h("span", { "data-hint": `junk:${q}`, title: PARTS[q].name }, part(q, 34), k > 1 && h("b", null, `x${k}`)))), h("span.grow", null, h("small", null, `${x.junk.length} ${x.junk.length === 1 ? "piece" : "pieces"} of junk for the bench`), !!x.sold && h("small.kg-sold", null, `The box at home is full, so ${n(x.sold)} sold for ${n(x.sold * JUNK_SCRAP)} scrap`))), 180)] : []), ...x.people.slice(0, 3).map(personRow),
+    ...(x.people.length > 3 ? [add(h("p.kg.kg-note", null, h("small", null, `${x.people.length - 3} more came home. They are in the Bunkhouse`)), 120)] : []), ...(x.noBed ? [add(h("div.kg.kg-note", null, art("build_bunkhouse", 40, "bunkhouse"), h("span.grow", null, h("b", null, `${x.noBed} ${x.noBed === 1 ? "person" : "people"} found no bed`), h("small", null, `All ${PEOPLE_ROOM} beds are taken, so they moved on`))), 160)] : []),
+    ...crewRows()];
   const keptBox = keptRows.length ? h("section.keep", { "aria-label": "You kept" }, h("h2.withq", null, x.guns.length || x.junk.length ? "You kept" : "Your people", mark(x.guns.length || x.junk.length ? "word:kept" : "word:people")), keptRows, (x.guns.length > 0 || x.junk.length > 0) && add(h("button.side.kg-bench", { onclick: () => look("bench"), "aria-label": "Open the bench" }, ic("bench", 22), more > 0 ? `Bench, ${more} more ${more === 1 ? "gun" : "guns"}` : "Open the bench"), 120)) : null;
   const gone = x.lost.guns.length || x.lost.junk ? add(h("div.panel.fr-dark.gone", null, h("h3.withq", null, "Left behind", mark("word:kept")), h("p", null, [x.lost.guns.slice(0, 3).join(", ") + (x.lost.guns.length > 3 ? ` and ${x.lost.guns.length - 3} more` : ""), x.lost.junk ? `${x.lost.junk} ${x.lost.junk === 1 ? "piece" : "pieces"} of junk` : ""].filter(Boolean).join(", and ")), h("p.small.muted", null, "Only what you found since the last finished stop. Each stop you finish saves what you carry.")), 240) : null;
   const hardNext = clear && run.mode === "line" && s.lineOpen <= 30 && /Hard|Reckless/.test(matchup(power(s, app.hall), recommendedPower(s.lineOpen)).word), nextUp = hardNext ? helpRow(app, look, `Line ${s.lineOpen} is ${matchup(power(s, app.hall), recommendedPower(s.lineOpen)).word.toLowerCase()} for you`) : null; if (nextUp) add(nextUp, 160);
@@ -346,7 +354,9 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
   const news1 = (pic: string, glyph: string, cap: string, head: string, text: string, foot: HTMLElement | null) => add(h("div.fr-ticket-gold.news.newgad", null, art(pic, 64, glyph), h("div.grow", null, h("span.newcap", null, cap), h("b", null, head), text && h("p.small", null, text)), foot), 260, (quick) => (cap === "New Ringer" ? say("answer:join", quick) : say("objective", quick, { vol: 0.6 })));
   /** a button that changes one thing and then says that it is done */
   const once = (go: string, label: string, on: () => boolean, did: string, change: ["gadget" | "ringer", string]) => { const foot = h("div.gadfoot"), draw = () => foot.replaceChildren(on() ? h("span.worn", null, ic("check", 20), did) : h("button.side", { "aria-label": label, onclick: () => void put() }, go)), put = async () => { const why = await app.provider.change(s, app.hall, change[0], change[1]).catch((e: Error) => e.message); if (why) return app.toast(why); app.persist(); app.sound?.("upgrade"); if (change[0] === "ringer") app.stage?.view("haul", { won: !down, ringer: change[1] }); draw(); }; draw(); return foot; };
-  const news = x.opened.filter((t) => !(openedLine && t === `Line ${run.level + 1} is open`)).map((t) => {
+  const depth = x.deep ? add(deepPaid(x.deep, s.name), 420, (quick) => say("objective", quick, { vol: 0.7 })) : null;
+  const news = x.opened.filter((t) => !(openedLine && t === `Line ${run.level + 1} is open`) && !(x.deep && t.startsWith("Depth "))).map((t) => {
+    if (t === "The Deep Line is open") return add(deepOpens(() => app.go("deep")), 700, (quick) => say("objective", quick));
     const g = GADGET_IDS.find((k) => t === `New gadget: ${GADGETS[k].name}`); if (g) return news1(g, g, "New gadget", GADGETS[g].name, GADGETS[g].line, once("Equip", `Equip ${GADGETS[g].name} in place of ${GADGETS[s.gadget].name}`, () => s.gadget === g, "Equipped", ["gadget", g]));
     const r = RINGER_IDS.find((k) => t === `${RINGERS[k].name} joins the depot`); if (r) return news1(`ringer_${r}`, "person", "New Ringer", t, `${RINGERS[r].trait}. Big move: ${PLAYS[r].big}`, once(`Ride as ${RINGERS[r].name}`, `Ride as ${RINGERS[r].name}`, () => s.ringer === r, "Riding now", ["ringer", r]));
     return add(h("div.fr-ticket-gold.news", null, art(t.startsWith("Guilds") ? "guildhall" : t.includes("Deep") || t.startsWith("Depth") ? "mode_deep" : "mode_line", 64, t.startsWith("Guilds") ? "guild" : "tram"), h("b", null, t)), 230); });
@@ -398,7 +408,7 @@ export function mountHaul(root: HTMLElement, app: App, run: Run, x: Haul, done: 
 
   const card1 = s.stats.runs <= 6 && !leave ? FIRST_CARDS.find((c) => app.once?.(`card:${c.id}`)) : undefined, first1 = card1 && add(h("div.fr-ticket.news.newgad.first1", null, art(card1.pic, 56, card1.glyph), h("div.grow", null, h("b", null, card1.head), h("p.small", null, card1.text)), h("div.gadfoot", null, h("button.side", { onclick: () => look(card1.go, card1.arg), "aria-label": `${card1.head}. ${card1.label}` }, card1.label))), 200);
   const next = onward(app, run, done, leave), again1 = practice && (run.mode === "daily" || run.mode === "weekly" || run.mode === "night") ? { mode: run.mode } : null;
-  const el = screen(root, app, { cls: "see ride-haul" }, banner, h("div.homecome", null, score, app.stage && h("div.hcwin", { "data-win": true, "aria-hidden": "true" })), from, feats, plate1 && kept, strength, openedLine?.el, mk, rank, gone, plate1 ? null : kept, nextUp, news, prize, paid, keptBox, earned.length > 0 && h("div.earns", null, earned),
+  const el = screen(root, app, { cls: "see ride-haul" }, banner, h("div.homecome", null, score, app.stage && h("div.hcwin", { "data-win": true, "aria-hidden": "true" })), from, feats, plate1 && kept, strength, openedLine?.el, mk, rank, gone, plate1 ? null : kept, nextUp, depth, news, prize, paid, keptBox, earned.length > 0 && h("div.earns", null, earned),
     loot.length > 0 && h("div.wearrow", null, bestBtn), loot.length > 0 && h("div.loots", { class: loot.length === 4 ? "k3" : "" }, loot), loot.length > 0 && x.pity < 8 && h("p.pity", null, `Better gear is certain within ${8 - x.pity} more ${8 - x.pity === 1 ? "stop" : "stops"}`),
     learn.length > 0 && h("div.learns", { role: "group", "aria-label": "New materials" }, learn), stuff.length > 0 && h("div.piles", null, stuff), jobs.length > 0 && [h("h2", null, "Contracts done"), jobs], first1,
     h("div.leave", null, again1 && h("button.side", { onclick: () => app.play(again1, true) }, ic("replay", 20), "Practice again"), !leave && h("button.side.quiet1", { onclick: done }, "Home"), h("button.main", { class: leave ? "" : "go", onclick: next.go, "aria-label": next.again ? `${next.words}: ${small1(next.again)}` : undefined }, !leave && ic(next.again ? "replay" : "tram", 26), next.again ? h("span.hb-two", null, h("b", null, next.words), h("small", null, next.again)) : next.words)));

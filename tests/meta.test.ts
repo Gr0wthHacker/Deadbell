@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Act, bestUpgrade, capStats, computeStats, CONTRACTS, exportSave, foeDmg, foeHp, importSave, levelFromXp, loadSave, newSave, NO_HALL, payFactor, power, powerOf, powerSources, recommendedPower, xpForLevel } from "../src/core/meta";
 import { attackValue, honed, levelCap, makeDrop, PITY, SLOT_IDS, type Item } from "../src/core/gear";
-import { applyResult, bank, dayKey, deepRules, pickOffer, pickZone, remember, rideHome, startRun, weekKey, emptyMemory } from "../src/core/route";
+import { deepOffers } from "../src/core/deep";
+import { applyResult, bank, dayKey, pickOffer, pickZone, remember, rideHome, startRun, weekKey, emptyMemory } from "../src/core/route";
 import { eventZones, parScores } from "../src/core/par";
 import { FLAT_STATS } from "../src/core/contract";
 import { Rng } from "../src/core/rng";
@@ -72,7 +73,7 @@ describe("runs", () => {
     expect(startRun(a, { mode: "daily", now: NOW + 864e5 }).seed).not.toBe(startRun(a, { mode: "daily", now: NOW }).seed);
   });
   it("calendar keys", () => { expect(dayKey(Date.UTC(2026, 11, 31, 23, 59))).toBe("2026-12-31"); expect(weekKey(Date.UTC(2027, 0, 1))).toBe("2026-W53"); expect(weekKey(Date.UTC(2027, 0, 4))).toBe("2027-W01"); });
-  it("offers three different rules in the Deep Line", () => { const s = rich(); s.lineOpen = 31; const r = deepRules(s, 1); expect(new Set(r).size).toBe(3); const run = startRun(s, { mode: "deep", level: 31, now: NOW, extraRule: r[0] }); for (const o of run.offers) expect(o.spec.rules).toContain(r[0]); });
+  it("each stop of a depth is as strange as the offer that was taken", () => { const s = rich(); s.lineOpen = 31; const run = startRun(s, { mode: "deep", level: 31, now: NOW, pact: 1 }); expect(run.pact).toEqual(deepOffers(s.id, 1)[1]); for (const o of run.offers) { expect(o.spec.odds).toEqual(run.pact!.odds); expect(o.spec.depth).toBe(1); } });
 });
 describe("variety", () => {
   it("does not repeat a place within two stops, or a place and job within six", () => {

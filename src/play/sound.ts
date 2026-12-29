@@ -29,6 +29,7 @@ export class Sounds {
   events(evs: Ev[], s: Sim) {
     const a = this.a, p = (n: string, e?: Ev, vol = 1, rate = 1) => { const o = e && e.x !== undefined ? { x: e.x, y: e.y, vol, rate } : { vol, rate }; if (BELLS.has(n)) a.bell(n, o); else a.play(n, o); };
     let fell = 0, struck = 0; for (const e of evs) if (!this.tolls.event(e, s) && !this.boss.event(e, s) && !this.late.event(e, s)) switch (e.t) {
+      case "strange": if (e.k === "farbell") { a.tone({ f0: 104, f1: 101, dur: 3.2, vol: 0.34, x: e.x, y: e.y, far: 90 }); a.tone({ f0: 211, f1: 207, dur: 2.2, vol: 0.12, x: e.x, y: e.y, far: 90 }); } else if (e.k === "hunter") p("bn_apart", e, 0.6, 0.7); break;
       case "fire": this.gun.fire(e, s); if (s.t < this.odell) a.tone({ f0: note(this.run++ % 10) * 0.5, dur: 0.12, vol: 0.12, type: "triangle" }); break;
       case "allyfire": p("nailer", e, 0.5); break; case "reload": break; case "swap": this.gun.swap(s); break;
       case "step": p(`step_${this.floor(s, e.x!, e.y!)}_${e.n === 2 ? "hard" : "soft"}`, e, e.n === 2 ? 0.55 : 0.3); break;

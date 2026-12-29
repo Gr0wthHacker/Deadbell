@@ -129,7 +129,7 @@ describe("the phone online", () => {
   });
   it("plays back a run whose cards were swapped at a later stop", async () => {
     const w = world(), f = phone(w), { p, save, id } = await f.sign("Ada"); const s = w.store.players.get(id)!.save; s.depot.mast = 7; s.lineOpen = 31; await p.sync(save);
-    const run = startRun(save, { mode: "deep", level: 31, now: MON }); expect(await p.begin(run)).toBe(""); const cfg = []; for (let i = 0; i < 4; i++) { if (i === 2) expect(rerollRoute(run, 1)).toBe(true); const c = pickOffer(run, run.offers.length - 1); cfg.push(JSON.parse(JSON.stringify(c))); applyResult(run, fakeZone(c), "win"); } w.tick(1e6);
+    const run = startRun(save, { mode: "deep", level: 31, now: MON, pact: 2 }), deal = JSON.stringify(run.pact); expect(await p.begin(run)).toBe(""); expect(JSON.stringify(run.pact)).toBe(deal); expect(run.offers[0].spec.odds).toEqual(run.pact!.odds); /* the server deals the same way down */ const cfg = []; for (let i = 0; i < 4; i++) { if (i === 2) expect(rerollRoute(run, 1)).toBe(true); const c = pickOffer(run, run.offers.length - 1); cfg.push(JSON.parse(JSON.stringify(c))); applyResult(run, fakeZone(c), "win"); } w.tick(1e6);
     const r = await p.submit(run, save, w.now()); expect(r.why).toBe(""); expect(save.deepest).toBe(1); const v = await p.board("deep"); expect(v.you!.replay).toBe(true); const back = (await p.replay("deep", v.key, v.you!.id))!; expect(back.inputs).toEqual(["win", "win", "win", "win"]); expect(back.configs).toEqual(cfg); expect(await p.replay("deep", v.key, "nobody")).toBeNull();
   });
 });

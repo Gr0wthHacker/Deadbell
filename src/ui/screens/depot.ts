@@ -1,6 +1,6 @@
 import { BELLS, GADGETS, WEAPONS, type BellId, type WeaponId } from "../../core/data";
 import { attackValue, buildOf, canPad, isTool, itemName, levelCap, levelCost, PAD, padCost, refineCost, salvageValue, setCounts, SETS, SLOTS, slotName, tierCost, TIERS, SLOT_IDS, type Item, type SetId, type SlotId } from "../../core/gear";
-import { Act, bellPool, computeStats, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, newSave, power, powerOf, weaponPool, type BuildingId, type Save } from "../../core/meta";
+import { Act, bellPool, computeStats, crewOf, crewSlots, DEPOT, DEPOT_MAX, depotCost, gadgetPool, healShare, HELPERS, helperSlots, item, levelFromXp, masteryFrom, newSave, power, powerOf, weaponPool, type BuildingId, type Save } from "../../core/meta";
 import { ENTRY, standing } from "../../core/book";
 import { worseGuns } from "../../core/homebench";
 import { LAND_LINE } from "../../core/landmarks";
@@ -12,7 +12,8 @@ import type { App } from "./app";
 import { landReady } from "./book";
 import { bare, HANDS, inHand, itemArt, weakHand } from "./guns";
 import { gearNow } from "./next";
-import { mateOf, personFace } from "./people";
+import { crewSay, faces } from "./people";
+import { CREW_AT } from "../../core/people";
 import { shopCard } from "./shop";
 import { lookRack } from "./wardrobe";
 import { art, bar, beat, change, costs, count, drag, h, ic, kick, lively, n, purse, screen, still, sure, ticks } from "./dom";
@@ -205,7 +206,7 @@ export function mountItem(root: HTMLElement, app: App, id: number): void {
 export const priced = (s: Save, id: BuildingId) => { const lv = s.depot[id], c = depotCost(id, lv + 1), full = lv >= DEPOT_MAX; return { lv, c, full, can: !full && s.scrap >= c.scrap && s.bronze >= c.bronze && s.meds >= c.meds }; };
 function helpers(root: HTMLElement, app: App, redo: () => void): HTMLElement {
   const s = app.save, slots = helperSlots(s), next = HELPERS.find((x) => s.rescued < x.at), home = HELPERS.filter((x) => s.rescued >= x.at);
-  return h("div.helpers", null, h("div.sethead", null, h("h3.withq", null, slots ? `Helping: ${s.helpers.length} of ${slots}` : "Rescued people", mark("mat:survivors")), h("span.small.muted", null, `${n(s.rescued)} brought home`)),
+  return h("div.helpers", null, h("div.sethead", null, h("h3.withq", null, `Helps at home: ${s.helpers.length} of ${slots}`, mark("mat:survivors")), h("span.small.muted", null, `${n(s.rescued)} rescued`)), h("p.small.muted.bk-say", null, home.length ? "They stay at the depot. What they do counts on every ride." : "Helpers stay at the depot and never ride."),
     home.map((x) => { const on = s.helpers.includes(x.id); return h("button.helper", { "data-hint": `help:${x.id}`, class: on ? "yes" : "", role: "switch", "aria-checked": String(on), onclick: () => void change(root, app, "", redo, "helper", x.id) }, h("div.grow", null, h("h3", null, x.name), h("p.small.muted", null, x.line)), h("span.toggle")); }),
     next && h("p.small.muted", null, `${next.name} arrives after ${next.at} survivors${slots ? "" : ". Build this first"}`));
 }
@@ -241,8 +242,8 @@ export function weldCard(app: App): HTMLElement {
 }
 /** The faces of everyone who came home, and who rides along. Null while the beds are empty. */
 function peopleCard(app: App): HTMLElement | null {
-  const l = app.save.people, m = mateOf(app), rest = l.filter((p) => p.hurt).length; if (!l.length) return null;
-  return h("button.panel.fr-dark.ppcard", { "data-hint": "word:people", onclick: () => app.go("people", "depot"), "aria-label": `People at the depot, ${l.length}. ${m ? `${m.name} rides with you` : "You ride alone"}. Open` }, h("span.pp-faces", null, l.slice(0, 5).map((p) => personFace(p, 40))), h("span.grow", null, h("b", null, `${l.length} ${l.length === 1 ? "person" : "people"} at home`), h("span.small", null, `${m ? `${m.name} rides with you` : "You ride alone"}${rest ? `. ${rest} hurt` : ""}`)), ic("next", 20));
+  const l = app.save.people, c = crewOf(app.save), rest = l.filter((p) => p.hurt).length; if (!l.length) return null;
+  return h("button.panel.fr-dark.ppcard", { "data-hint": "word:people", onclick: () => app.go("people", "depot"), "aria-label": `People at the depot, ${l.length}. ${crewSay(c)}. Open` }, faces(c.length ? c : l.slice(0, 3), 40), h("span.grow", null, h("b", null, crewSay(c)), h("span.small", null, `${l.length} ${l.length === 1 ? "person" : "people"} in the Bunkhouse${rest ? `. ${rest} hurt` : ""}`)), ic("next", 20));
 }
 /** The way to the landmarks, with a mark when a stage can be paid for. Before their line it only says when they open. */
 const toLands = (app: App) => app.save.lineOpen >= LAND_LINE && h("button.side.tiny.tolands", { onclick: () => app.go("landmarks") }, "Landmarks", landReady(app) && h("span.dot", { "aria-label": "A stage is ready" }));
@@ -258,7 +259,7 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
       h("div.bhead", null, h("div.plate", { class: lv ? `t${Math.min(5, Math.ceil(lv / 2))}` : "t0 none" }, art(`build_${id}`, lone ? 92 : 78, id)), h("div.grow", null, h("h2.withq", null, d.name, mark(`build:${id}`)), h("p.small.muted", null, lv ? `Level ${lv} of ${DEPOT_MAX}` : "Not built"), ticks(lv, DEPOT_MAX)), lone && h("button.iconbtn", { "aria-label": "Close", onclick: () => choose(null) }, ic("close", 20))),
       h("div.nownext", null, h("div", null, h("span", null, "Now"), h("p", null, gives(s, id, lv))), !full && h("div.nx", null, h("span", null, `Level ${lv + 1}`), h("p", null, d.step(lv + 1)))),
       full ? h("p.gold", null, "Fully built") : h("div.buy", null, costs(app, { scrap: c.scrap, bronze: c.bronze, meds: c.meds }), h(lone ? "button.main" : "button.side", { disabled: !can, "aria-label": `${lv ? "Improve" : "Build"} ${d.name}`, onclick: () => void build(root, app, id, redo) }, lv ? "Improve" : "Build")),
-      id === "bunkhouse" && [peopleCard(app), helpers(root, app, redo)]);
+      id === "bunkhouse" && [h("div.sethead.bk-head", null, h("h3.withq", null, `Rides with you: ${crewOf(s).length} of ${crewSlots(s)}`, mark("word:mate")), crewSlots(s) < 3 && h("span.small.muted", null, `${crewSlots(s) < 2 ? "Second" : "Third"} seat at level ${CREW_AT[crewSlots(s)]}`)), peopleCard(app) ?? h("p.small.muted", null, "Nobody yet. People you save at a stop come home and can ride with you."), helpers(root, app, redo)]);
   };
   if (!st) { screen(root, app, { title: "Depot", sub: "Everything here finishes at once", tab: "depot", extra: toLands(app), purse: true, cls: `depotscr ${again(root, "depot")}` }, nowDo(root, app, redo), shopCard(app), peopleCard(app), h("div.bplates", null, buildOrder(s).map((x) => plate(x.d.id, false))), weldCard(app), lookRack(root, app, "tram", "depot", redo), landsLater(app)); return; }
   // over the 3D depot: a tag on each building, and a plate for the one you tapped

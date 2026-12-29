@@ -22,7 +22,7 @@ export const BOARDS: BoardDef[] = [
   { id: "hush", name: "Daily Hush", kind: "equal", by: "Least noise", line: "The quietest clear of today's zone", tries: "Shares your Daily Bell try" },
   { id: "weekly", name: "Weekly Line", kind: "equal", by: "Score", line: "Three zones and a boss. Same for everyone", tries: "Best of three" },
   { id: "night", name: "Long Night", kind: "power", by: "Time", line: "One endless zone. Your gear counts", tries: "No limit" },
-  { id: "deep", name: "Deep Line", kind: "power", by: "Depth", line: "How far past line 30 you have gone", tries: "No limit" },
+  { id: "deep", name: "Deep Line", kind: "power", by: "Depth", line: "It goes down from line 30 and never ends. Each depth has three ways down, each strange in its own way", tries: "No limit" },
   { id: "ladder", name: "Guild ladder", kind: "guild", by: "Rating", line: "Won and lost in the Bell War", tries: "One war a week" },
   { id: "raid", name: "Guild raid", kind: "guild", by: "Tier, then damage", line: "This week's boss", tries: "Two tries a day each" },
   { id: "season", name: "Guild season", kind: "guild", by: "Points", line: "Wars, raids and goals over six weeks", tries: "" },
@@ -343,7 +343,7 @@ export class LocalProvider implements Provider {
 
 // ------------------------------------------------------------------ online
 /** Raise this whenever a change makes the same inputs play out differently. The phone and the server are built from the same line, and runs from another version are turned away kindly instead of counting as false. */
-export const GAME_VERSION = "11";
+export const GAME_VERSION = "12";
 export const UPDATE = "Update the game to post scores";
 export const OFFLINE = "You are offline. Check the connection and try again";
 export class NetError extends Error { constructor(why: string, readonly offline: boolean, readonly status: number) { super(why); } }
@@ -406,7 +406,7 @@ export class HttpProvider implements Provider {
     if (asked?.what !== what) asked = { what, nonce: Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("") }; // an answer that got lost: asking again with the same mark brings the same ticket
     const put = (v: string) => { if (this.kv) this.kv.set(ASKED, v); else this.asked = v; }; put(JSON.stringify(asked));
     try {
-      const t = await this.call<{ ticket: string; run: Run }>("POST", "/run/start", { nonce: asked.nonce, version: this.version, mode: run.mode, level: run.level, extraRule: run.extraRule, war: run.mode === "war" ? Number(run.key.split("|")[1]) : undefined });
+      const t = await this.call<{ ticket: string; run: Run }>("POST", "/run/start", { nonce: asked.nonce, version: this.version, mode: run.mode, level: run.level, pact: run.pact?.i, war: run.mode === "war" ? Number(run.key.split("|")[1]) : undefined });
       this.first = JSON.parse(JSON.stringify(t.run)); this.kv?.set(FIRST, JSON.stringify(this.first)); Object.assign(run, t.run); (run as Ticketed).ticket = t.ticket; put(""); return "";
     } catch (e) { return (e as NetError).offline ? "You are offline. Rides need a connection so the score can be checked" : (e as Error).message; }
   }

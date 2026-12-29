@@ -18,8 +18,10 @@ export const WALL: Record<number, Partial<Climb>> = { 3: { hp: 0.93, dmg: 0.86 }
 const usual = (line: number): number => Math.log(54 * (1.5 + 0.05 * Math.min(8, Math.max(0, line - 4))));
 /** The dead by a line have met good guns before. best: might() of the better gun in hand. What it has over the usual one is made up for in part, more of it at a wall, never all */
 export function mettle(line: number, best: number, gear: number): { hp: number; dmg: number } { const over = Math.min(1.1, Math.max(0, best - usual(line))) * gear; return { hp: Math.exp(over), dmg: Math.exp(over * 0.7) }; }
-/** A crew makes the street easier, so the dead push back a little for the second and the third one along, more at a wall. One companion is what every line is made for. */
-export function crewed(line: number, n: number): { hp: number; dmg: number } { const more = Math.max(0, Math.min(3, n) - 1) * clampLine(line); return { hp: 1 + more * (isWall(line) ? 0.12 : 0.06), dmg: 1 + more * (isWall(line) ? 0.09 : 0.045) }; }
+/** A crew makes the street easier, so the dead push back a little for the second and the third one along: less than those two are worth, so that company never costs you. The first one along is free, and the third adds little to it, for it is often someone who does not fight. At a wall they only last longer: a harder hit there ate up all that the company was worth. */
+/** share of health and of harm on top for the second, the same at a wall, and how much of that the third brings again */
+export const CREWED = { hp: 0.03, dmg: 0.02, wallHp: 0.032, wallDmg: 0, third: 0.2 };
+export function crewed(line: number, n: number): { hp: number; dmg: number } { const more = (n < 2 ? 0 : n < 3 ? 1 : 1 + CREWED.third) * clampLine(line), w = isWall(line); return { hp: 1 + more * (w ? CREWED.wallHp : CREWED.hp), dmg: 1 + more * (w ? CREWED.wallDmg : CREWED.dmg) }; }
 const clampLine = (line: number) => Math.max(0, Math.min(1, (line - 2) / 6));
 /** plain: the same fresh guns for everyone, so nothing to keep up with */
 export function climb(line: number, plain = false): Climb {

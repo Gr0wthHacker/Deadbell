@@ -12,7 +12,7 @@ export interface Plan { /** pieces lying about when you arrive */ lie: number; /
   /** chance of a gun lying about, in a big chest, behind a blown wall */ gunLie: number; gunChest: number; gunWall: number; /** and from each of the crowd */ gunKill: number; /** guns in one stop, a boss on top */ guns: number; /** chance that a horde has a leader, and the most of them in a stop */ lead: number; leads: number }
 const up = (line: number, at1: number, at30: number) => at1 + (at30 - at1) * Math.min(1, Math.max(0, (line - 1) / 29));
 export const planOf = (line: number): Plan => ({
-  lie: line < 3 ? 0 : line < 10 ? 1 : 2, most: 2 + Math.floor(line / 7), crate: up(line, 0.12, 0.35), horde: up(line, 0.25, 0.6), every: Math.round(up(line, 260, 150)),
+  lie: line < 3 ? 0 : line < 10 ? 1 : 2, most: 2 + Math.floor(Math.min(35, line) / 7), crate: up(line, 0.12, 0.35), horde: up(line, 0.25, 0.6), every: Math.round(up(line, 260, 150)),
   gunLie: up(line, 0.25, 0.45), gunChest: 0.1, gunWall: 0.3, gunKill: up(line, 0.0006, 0.0014), guns: line < 12 ? 1 : 2, lead: line < 2 ? 0 : up(line, 0.18, 0.5), leads: line < 12 ? 1 : 2,
 });
 const WEIGHT: Record<Source, Record<PartTier, number>> = { street: { plain: 1, good: 0.45, rare: 0.1 }, chest: { plain: 1, good: 0.9, rare: 0.3 }, lead: { plain: 0.25, good: 1, rare: 0.5 } };

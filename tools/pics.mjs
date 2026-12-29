@@ -45,7 +45,9 @@ const TEN = [["odell", -0.62, -0.62, 0.12], ["bram", 0.7, -0.72, -0.1], ["vesper
 P.group_ten = { parts: [...TEN.map(([n, x, z, y], i) => ["@" + n, x, 0, z, y, "idle", 0.4 + i * 0.7]), ["@button", 1.86, 0, 0.62, -0.2, "idle", 0.3]], az: 0, el: 0.06, size: [960, 432], fill: 0.95, shadow: 0.7 };
 // padded clothes with nobody in them, and the people who ride along with the things of their trade
 P.pad_coat = { parts: [["@mara", 0, 0, 0, 0.12, "idle", 0.2, null, { pad: { coat: true, only: true } }]], az: -0.12, el: 0.06, float: 1, crop: [0.66, 1.92, 0.02], exp: 1.15 }; P.pad_boots = { parts: [["@mara", 0, 0, 0, 0.95, "idle", 0.2, null, { pad: { boots: true, only: true } }]], az: -0.15, el: 0.2, crop: [-0.12, 0.6, -0.02], exp: 1.15 };
-for (const [t, k, y, top] of [["gunner", "survivor_a", 0.3, 1.86], ["medic", "survivor_a", 0.12, 1.86], ["lookout", "survivor_b", 0.3, 1.74], ["hauler", "survivor_a", 0.62, 1.9], ["bellhop", "survivor_b", 0.24, 2.12]]) P["mate_" + t] = { parts: [["@" + k, 0, 0, 0, y, "idle", 0.3, null, { trade: t }]], az: -0.08, el: 0.03, float: 1, crop: [t === "bellhop" ? 0.92 : 0.84, top, 0.0] };
+for (const [t, k, y, top] of [["gunner", "survivor_f", 0.3, 1.92], ["medic", "survivor_b", 0.12, 1.84], ["lookout", "survivor_d", 0.3, 1.94], ["hauler", "survivor_c", 0.62, 1.96], ["bellhop", "survivor_e", 0.24, 2.14]]) P["mate_" + t] = { parts: [["@" + k, 0, 0, 0, y, "idle", 0.3, null, { trade: t }]], az: -0.08, el: 0.03, float: 1, crop: [t === "bellhop" ? 0.92 : 0.84, top, 0.0] };
+// the six people of the town, shot as the Ringers are
+for (const k of "abcdef") P["town_" + k] = { parts: [["@survivor_" + k, 0, 0, 0, 0.28, "idle", 0.2]], az: -0.1, el: 0.02, bust: -0.15, float: 1 };
 // store looks: the Ringer's own picture, dressed by src/render/outfits.ts
 for (const [id, o] of Object.entries(M.OUTFITS)) P["ringer_" + id] = { ...P["ringer_" + o.ringer], outfit: id };
 for (const id of Object.keys(M.TRAMS)) P[id] = { parts: [[id]], az: 1.27, el: 0.07, fov: 62, dist: 0.66, float: 1, bloom: 0.3, exp: 1.35 };

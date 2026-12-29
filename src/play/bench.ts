@@ -26,6 +26,8 @@ export function made(k: Kit, i: number, j: number): { now: Build; was: Build } |
 }
 /** a gun on offer next to the weaker one in hand */
 export function offered(s: Sim, g: Build): HTMLElement { const all = s.kit.builds, old = all[weakest(all.map(gunOf))]; return h("span.vline", null, said(against(g, old)), h("small", null, `next to your ${gunOf(old).name}`)); }
+/** junk that comes off again with this weld, and where it goes */
+export function backLine(ps: readonly PartId[], one: string, more: string): HTMLElement { const l = ps.map((p) => PARTS[p].name.toLowerCase()), t = l.length < 2 ? l[0] : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`; return h("span.backoff", null, ps.slice(0, 3).map((p) => part(p, 24)), h("span", null, h("b", null, `Comes off: ${t}. `), l.length < 2 ? one : more)); }
 type Send = (pick: number, aim?: number, dist?: number) => void;
 export class Bench {
   el: HTMLElement; private sel: number[] = []; private grid = h("div.bgrid"); private out = h("div.bout"); private acts = h("div.dr"); private said = ""; private flash = ""; /** the pieces picked for the junk press, while it is open */ private load: number[] | null = null; private works: Press | null = null; private lead = h("p"); private head = h("h2");
@@ -60,7 +62,7 @@ export class Bench {
       sec("junk6", "Junk", `${k.parts.length} of ${BAG_PARTS}`, ...Array.from({ length: BAG_PARTS }, (_, n) => { const p = k.parts[n]; return p ? this.tile(AT.part + n, PARTS[p].name, PARTS[p].gun, part(p, 44), "part", pips(p), `${TIER[PARTS[p].tier].name} junk`) : this.tile(AT.part + n, "", "", null, "part"); })));
     // what it would make, or what is picked
     const [a, b] = this.sel; let kids: (Node | null)[] = [], main: HTMLElement | null = null, side: HTMLElement | null = null;
-    if (this.sel.length === 2) { const w = tryWeld(k, s.bell, s.gadget, a, b); const m = w.ok ? made(k, a, b) : null; kids = [h("b", null, w.ok ? w.name : w.why), h("span", null, w.line), m && h("span.vline", null, said(against(m.now, m.was)), h("small", null, `next to your ${gunOf(m.was).name}`))]; if (w.ok) main = h("button.main.weld", { onclick: () => this.send(1, a, b) }, ic("scrap", 22), h("span", null, "Weld them")); }
+    if (this.sel.length === 2) { const w = tryWeld(k, s.bell, s.gadget, a, b); const m = w.ok ? made(k, a, b) : null; kids = [h("b", null, w.ok ? w.name : w.why), h("span", null, w.line), m && h("span.vline", null, said(against(m.now, m.was)), h("small", null, `next to your ${gunOf(m.was).name}`)), w.ok && w.back?.length ? backLine(w.back, k.parts.length - [a, b].filter(isPart).length >= BAG_PARTS ? "It goes on the ground" : "It goes in your bag", "They go in your bag, or on the ground when it is full") : null]; if (w.ok) main = h("button.main.weld", { onclick: () => this.send(1, a, b) }, ic("scrap", 22), h("span", null, "Weld them")); }
     else if (this.sel.length === 1) kids = this.about(a);
     else if (this.said) kids = [h("b", null, this.said), h("span", null, this.where || (this.flash === "big" ? "It is in your hands" : "Done"))];
     else kids = [h("b", null, k.parts.length || spare ? "Gun and gun, gun and junk, bell and junk" : "Nothing to weld yet"), h("span", null, k.parts.length || spare ? SLOTS_LINE : "Junk lies in chests and rooms. Leaders of hordes carry guns")];
@@ -84,13 +86,15 @@ export class Bench {
 }
 
 const GOOD: Record<Good["kind"], string> = { find: "chest", heal: "meds", junk: "scrap", gun: "nailer", refill: "hand", toll: "power" };
+/** why the trader's thing would do nothing for you now */
+const NOW: Partial<Record<Good["kind"], string>> = { heal: "Your health is full", refill: "Bells and gadget are full", toll: "Your big move is ready" };
 export class Table {
   el: HTMLElement; private box = h("div.cards"); private purse = h("p.cash");
   constructor(private s: Sim, private send: Send) { this.el = h("div.draft.table", { role: "dialog", "aria-label": "The trader" }, h("h2", null, "The trader"), this.purse, this.box, h("div.dr", null, h("button.skipb", { onclick: () => this.send(5) }, h("span", null, "Leave"), h("kbd", null, "Esc"), h("kbd.pb", null, "B")))); this.draw(); }
   update() { this.draw(); }
   private draw() {
     const s = this.s; this.purse.replaceChildren("You have ", h("strong", null, String(s.scrap)), " scrap from this ride");
-    this.box.replaceChildren(...(s.deal ?? []).map((q, i) => { const poor = s.scrap < q.cost; return h("button.dc.f-iron", { class: q.sold ? "sold" : poor ? "poor" : "", style: "animation:none", disabled: q.sold || poor, onclick: () => this.send(i + 1) }, h("div.di", null, q.gun ? gunArt(q.gun, 60) : thing(GOOD[q.kind], 60, "chest")), h("div.dt", null, h("b", null, q.name), h("p", null, q.line), q.gun && !q.sold ? offered(s, q.gun) : null, h("small", null, thing("scrap", 22, "scrap"), h("span", null, q.sold ? "Sold" : poor ? `${q.cost} scrap. You need ${q.cost - s.scrap} more` : `${q.cost} scrap`))), h("kbd", null, String(i + 1))); }));
+    this.box.replaceChildren(...(s.deal ?? []).map((q, i) => { const poor = s.scrap < q.cost, idle = !q.sold && !s.wants(q.kind); return h("button.dc.f-iron", { class: q.sold ? "sold" : idle ? "poor idle" : poor ? "poor" : "", style: "animation:none", disabled: q.sold || poor || idle, onclick: () => this.send(i + 1) }, h("div.di", null, q.gun ? gunArt(q.gun, 60) : thing(GOOD[q.kind], 60, "chest")), h("div.dt", null, h("b", null, q.name), h("p", null, q.line), q.gun && !q.sold ? offered(s, q.gun) : null, h("small", null, thing("scrap", 22, "scrap"), h("span", null, q.sold ? "Sold" : idle ? NOW[q.kind] ?? "You don't need this now" : poor ? `${q.cost} scrap. You need ${q.cost - s.scrap} more` : `${q.cost} scrap`))), h("kbd", null, String(i + 1))); }));
   }
   leave() { this.el.remove(); }
 }

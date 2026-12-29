@@ -21,7 +21,7 @@ const ear = (clock: () => number = () => 0) => { const said: Said[] = [], loops 
 
 describe("every event of the street", () => {
   // what has no sound, and why: said once for each, so a new event cannot be forgotten
-  const QUIET = new Set(["work", "caltrops", "arc", "wet", "sweep", "bash", "tune", "tarend", "pool", "poolend", "laneend", "points", "hit", "wind", "streetwon", "streetlost", "poweron", "fetch", "telegraph", /* these follow what goes on, from frame() */ "reload", "doors", "hook", "streettick", /* a word on screen says it, or the blow itself is heard */ "leftgun", "noneed", "blow", "blowend", "pitend", "blowhit", "blowland"]);
+  const QUIET = new Set(["work", "caltrops", "arc", "wet", "sweep", "bash", "tune", "tarend", "pool", "poolend", "laneend", "points", "hit", "wind", "streetwon", "streetlost", "poweron", "fetch", "telegraph", /* these follow what goes on, from frame() */ "reload", "doors", "hook", "streettick", /* a word on screen says it, or the blow itself is heard */ "leftgun", "noneed", "strange", "blow", "blowend", "pitend", "blowhit", "blowland"]);
   it("is heard, or is on the list of those that need not be", () => {
     const types = new Set<string>(); for (const f of readdirSync(join(__dirname, "../src/core")).filter((x) => x.endsWith(".ts"))) for (const m of readFileSync(join(__dirname, "../src/core", f), "utf8").matchAll(/emit\(\{ t: "([a-z]+)"/g)) types.add(m[1]);
     const s = world(), dumb: string[] = []; expect(types.size).toBeGreaterThan(150); const kinds = ["", "slab", "repeater", "saw", "lamp", "event|x|boss", "ash", "bronze", "postmaster"];

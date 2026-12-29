@@ -70,7 +70,7 @@ function gap(id: BoardId, me: Row, next: Row | undefined, name: string): string 
 export async function mountBoards(root: HTMLElement, app: App, id: BoardId = "daily", back: 0 | 1 = 0): Promise<void> {
   const d = BOARDS.find((b) => b.id === id)!, group = d.kind, guilds = group === "guild", now = app.now(), body = h("div.g-board", null, h("p.note", null, "Loading scores")), foot = h("p.note"), mine = h("div.g-chips"), daily = id === "daily" || id === "hush", past = daily || id === "weekly" || id === "night";
   const groups = [["equal", "Same kit"], ["power", "Your gear"], ["guild", "Guilds"]] as const;
-  const start = () => (id === "deep" ? app.go("lines") : void startSolo(app, id === "hush" ? "daily" : (id as SoloEvent)));
+  const start = () => (id === "deep" ? app.go(app.save.lineOpen > 30 ? "deep" : "lines") : void startSolo(app, id === "hush" ? "daily" : (id as SoloEvent)));
   const play = h("button.main.go", { onclick: start }, id === "deep" ? "Go to the Deep Line" : rankedLabel(null)), also = h("button.side", { hidden: true, onclick: () => app.play({ mode: id === "hush" ? "daily" : (id as SoloEvent) }, true) }, "Practice first");
   screen(root, app, { title: "Boards", sub: group === "equal" ? "Only skill counts here" : group === "power" ? "Ranked with players of similar Power" : "Guilds of similar Power", tab: "boards", cls: "g", extra: h("button.g-cup", { onclick: () => app.go("events"), "aria-label": "Contests and prizes" }, pic("room_trophies", 40), h("span", null, "Contests")) },
     h("div.tabs.g-tabs", { role: "tablist" }, groups.map(([k, name]) => h("button", { role: "tab", "aria-selected": group === k, class: group === k ? "sel" : "", onclick: () => mountBoards(root, app, BOARDS.find((b) => b.kind === k)!.id) }, name))),

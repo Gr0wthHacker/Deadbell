@@ -2,6 +2,7 @@
  *  Each entry has steps. A reached step waits in the book as a stamp to collect: it pays a little, and every stamp adds a sliver of Power for good. */
 import type { ZoneResult } from "./contract";
 import { BELL_IDS, BIOMES, BOSS_IDS, FOE_IDS, FOE_LINE, GADGET_IDS, MIXES, ROUTE_JOBS, WEAPON_IDS, type BellId, type BiomeId, type FoeId, type GadgetId, type JobId, type WeaponId } from "./data";
+import { ODD_IDS, type OddId } from "./deep";
 import { FAMILIES, familyCount, FIND_BY_ID, FINDS, type Family } from "./finds";
 import type { ZoneSpec } from "./gen/zone";
 import { HYBRIDS, RECIPES } from "./parts";
@@ -21,9 +22,10 @@ export interface Book {
   find: Record<string, number>; chime: Partial<Record<Family, number>>; street: Partial<Record<StreetId, number>>;
   bell: Partial<Record<BellId, number>>; gadget: Partial<Record<GadgetId, number>>;
   /** guns joined and junk recipes found on the bench, by id */ weld: Record<string, number>; trick: Partial<Record<TrickId, number>>;
+  /** stops cleared under each strange condition of the Deep Line */ odd: Partial<Record<OddId, number>>;
   /** stamps collected so far, by entry, such as "foe:slab": 2 */ paid: Record<string, number>;
 }
-export const newBook = (): Book => ({ foe: {}, place: {}, find: {}, chime: {}, street: {}, bell: {}, gadget: {}, weld: {}, trick: {}, paid: {} });
+export const newBook = (): Book => ({ foe: {}, place: {}, find: {}, chime: {}, street: {}, bell: {}, gadget: {}, weld: {}, trick: {}, odd: {}, paid: {} });
 
 // ------------------------------------------------------------------ pages and entries
 export type PageId = "foes" | "places" | "finds" | "street" | "tools" | "bench";
@@ -36,7 +38,7 @@ export const PAGES: { id: PageId; name: string; title: string; titleName: string
   { id: "bench", name: "Bench", title: "book_bench", titleName: "Mad Welder" },
 ];
 /** Which kind of thing an entry is: decides where its number comes from and what a stamp pays. */
-export type Kind = "foe" | "boss" | "place" | "jobs" | "find" | "chime" | "street" | "bell" | "gadget" | "tool" | "pair" | "recipe" | "trick";
+export type Kind = "foe" | "boss" | "place" | "jobs" | "find" | "chime" | "street" | "bell" | "gadget" | "tool" | "pair" | "recipe" | "trick" | "odd";
 export interface Entry { key: string; page: PageId; kind: Kind; id: string; steps: readonly number[] }
 /** Set from what bots bring down in a zone (280 Drifters, 50 Skitters, 10 Blisters, 1 Slab), so that the third step takes a daily player some months. */
 const STEPS: Record<FoeId, readonly number[]> = {
@@ -50,12 +52,14 @@ export const ENTRIES: Entry[] = [
   ...FOE_IDS.map((id) => E("foes", isBoss(id) ? "boss" : "foe", id, STEPS[id])),
   ...BIOMES.flatMap((b) => [E("places", "place", b.id, [3, 50, 350]), E("places", "jobs", b.id, [PLACE_JOBS])]),
   ...FINDS.map((f) => E("finds", "find", f.id, [1, 40])), ...CHIMES.map((f) => E("finds", "chime", f, [1, 40])),
-  ...EVENT_IDS.map((id) => E("street", "street", id, [1, 10, 60])),
+  ...EVENT_IDS.map((id) => E("street", "street", id, [1, 10, 60])), ...ODD_IDS.map((id) => E("street", "odd", id, [1, 20])),
   ...WEAPON_IDS.map((id) => E("tools", "tool", id, [3, 10, 20])), ...BELL_IDS.map((id) => E("tools", "bell", id, [3, 60, 400])), ...GADGET_IDS.map((id) => E("tools", "gadget", id, [3, 60, 400])),
   ...HYBRIDS.map((q) => E("bench", "pair", q.id, [1])), ...RECIPES.map((q) => E("bench", "recipe", q.id, [1])), ...TRICK_IDS.map((id) => E("bench", "trick", id, [1, 25])),
 ];
 export const ENTRY: Record<string, Entry> = Object.fromEntries(ENTRIES.map((e) => [e.key, e]));
-export const STAMPS = ENTRIES.reduce((n, e) => n + e.steps.length, 0);
+/** The strange conditions stand on the street page and pay their stamps, but no page, no title and no Power waits for them: they are for those who are done with the rest */
+const beyond = (e: Entry) => e.kind === "odd";
+export const STAMPS = ENTRIES.reduce((n, e) => n + (beyond(e) ? 0 : e.steps.length), 0);
 /** What a full book adds to damage and health, and so to Power. */
 export const BOOK_BONUS = 0.05;
 /** A tin stamp counts once, a bronze one four times and a gold one ten times, so most of it takes months. */
@@ -64,7 +68,7 @@ const WORTH = [1, 4, 10];
 /** which stamp a step gives: 0 tin, 1 bronze, 2 gold */
 export const metal = (e: Entry, step: number): 0 | 1 | 2 => (e.kind === "jobs" ? 1 : (step as 0 | 1 | 2));
 /** pairs of the later guns fill pages and pay, but add no Power: nobody's book is worth less for there being more to find */
-const FIRST = new Set(HYBRIDS.slice(0, 36).map((q) => `pair:${q.id}`)), extra = (e: Entry) => (e.kind === "pair" && !FIRST.has(e.key)) || (e.kind === "tool" && WEAPON_IDS.indexOf(e.id as WeaponId) > 7);
+const FIRST = new Set(HYBRIDS.slice(0, 36).map((q) => `pair:${q.id}`)), extra = (e: Entry) => beyond(e) || (e.kind === "pair" && !FIRST.has(e.key)) || (e.kind === "tool" && WEAPON_IDS.indexOf(e.id as WeaponId) > 7);
 const FULL = ENTRIES.reduce((n, e) => n + (extra(e) ? 0 : 1) * e.steps.reduce((a, _, i) => a + WORTH[metal(e, i)], 0), 0);
 /** Share of Power one stamp adds. */
 export const stampBonus = (e: Entry, step: number): number => extra(e) ? 0 : (BOOK_BONUS * WORTH[metal(e, step)]) / FULL;
@@ -127,6 +131,7 @@ export function countOf(s: Save, e: Entry): number {
     case "bell": return b.bell[e.id as BellId] ?? 0;
     case "pair": case "recipe": return b.weld[e.id] ?? 0;
     case "trick": return b.trick[e.id as TrickId] ?? 0;
+    case "odd": return b.odd?.[e.id as OddId] ?? 0;
     default: return b.gadget[e.id as GadgetId] ?? 0;
   }
 }
@@ -140,7 +145,7 @@ export function stampPay(e: Entry, step: number): StampPay {
 }
 /** Stamps ready to collect, on one page or in the whole book. */
 export function stampsDue(s: Save, page?: PageId): number { let n = 0; for (const e of ENTRIES) if (!page || e.page === page) { const t = standing(s, e); n += t.reached - t.paid; } return n; }
-export function stampsHeld(s: Save, page?: PageId): { have: number; of: number } { let have = 0, of = 0; for (const e of ENTRIES) if (!page || e.page === page) { have += standing(s, e).paid; of += e.steps.length; } return { have, of }; }
+export function stampsHeld(s: Save, page?: PageId): { have: number; of: number } { let have = 0, of = 0; for (const e of ENTRIES) if (!beyond(e) && (!page || e.page === page)) { have += standing(s, e).paid; of += e.steps.length; } return { have, of }; }
 /** Share added to damage and health. Counts collected stamps only, so the number moves when the player presses. */
 export function bookBonus(s: Save): number { const p = s.book?.paid; if (!p) return 0; let n = 0; for (const k in p) { const e = ENTRY[k]; if (e && !extra(e)) for (let i = 0; i < p[k] && i < e.steps.length; i++) n += WORTH[metal(e, i)]; } return (BOOK_BONUS * n) / FULL; }
 /** Collects every waiting stamp, or one entry's. A full page earns its title. Null when nothing was waiting. */
@@ -168,7 +173,7 @@ export function noteZone(s: Save, r: ZoneResult, spec: ZoneSpec, had: readonly s
   const p = (b.place[spec.biome] ??= { n: 0, best: 0, jobs: [] }); p.best = Math.max(p.best, r.score);
   if (!r.cleared) return;
   p.n++; if (ROUTE_JOBS.includes(spec.job) && !p.jobs.includes(spec.job)) p.jobs.push(spec.job);
-  add(b.bell, r.bell); if (r.gadget) add(b.gadget, r.gadget);
+  for (const k of spec.odds ?? []) add((b.odd ??= {}), k); add(b.bell, r.bell); if (r.gadget) add(b.gadget, r.gadget);
 }
 /** A book for a save from before there was one, from what it still knows. Kills are shared out by the crowds it has met; finds, bells and street events were never kept. */
 export function bookFrom(s: Pick<Save, "stats" | "director" | "lineOpen">): Book {
@@ -186,7 +191,7 @@ export function bookFrom(s: Pick<Save, "stats" | "director" | "lineOpen">): Book
 export function readBook(v: unknown): Book {
   const b = newBook(), o = (v && typeof v === "object" ? v : {}) as Record<string, any>, num = (x: unknown) => (typeof x === "number" && isFinite(x) && x > 0 ? Math.floor(x) : 0);
   const take = (to: Record<string, number>, from: unknown, ids: readonly string[]) => { if (from && typeof from === "object") for (const k of ids) { const n = num((from as Record<string, unknown>)[k]); if (n) to[k] = n; } };
-  take(b.foe, o.foe, FOE_IDS); take(b.find, o.find, FINDS.map((f) => f.id)); take(b.chime, o.chime, CHIMES); take(b.street, o.street, EVENT_IDS); take(b.bell, o.bell, BELL_IDS); take(b.gadget, o.gadget, GADGET_IDS); take(b.weld, o.weld, [...WELDS]); take(b.trick, o.trick, TRICK_IDS);
+  take(b.foe, o.foe, FOE_IDS); take(b.find, o.find, FINDS.map((f) => f.id)); take(b.chime, o.chime, CHIMES); take(b.street, o.street, EVENT_IDS); take(b.bell, o.bell, BELL_IDS); take(b.gadget, o.gadget, GADGET_IDS); take(b.weld, o.weld, [...WELDS]); take(b.trick, o.trick, TRICK_IDS); take(b.odd, o.odd, ODD_IDS);
   for (const p of BIOMES) { const q = o.place?.[p.id]; if (q && typeof q === "object") b.place[p.id] = { n: num(q.n), best: num(q.best), jobs: Array.isArray(q.jobs) ? ROUTE_JOBS.filter((j) => q.jobs.includes(j)) : [] }; }
   if (o.paid && typeof o.paid === "object") for (const e of ENTRIES) { const n = Math.min(e.steps.length, num(o.paid[e.key])); if (n) b.paid[e.key] = n; }
   return b;
@@ -196,7 +201,7 @@ export function holdBook(book: unknown, s: Save): { cut: boolean; pay: StampPay 
   const b = readBook(book), z = s.stats.zones; let cut = false, left = Math.ceil(s.stats.kills * 1.05) + z; /* a book made from an old save shares its kills out by estimate */
   const cap = (o: Partial<Record<string, number>>, max: number) => { for (const k in o) if (o[k]! > max) { cut = true; if (max > 0) o[k] = max; else delete o[k]; } };
   for (const k of FOE_IDS) { const n = b.foe[k] ?? 0, m = Math.min(left, isBoss(k) || k === "marked" ? 2 * z : k === "nest" ? 6 * z : left); if (n > m) { cut = true; if (m > 0) b.foe[k] = m; else delete b.foe[k]; } left -= Math.min(n, m); }
-  cap(b.find, z); cap(b.chime, z); cap(b.street, 2 * z); cap(b.bell, z); cap(b.gadget, z); cap(b.weld, z); cap(b.trick, 12 * z);
+  cap(b.find, z); cap(b.chime, z); cap(b.street, 2 * z); cap(b.bell, z); cap(b.gadget, z); cap(b.weld, z); cap(b.trick, 12 * z); cap(b.odd, s.lineOpen > 30 ? z : 0);
   let zones = z; for (const p of BIOMES) { const q = b.place[p.id]; if (!q) continue; if (q.n > zones) { cut = true; q.n = zones; } zones -= q.n; q.best = Math.min(q.best, 2e6); if (q.jobs.length > q.n) { if (q.n < q.jobs.length && q.n === 0) cut = true; q.jobs = q.jobs.slice(0, q.n); } }
   s.book = b; const pay: StampPay = { scrap: 0, bronze: 0, marks: 0, cores: 0 };
   for (const e of ENTRIES) { const n = b.paid[e.key] ?? 0, r = standing(s, e).reached; if (n > r) { cut = true; if (r) b.paid[e.key] = r; else delete b.paid[e.key]; } for (let i = 0; i < Math.min(n, r); i++) { const p = stampPay(e, i); pay.scrap += p.scrap; pay.bronze += p.bronze; pay.marks += p.marks; pay.cores += p.cores; } }

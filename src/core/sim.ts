@@ -14,7 +14,7 @@ import { foundSlots, planOf, rollGun, rollPair, rollPart, softAt, type Plan, typ
 import { oddsOf, PRESS, pull, streetPool } from "./press";
 import { bellName, copyBuild, copyKit, gunOf, hybridOf, merge, newKit, PART_IDS, partsAt, RECIPE, plain, weld, AT, BAG_GUNS, BAG_PARTS, gunAt, JUNK_SCRAP, isGun, PRY_COST, PARTS, TIER_OF, type Build, type Gun, type Kit, type PartId } from "./parts";
 import { TRICKS, type TrickId } from "./tricks";
-import { BELLHOP, GUNNER, HAULER, LOOK_IDS, LOOKOUT, MEDIC, SAME_TRADE, type LookId, type Mate, type TradeId } from "./people";
+import { BELLHOP, GUNNER, HAULER, LOOK_IDS, LOOKOUT, MEDIC, shareAt, type LookId, type Mate, type TradeId } from "./people";
 /** where those who ride along keep, from straight behind you: how far round, how far off */
 const PLACES: readonly (readonly [number, number])[] = [[0.7, 1.9], [-0.7, 1.9], [0, 2.8]];
 import { angDiff, clamp, datan2, dcos, dsin, TAU } from "./dmath";
@@ -31,13 +31,15 @@ import { Rng } from "./rng";
 import { backswing, bossBite, bossBulk, bossStep, bossWeigh, crack, hidden, mute, newBoss, ration, rebound, slack, steady, stepBosses, verse, type BossState, type Horse, type Lane, type Parcel, type Pool, type Print, type Quiet } from "./bosses";
 import { clearBoss, type Blow, type Pit } from "./turns";
 import { Street } from "./street";
+import { deepClimb, deepLuck, ODD, ODDS, type OddId } from "./deep";
+import { fallen, felt, gait, huntLeft, startStrange, stepStrange, type Strange } from "./strange";
 import { doomed, hitMore, hold, moreGadgets, onDash, onDodge, onTakedown, pocket, ringToll, settleRinger, stepTolls, TRAIT, type Beam, type Decoy, type Express, type Grave, type Held, type Pup } from "./tolls";
 
 export const enum St { sleep, idle, lure, hunt, wind, stun, march }
 export interface FoeE extends LateBits, NumbBits {
   id: number; k: FoeId; d: Foe; x: number; y: number; px: number; py: number; vx: number; vy: number; face: number; hp: number; max: number;
   st: St; t: number; cd: number; attr: number; prio: number; lost: number; sp: number; burn: number; burnDps: number; slow: number; stun: number; hitT: number;
-  tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; gun?: Build; /** when a hazard last caught it */ hazT?: number; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number; /** how far it has set, seconds frozen solid, wet, and dragged in: see arms.ts */ ice: number; frz: number; soak: number; reel: number; /** blows that wait for the clock to go on */ held?: Held; /** a boss: its phase and what it is up to, see bosses.ts */ b?: BossState;
+  tgt: number; kx: number; ky: number; dead: boolean; hazard: boolean; env: number; ai: number; aiT: number; mark: number; ring: number; /** leads a horde and carries a gun */ lead?: boolean; gun?: Build; /** when a hazard last caught it */ hazT?: number; /** the gun that hit it last, and when */ by: Gun | null; byT: number; /** seconds of paint left */ paint: number; /** hits that chilled it */ cold: number; plated: boolean; vuln: number; sepx: number; sepy: number; wa: number; bossHp?: number; /** how far it has set, seconds frozen solid, wet, and dragged in: see arms.ts */ ice: number; frz: number; soak: number; reel: number; /** blows that wait for the clock to go on */ held?: Held; /** it has got up once. Until when a tough one looks after it, and until when a lamp shows it: see strange.ts */ again?: boolean; kept?: number; shown?: number; /** a boss: its phase and what it is up to, see bosses.ts */ b?: BossState;
 }
 export interface Ally { id: number; k: LookId | "ringer" | "dog"; x: number; y: number; px: number; py: number; face: number; hp: number; max: number; found: boolean; safe: boolean; dead: boolean; cd: number; sp: number; hurtT: number; /** rides along from home, by trade */ mate?: TradeId; /** which one at home, the place they keep behind you, and what they add beside others of their trade */ pid?: number; at?: number; k2?: number; lv?: number; name?: string; /** what they have given so far */ gave?: number; /** where it stood at the last check, and seconds without getting anywhere */ ax?: number; ay?: number; stuck?: number }
 export interface Attr { id: number; kind: "bell" | "gun" | "alarm" | "machine" | "echo" | "drop" | "tram" | "herd" | "scream"; x: number; y: number; r: number; prio: number; until: number; field: Uint16Array; bell: BellId | null; own: number; slow: number }
@@ -94,14 +96,15 @@ export class Sim {
   peal = 0; pealT = 0; pealPaid = 0; bestPeal = 0; noiseSum = 0; stirMax = 0; kills = 0; hazardKills = 0; takedowns = 0; killsBy: Partial<Record<FoeId, number>> = {};
   sc = { kills: 0, peals: 0, job: 0, side: 0, caches: 0, tricks: 0 }; scrap = 0; bronze = 0; meds = 0; rescued = 0; drops = 0; revealed = false; /** what took health last, and bells thrown */ lastHit = ""; rung = 0;
   hint: Target | null = null; /** all that a shot could set off from here */ targets: Target[] = []; events: { at: number; k: string }[] = []; note = ""; hasRule: Record<string, boolean> = {}; trader: { x: number; y: number; p: number; used: boolean; goods: Good[]; /** step away before the table opens again */ away: boolean } | null = null;
+  /** the strange conditions of the Deep Line, see strange.ts. air: how far sound carries, eyes: how far they see */ strange: Strange | null = null; air = 1; eyes = 1; odd(k: OddId): boolean { return !!this.hasRule[k]; } /** more of them come down there, so each drops scrap less often */ private get thrift(): number { return this.cfg.spec.depth ? 1 / this.cl.crowd : 1; }
   marker: { x: number; y: number; k: "cache" | "drop" | "ally" | "trader" } | null = null; supply: { x: number; y: number; at: number } | null = null;
   /** the surprises of this zone, see street.ts */ street: Street; /** how the five later jobs stand, see jobs.ts */ jb: JobState = {}; /** a side ride and how it stands, see modeplay.ts */ md: PlayState | null = null;
 
   constructor(public cfg: ZoneConfig, zone?: Zone) {
     const z = (this.zone = zone ?? buildZone(cfg.spec));
     this.w = z.w; this.h = z.h; this.solid = z.solid.slice(); this.rng = new Rng(cfg.spec.seed ^ 0x5bd1e995, "play");
-    for (const r of cfg.spec.rules) this.hasRule[r] = true;
-    { const even = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1; this.cl = climb(cfg.spec.line, even || !!cfg.spec.play); } this.odds = this.outmatch(); this.mercy = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1 ? 0 : 0.5 * clamp((cfg.spec.line - 4) / 8, 0, 1);
+    for (const r of cfg.spec.rules) this.hasRule[r] = true; for (const k of cfg.spec.odds ?? []) this.hasRule[k] = true;
+    { const even = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1; this.cl = cfg.spec.depth ? deepClimb(cfg.spec.depth) : climb(cfg.spec.line, even || !!cfg.spec.play); } this.odds = this.outmatch(); this.mercy = cfg.ranked && cfg.stats.dmg === 1 && cfg.stats.hp === 1 ? 0 : 0.5 * clamp((cfg.spec.line - 4) / 8, 0, 1);
     this.x = this.px = z.start.x; this.y = this.py = z.start.y; this.lastLoud = { x: this.x, y: this.y }; this.late = newLate(this); this.twist = twistOf(cfg.spec.layout);
     this.hordeDue = this.twist === "open" ? 26 : this.rng.range(24, 36);
     this.kit = cfg.kit ? copyKit(cfg.kit) : newKit(cfg.weapons.slice(0, 2)); this.sync(); this.bell = cfg.bell; this.gadget = cfg.gadget; this.finds = [...cfg.finds]; this.level = cfg.level; this.xp = cfg.xp; this.rerolls = cfg.rerolls;
@@ -132,13 +135,13 @@ export class Sim {
       for (let i = 0; i < Math.min(n, pool.length); i++) this.events.push({ at: (this.first ? 60 : 22) + i * 32 + this.rng.range(-2, 2), k: pool[i] });
     }
     if (this.job === "endless") this.jobDone = false;
-    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); if (cfg.crew) for (const m of cfg.crew.slice(0, 3)) this.joinMate(m); /* a load stays on the tram when its hauler stays behind */ if (this.kit.sack && !this.kit.sack.parts.length && !this.kit.sack.guns.length && !this.crew.some((a) => a.mate === "hauler")) delete this.kit.sack; if (!cfg.spec.play || cfg.spec.play === "quiet") this.jb = startJob(this); this.md = startPlay(this); if (this.twist === "den") this.settleDen(); settleRinger(this); if (cfg.help) leaveBox(this, cfg.help);
+    this.street = new Street(z, this.solid); this.refreshField(true); this.scatter(); if (cfg.crew) for (const m of cfg.crew.slice(0, 3)) this.joinMate(m); /* a load stays on the tram when its hauler stays behind */ if (this.kit.sack && !this.kit.sack.parts.length && !this.kit.sack.guns.length && !this.crew.some((a) => a.mate === "hauler")) delete this.kit.sack; if (!cfg.spec.play || cfg.spec.play === "quiet") this.jb = startJob(this); this.md = startPlay(this); if (this.twist === "den") this.settleDen(); settleRinger(this); if (cfg.help) leaveBox(this, cfg.help); this.strange = startStrange(this);
   }
   /** Being outmatched hurts twice: foes above the player's Power hit harder still, foes below it only as hard as they are. 1 at even Power, and always 1 on equal-kit boards. */
   private odds = 1; /** how steep this line is, see climb.ts */ cl: Climb = climb(1);
   /** Far lines hit so hard that one slip used to end the run. Below 40% health, hits there do this much less, so there is time to get away. 0 up to line 10 and on equal-kit boards. */
   private mercy = 0; private acidAt = -9;
-  private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? r * Math.sqrt(Math.sqrt(r)) : 1, 1, 1.6); }
+  private outmatch() { const c = this.cfg, s = c.stats; if (c.ranked && s.dmg === 1 && s.hp === 1) return 1; const mine = (s.dmg * (1 + s.crit * (s.critDmg - 1)) * s.hp) / (1 - s.resist); const r = Math.sqrt((c.foeHp * c.foeDmg) / mine); return clamp(r > 1 ? (c.spec.depth ? Math.sqrt(r) : r * Math.sqrt(Math.sqrt(r))) : 1, 1, 1.6); } // the deep is always a little too much for everyone, so there it hurts once and a half
   get job() { return this.cfg.spec.job; }
   /** the very first stop of the first line, where everything is gentler */
   private get first() { return this.cfg.spec.line < 2 && this.cfg.spec.stop === 0; }
@@ -182,7 +185,7 @@ export class Sim {
     this.stepHazards();
     this.stepTraps(); this.stepClocks(); stepTolls(this); stepBosses(this);
     this.stepSites();
-    this.stepEvents(); this.street.step(this);
+    this.stepEvents(); this.street.step(this); if (this.strange) stepStrange(this, this.strange);
     this.stepStir();
     this.stepPicks();
     this.stepPeal();
@@ -275,7 +278,7 @@ export class Sim {
     if (f.k === "sexton" && f.stun > 0) m *= 2;
     if (f.st === St.lure && f.prio >= 3 && this.mods.vulnHeld) m *= 1 + this.mods.vulnHeld;
     if (f.b) m *= bossWeigh(this, f, how); if (f.d.boss && haz) m *= 0.5; // hazards help with bosses, but never finish the job alone
-    if (f.paint > 0) m *= 1.3; return m * downed(this, f);
+    if (f.paint > 0) m *= 1.3; if (this.strange) m *= felt(this, f, how, haz); return m * downed(this, f);
   }
   hurtFoe(f: FoeE, dmg: number, how: "shot" | "fire" | "volt" | "blast" | "hazard" | "blade" | "take" | "bell", ang: number | null, haz = false, knock = 0) {
     if (f.dead) return; if (f.frz > 0 && !this.arm.icing && how !== "take") { dmg += shatter(this, f); if (f.dead) return; } const m = this.weigh(f, how, ang, haz) * hitMore(this, f); dmg *= m; if (this.stopT > 0 && hold(this, f, dmg, how, ang, haz, knock)) return; this.land(f, dmg, how, ang, haz, knock, m);
@@ -303,11 +306,11 @@ export class Sim {
     if (f.by && this.t - f.byT < 0.7) this.parting(f, f.by);
     if (f.k !== "nest" && !f.d.boss) { this.corpses.push({ x: f.x, y: f.y, k: f.k, t: this.t }); if (this.corpses.length > 60) this.corpses.shift(); }
     if (f.k === "blister") { this.swells.push({ x: f.x, y: f.y, at: this.t + OWN.swell, r: 2.6, dmg: 46 * this.cfg.foeHp, f }); this.emit({ t: "swell", x: f.x, y: f.y, r: 2.6, n: OWN.swell }); }
-    if (f.late) deadLate(this, f, env || how === "take");
+    if (f.late) deadLate(this, f, env || how === "take"); if (this.strange) fallen(this, this.strange, f);
     if (f.burn > 0 && this.mods.burnBurst) this.near(f.x, f.y, 1.7, (o) => { if (o !== f) this.hurtFoe(o, this.mods.burnBurst * this.cfg.stats.dmg, "fire", null); });
     if (f.d.boss) { this.drop("bronze", f.x, f.y, 4); this.drop("scrap", f.x, f.y, 16); this.drops++; clearBoss(this, f); this.emit({ t: "bossdown", x: f.x, y: f.y, k: f.k }); this.sc.peals += 0; }
     else if (f.k === "marked") { this.drop("bronze", f.x, f.y, 2); this.drop("scrap", f.x, f.y, 8); }
-    else if (this.rng.f() < 0.075 * (1 + this.cfg.stats.luck)) this.drop("scrap", f.x, f.y, 2);
+    else if (this.rng.f() < 0.075 * (1 + this.cfg.stats.luck) * this.thrift) this.drop("scrap", f.x, f.y, 2);
     // junk and guns: by luck, and never too long without
     this.sinceJunk++; this.sinceGun++; const rich = f.d.xp >= 6 ? 4 : 1, luck = 1 + this.cfg.stats.luck;
     if (f.lead) { this.either(f.x, f.y, { gun: f.gun ?? this.rollGun(true) }, { part: this.rollPart("lead") }); this.near(f.x, f.y, 8, (o) => { if (o !== f) o.stun = Math.max(o.stun, o.d.boss || o.k === "marked" ? 0.5 : 2); }); this.sc.kills += 60 * this.mult; this.emit({ t: "leaddown", x: f.x, y: f.y }); }
@@ -336,9 +339,9 @@ export class Sim {
   private get junk(): PartId[] { return this.cfg.ranked ? PART_IDS : partsAt(this.cfg.spec.line); }
   /** how much lands here, see loot.ts, and how much has */
   private get plan(): Plan { return (this.planned ??= planOf(this.cfg.spec.line)); } private planned?: Plan; /** is there room for one more piece, or one more gun */ private more(gun = false): boolean { const on = this.job === "endless" ? Math.floor(this.t / 150) : 0; return gun ? this.gunN < this.plan.guns + (on >> 1) : this.junkN < this.plan.most + on; } private junkN = 0; private gunN = 0; private leads = 0;
-  private rollPart(from: Source): PartId { return rollPart(this.rng, this.cfg.spec.line, from, this.cfg.ranked); }
+  private rollPart(from: Source): PartId { const d = this.cfg.spec.depth; if (d && from !== "lead" && this.rng.f() < deepLuck(d)) from = from === "street" ? "chest" : "lead"; return rollPart(this.rng, this.cfg.spec.line, from, this.cfg.ranked && !d); }
   /** a gun someone left behind. fine: a leader's, a boss's or the last one */
-  private rollGun(fine = false): Build { return rollGun(this.rng, this.cfg.spec.line, new Set(this.kit.builds.map((b) => b.a)), fine, this.cfg.ranked); }
+  private rollGun(fine = false): Build { const d = this.cfg.spec.depth, b = rollGun(this.rng, this.cfg.spec.line, new Set(this.kit.builds.map((b) => b.a)), fine || (!!d && this.rng.f() < deepLuck(d)), this.cfg.ranked && !d); if (d && !b.parts.length && this.rng.f() < deepLuck(d) * 1.2) b.parts.push(this.rollPart("street")); return b; }
   dropPart(x: number, y: number, part?: PartId) { this.sinceJunk = 0; if (!part) this.junkN++; this.drop("part", x, y, 1); this.picks[this.picks.length - 1].part = part ?? this.rollPart("street"); }
   dropGun(x: number, y: number, gun?: Build) { this.sinceGun = 0; this.gunN++; this.drop("gun", x, y, 1); this.picks[this.picks.length - 1].gun = gun ?? this.rollGun(); }
   /** Two things side by side, one to take. They lie left and right of the way you came, both in the open, and where there is no room for two only the first falls. */
@@ -418,7 +421,7 @@ export class Sim {
   /** A sound in the world. prio: 1 step, 2 gun, 2.5 machine, 3 bell. Returns the attractor, if one was made. */
   noise(x: number, y: number, r: number, kind: Attr["kind"], prio: number, secs: number, stirAdd: number, opt: { bell?: BellId; own?: number; slow?: number; byPlayer?: boolean; pull?: boolean } = {}): Attr | null {
     if (kind !== "bell" && kind !== "tram" && this.inSmoke(x, y)) return null;
-    if (this.on("downpour") && r < 9) r *= 0.6;
+    if (this.on("downpour") && r < 9) r *= 0.6; if (kind !== "tram") r *= this.air; if (this.strange && this.odd("loudest") && r >= ODD.loudest.over) { r *= ODD.loudest.reach; if (kind === "gun" && !opt.byPlayer && r >= ODD.loudest.blast * ODD.loudest.reach) { kind = "alarm"; prio = 2.6; secs = ODD.loudest.hold; } } // a blast has a place of its own then, and they go there
     if (kind === "machine" && !opt.pull) prio = Math.min(prio, 2.3); // the job is loud, but whoever hunts you keeps hunting you
     if (opt.byPlayer) { if (this.twist === "echo") r *= 1.25; this.noiseSum += r; if (r > 5) { this.quietT = 0; this.lastLoud = { x, y }; } }
     this.stir = Math.min(5.99, this.stir + stirAdd * this.mods.stirGain);
@@ -522,7 +525,7 @@ export class Sim {
     if (this.hp <= 0 || this.over || (this.md && this.md.out > 0)) return; // a side ride that is won stays won
     if (by && this.iT > 0) { this.emit({ t: "dodge", x: this.x, y: this.y }); onDodge(this); return; }
     if (how === "fire" && (this.mods.fireProof || this.cfg.ringer === "ash")) return;
-    let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * (by?.b ? bossBite(this.cl.dmg) * (by.b.hard ? 0.72 : 1) : this.cl.dmg) * this.bite() * this.odds * this.met.dmg * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
+    if (this.odd("thinskin")) n *= ODD.thinskin.you; let v = n * (by || how === "acid" || how === "spit" ? this.cfg.foeDmg * (by?.b ? bossBite(this.cl.dmg) * (by.b.hard ? 0.72 : 1) : this.cl.dmg) * this.bite() * this.odds * this.met.dmg * Math.min(3, 0.75 + 0.25 * this.press()) : how === "cold" || how === "spores" || how === "fire" ? this.maxHp / 100 : this.maxHp / 100);
     if (from) v *= guard(this, from, how);
     if (how === "acid") { if (this.t - this.acidAt < 0.4) v *= 0.3; else this.acidAt = this.t; } // wet is wet: several that burst together are not several times as bad
     if (by && this.mercy && this.hp < this.maxHp * 0.4) v *= 1 - this.mercy;
@@ -891,7 +894,7 @@ export class Sim {
   private ringBell(x: number, y: number, b: BellId, small: boolean) {
     if (mute(this, x, y)) { if (!small) this.bellCd = Math.max(this.bellCd, this.bellCdMax() * 0.5); return; } const B0 = BELLS[b], s = this.cfg.stats, r = (this.twist === "echo" ? 1.4 : 1) * B0.reach * this.mods.bellReach * s.bellReach * (small ? 0.6 : 1), secs = B0.time * this.mods.bellTime * s.bellTime * (small ? 0.6 : 1);
     const a = this.noise(x, y, r, "bell", 3, secs, small ? 0 : B0.stir, { bell: b, slow: b === "musicbox" ? 0.4 : 1 });
-    if (!small) this.rung++; this.bells.push({ id: this.nid++, b, x, y, t: 0, until: this.t + secs, attr: a?.id ?? 0, small, hurtT: 0, hp: 3 }); this.emit({ t: "ring", x, y, r, k: b, id: this.nid - 1, n: secs });
+    if (!small) this.rung++; this.bells.push({ id: this.nid++, b, x, y, t: 0, until: this.t + secs, attr: a?.id ?? 0, small, hurtT: 0, hp: 3 }); this.emit({ t: "ring", x, y, r: r * this.air, k: b, id: this.nid - 1, n: secs });
   }
   private stepBells() {
     for (let i = this.bells.length - 1; i >= 0; i--) {
@@ -974,6 +977,7 @@ export class Sim {
     const out = (q: { x: number; y: number }) => { if (this.sol(Math.floor(q.x), Math.floor(q.y))) { const o = this.landing(q.x, q.y); q.x = o.x; q.y = o.y; } };
     out(this); this.refreshField(true); for (const f of this.foes) if (f.k !== "nest") out(f); for (const a of this.allies) out(a); for (const q of this.picks) out(q); for (const q of this.caches) out(q); for (const q of this.sites) if (q.k === "cell" || q.k === "cart" || q.k === "keep") out(q); if (this.trader) out(this.trader); this.regrid();
   }
+  /** something that stands in the way has come or gone */ refit() { this.regrid(); }
   private regrid() { this.refreshField(true); for (const a of this.attrs) this.fillField(a.field, a.x, a.y); }
   /** a dash into a drum sends it rolling */
   private kick() {
@@ -1110,12 +1114,12 @@ export class Sim {
     const deaf = f.k === "waxer", keen = !deaf && f.st === St.lure && f.prio < 2 && this.quietT < 3 && !this.on("fog"); // whoever follows the shots is looking for you
     if (this.veiled) return false; if (this.inSmoke(this.x, this.y)) return d < 1.4;
     const st = this.mods.quietStep * (this.cfg.stats.step ?? 1), step = this.mag === 2 || this.dashT > 0 ? PLAYER.runHear * st : this.mag === 1 ? PLAYER.creepHear * st : 0.9;
-    const soft = this.mag <= 1 && this.dashT <= 0, back = soft && this.behind(f), hr = step * f.d.hear * (this.twist === "echo" ? 1.25 : 1) * (this.on("downpour") ? 0.6 : 1) * (f.st === St.sleep ? (soft ? 0.4 : 0.6) : back ? 0.4 : 1); // a careful step behind someone goes unheard
-    if (keen && d < 14) return true; if (d > Math.max(hr, f.d.sight)) return false;
+    const soft = this.mag <= 1 && this.dashT <= 0, back = soft && this.behind(f), hr = step * f.d.hear * (this.twist === "echo" ? 1.25 : 1) * (this.on("downpour") ? 0.6 : 1) * this.air * (f.st === St.sleep ? (soft ? 0.4 : 0.6) : back ? 0.4 : 1); // a careful step behind someone goes unheard
+    if (keen && d < 14) return true; if (d > Math.max(hr, f.d.sight * this.eyes)) return false;
     const see = this.los(f.x, f.y, this.x, this.y);
     if (d < hr * (see || this.on("thinwalls") ? 1 : 0.65)) return true;
     if (!see || f.st === St.sleep) return false;
-    let s = f.d.sight * (this.on("fog") ? 0.7 : 1) * (this.on("blackout") || this.t < this.cutUntil ? 0.7 : 1);
+    let s = f.d.sight * this.eyes * (this.on("fog") ? 0.7 : 1) * (this.on("blackout") || this.t < this.cutUntil ? 0.7 : 1);
     if (this.mag <= 1 && this.dashT <= 0) s *= this.zone.tall[this.cell(this.x, this.y)] ? 0.25 : 0.62;
     if (d > s) return false;
     if (d < (soft || deaf ? 0.7 : 1.5)) return true;
@@ -1146,7 +1150,7 @@ export class Sim {
       if (f.k === "nest") { this.stepNest(f); continue; }
       if (f.d.boss) { this.stepBoss(f); this.moveFoe(f); continue; }
       const dx = this.x - f.x, dy = this.y - f.y, d = Math.sqrt(dx * dx + dy * dy);
-      let sp = f.sp * wade(f, 0.5) * (f.late || f.led || f.brisk > 0 ? pace(this, f, d) : 1);
+      let sp = f.sp * wade(f, 0.5) * (f.late || f.led || f.brisk > 0 ? pace(this, f, d) : 1); if (this.strange) sp *= gait(this, f, dx, dy, d);
       if (f.st !== St.hunt && f.st !== St.wind && this.tick % 4 === f.id % 4 && d < 26) {
         const lured = f.st === St.lure && f.prio >= 2.4;
         if ((!lured || d < 1.5) && this.sense(f, d, dx, dy)) { if (f.st === St.sleep || f.st === St.idle) { this.quietRun = 0; this.emit({ t: "notice", x: f.x, y: f.y, k: f.k, id: f.id }); } f.st = St.hunt; f.lost = 0; f.tgt = 0; if (f.k === "crier" && f.cd <= 0) { f.st = St.wind; f.t = f.d.wind; this.emit({ t: "wind", x: f.x, y: f.y, k: f.k, id: f.id }); } }
@@ -1283,7 +1287,7 @@ export class Sim {
       if (a.dead || a.safe) continue; a.hurtT += DT; a.cd -= DT;
       const d = Math.sqrt((a.x - this.x) ** 2 + (a.y - this.y) ** 2);
       if (!a.found) { if (d < 2.2) { a.found = true; this.emit({ t: "found", x: a.x, y: a.y, k: a.k }); if (a.k !== "ringer") this.beat(9); this.noise(a.x, a.y, 9, "gun", 1.6, 2, 0.02, {}); if (a.k === "ringer") this.sc.side += 150 * this.mult; } else continue; }
-      const sp = a.k === "dog" ? 5.4 : a.mate ? 4.9 : a.k === "ringer" ? 4.5 : this.cfg.ringer === "bram" ? TRAIT.bram.lead : 3.7;
+      const sp = a.k === "dog" ? 5.4 : a.mate ? (d > 4 ? 5.9 : 4.9) : a.k === "ringer" ? 4.5 : this.cfg.ringer === "bram" ? TRAIT.bram.lead : 3.7;
       if (a.mate && d < 3.4 && this.takePlace(a, d)) { /* close by, and in nobody's way */ } else if (d > 2.1) {
         const cx = Math.floor(a.x), cy = Math.floor(a.y); let bv = this.playerField[cy * this.w + cx], bx = 0, by = 0;
         for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) { if ((!ox && !oy) || this.sol(cx + ox, cy + oy) || (ox && oy && (this.sol(cx + ox, cy) || this.sol(cx, cy + oy)))) continue; const v = this.playerField[(cy + oy) * this.w + cx + ox]; if (v < bv) { bv = v; bx = ox; by = oy; } }
@@ -1302,12 +1306,12 @@ export class Sim {
 
   /** Someone from home gets on. They make no sound of their own and nobody quiet takes notice of them. */
   private joinMate(m: Mate) {
-    const i = this.crew.length, w = this.face + Math.PI + PLACES[i][0], o = this.landing(this.x + dcos(w) * PLACES[i][1] * 0.8, this.y + dsin(w) * PLACES[i][1] * 0.8), hp = Math.round((80 + m.lv * 5) * this.cfg.stats.hp), same = this.crew.filter((q) => q.mate === m.trade).length, k2 = SAME_TRADE ** same;
+    const i = this.crew.length, w = this.face + Math.PI + PLACES[i][0], o = this.landing(this.x + dcos(w) * PLACES[i][1] * 0.8, this.y + dsin(w) * PLACES[i][1] * 0.8), hp = Math.round((80 + m.lv * 5) * this.cfg.stats.hp), same = this.crew.filter((q) => q.mate === m.trade).length, k2 = shareAt(same);
     const a: Ally = { id: this.nid++, k: m.look, x: o.x, y: o.y, px: o.x, py: o.y, face: 0, hp, max: hp, found: true, safe: false, dead: false, cd: 3 + i * 0.35, sp: 0, hurtT: 9, mate: m.trade, lv: m.lv, name: m.name, gave: 0, pid: m.id, at: i, k2 }; this.crew.push(a); this.allies.push(a);
     if (m.trade === "lookout") this.early += LOOKOUT.warn(m.lv) * k2; if (m.trade === "hauler") this.kit.sack ??= { parts: [], guns: [] };
   }
   private mateFalls(a: Ally) {
-    this.emit({ t: "matedown", x: a.x, y: a.y, k: a.name, id: a.id }); if (a.mate === "lookout") { this.early = 0; let n = 0; for (const q of this.crew) if (q.mate === "lookout" && !q.dead) this.early += LOOKOUT.warn(q.lv ?? 1) * SAME_TRADE ** n++; if (!n) this.spots = []; }
+    this.emit({ t: "matedown", x: a.x, y: a.y, k: a.name, id: a.id }); if (a.mate === "lookout") { this.early = 0; let n = 0; for (const q of this.crew) if (q.mate === "lookout" && !q.dead) this.early += LOOKOUT.warn(q.lv ?? 1) * shareAt(n++); if (!n) this.spots = []; }
     const s = this.kit.sack; if (a.mate !== "hauler" || !s) return; const left = this.load; // what nobody else can carry lies in the street
     for (const p of s.parts.splice(left.junk)) { this.drop("part", a.x, a.y, 1); this.picks[this.picks.length - 1].part = p; } for (const b of s.guns.splice(left.guns)) { this.drop("gun", a.x, a.y, 1); this.picks[this.picks.length - 1].gun = b; } if (!left.guns) delete this.kit.sack;
   }
@@ -1530,10 +1534,10 @@ export class Sim {
     const lost = !sure && this.quietT > 4 && !inside(this.lastLoud.x - this.x, this.lastLoud.y - this.y, 5), to = lost ? this.lastLoud : { x: this.x, y: this.y };
     const e = at ?? this.edge(12.5); if (!e) return; const mix = mixOf(this.cfg.spec), line = this.cfg.spec.line, b = Math.floor(this.stir);
     const ids = (Object.keys(mix.w) as FoeId[]).filter((f) => (FOE_LINE[f] ?? 0) <= line && f !== "low" && (b >= 1 || f === "drifter" || f === "blister"));
-    if (b >= 1 && line >= 1 && !ids.includes("skitter")) ids.push("skitter");
+    if (b >= 1 && line >= 1 && !ids.includes("skitter")) ids.push("skitter"); const few = this.odd("oddones"); if (few) { budget *= ODD.oddones.budget; for (const q of Object.keys(FOE_LINE) as FoeId[]) if (q !== "low" && !ids.includes(q)) ids.push(q); }
     let gun = this.attrs.find((a) => a.kind === "gun"); if (!gun) { gun = this.noise(to.x, to.y, 0.1, "gun", 1.5, 14, 0) ?? undefined; } else { gun.until = Math.max(gun.until, this.t + 14); if (!inside(gun.x - to.x, gun.y - to.y, lost ? 2 : 6)) { gun.x = to.x; gun.y = to.y; this.fillField(gun.field, gun.x, gun.y); } }
     if (lost && this.due("quiet", 12)) this.emit({ t: "quietpack", x: to.x, y: to.y });
-    for (let k = 0; k < 30 && budget > 0; k++) { let f = this.rng.weighted(ids, (q) => (mix.w[q] ?? 0.8) * (q === "drifter" ? 1 : this.cl.odd * answer(this))); if (this.on("runners") && f === "drifter" && this.rng.f() < 0.34) f = "skitter"; const n = comes(this, f); if (!n) f = "drifter"; for (let j = 0; j < Math.max(1, n); j++) { budget -= FOES[f].cost; const q = this.addFoe(f, e.x + this.rng.range(-1.4, 1.4), e.y + this.rng.range(-1.4, 1.4), St.lure); if (!q) break; this.settle(q, e.x, e.y); if (gun) { q.attr = gun.id; q.prio = 1.5; } else q.st = St.hunt; } }
+    for (let k = 0; k < 30 && budget > 0; k++) { let f = this.rng.weighted(ids, (q) => (mix.w[q] ?? 0.8) * (q === "drifter" ? (few ? ODD.oddones.plain : 1) : this.cl.odd * answer(this))); if (this.on("runners") && f === "drifter" && this.rng.f() < 0.34) f = "skitter"; const n = comes(this, f); if (!n) f = few ? (this.rng.f() < 0.7 ? "skitter" : "blister") : "drifter"; for (let j = 0; j < Math.max(1, n); j++) { budget -= FOES[f].cost; const q = this.addFoe(f, e.x + this.rng.range(-1.4, 1.4), e.y + this.rng.range(-1.4, 1.4), St.lure); if (!q) break; this.settle(q, e.x, e.y); if (gun) { q.attr = gun.id; q.prio = 1.5; } else q.st = St.hunt; } }
     this.emit({ t: "wave", x: e.x, y: e.y });
   }
   private spotNear(min: number, max: number): { x: number; y: number } | null { const g = this.zone.gathers.filter((q) => !inside(q.x - this.x, q.y - this.y, min) && inside(q.x - this.x, q.y - this.y, max) && !this.sol(Math.floor(q.x), Math.floor(q.y))); return g.length ? this.rng.pick(g) : this.zone.gathers[0] ?? null; }
@@ -1608,12 +1612,12 @@ export class Sim {
     const ok = this.over === "cleared", end = this.job === "endless";
     const time = ok ? Math.max(0, Math.round((300 - this.t) * 3)) : end ? Math.round(this.t * 6) : 0, health = ok ? Math.round((this.hp / this.maxHp) * 300) : 0;
     const p = { kills: Math.round(this.sc.kills), peals: Math.round(this.sc.peals), job: Math.round(this.sc.job), side: Math.round(this.sc.side), caches: Math.round(this.sc.caches), tricks: Math.round(this.sc.tricks), time, health, rules: 0 };
-    const sub = p.kills + p.peals + p.job + p.side + p.caches + p.tricks + p.time + p.health; let k = 0; for (const r of this.cfg.spec.rules) k += RULES[r].score; p.rules = Math.round(sub * k);
+    const sub = p.kills + p.peals + p.job + p.side + p.caches + p.tricks + p.time + p.health; let k = 0; for (const r of this.cfg.spec.rules) k += RULES[r].score; for (const o of this.cfg.spec.odds ?? []) k += ODDS[o].score; p.rules = Math.round(sub * k);
     return { total: sub + p.rules, parts: p };
   }
   result(): ZoneResult {
     const s = this.score();
-    return { cleared: this.over === "cleared", died: this.over === "down", ...(this.crew.some((a) => a.dead) ? { crewDown: this.crew.filter((a) => a.dead).map((a) => a.pid!) } : {}), ...(this.rescued && this.allies.some((a) => a.safe && !a.mate) ? { met: this.allies.filter((a) => a.safe && !a.mate && a.k !== "ringer" && a.k !== "dog").map((a) => a.k as LookId) } : {}), seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), ...(this.md?.junk ? { weapons: [...this.cfg.weapons], ...(this.cfg.kit ? { kit: copyKit(this.cfg.kit) } : {}) } : { weapons: [...this.weapons], kit: this.carried() }), ...(this.md ? { goal: Math.round(this.md.got * 1000) / 1000 } : {}), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, rung: this.rung, ...(this.over === "down" && !this.md ? fell(this) : {}), bell: this.bell, gadget: this.md ? this.cfg.gadget : this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
+    return { cleared: this.over === "cleared", died: this.over === "down", ...(this.crew.some((a) => a.dead) ? { crewDown: this.crew.filter((a) => a.dead).map((a) => a.pid!) } : {}), ...(this.rescued && this.allies.some((a) => a.safe && !a.mate) ? { met: this.allies.filter((a) => a.safe && !a.mate && a.k !== "ringer" && a.k !== "dog").map((a) => a.k as LookId) } : {}), seconds: Math.round(this.t * 10) / 10, score: s.total, parts: s.parts, kills: this.kills, hazardKills: this.hazardKills, takedowns: this.takedowns, killsBy: { ...this.killsBy }, doors: Math.round(this.doorBonus * 100), noise: Math.round(this.noiseSum), stirMax: Math.round(this.stirMax * 100) / 100, bestPeal: this.bestPeal, scrap: this.scrap, bronze: this.bronze, meds: this.meds, rescued: this.rescued, drops: this.drops, finds: [...this.finds], level: this.level, xp: Math.round(this.xp), rerolls: this.rerolls, hp: clamp(this.hp / this.maxHp, 0, 1), ...(this.md?.junk ? { weapons: [...this.cfg.weapons], ...(this.cfg.kit ? { kit: copyKit(this.cfg.kit) } : {}) } : { weapons: [...this.weapons], kit: this.carried() }), ...(this.md ? { goal: Math.round(this.md.got * 1000) / 1000 } : {}), tricks: { ...this.tricks }, welds: [...this.welds], hordes: this.hordes, rung: this.rung, ...(this.over === "down" && !this.md ? fell(this) : {}), ...(this.strange && this.odd("hunter") ? { hunter: huntLeft(this, this.strange) } : {}), bell: this.bell, gadget: this.md ? this.cfg.gadget : this.gadget, street: this.street.list.filter((e) => e.won).map((e) => e.k) };
   }
   /** a fingerprint of the whole state, for repeatability tests */
   hash(): number {

@@ -27,7 +27,9 @@ export const TRADE_IDS = Object.keys(TRADES) as TradeId[];
 export const CREW_AT = [0, 4, 7] as const;
 export const crewRoom = (bunkhouse: number): number => CREW_AT.filter((l) => bunkhouse >= l).length;
 /** What the next one of a trade adds when someone of the same trade is already along */
-export const SAME_TRADE = 0.6;
+export const SAME_TRADE = 0.5;
+/** the share someone adds with that many of their trade along before them. Multiplied out, so that every device gets the same number */
+export const shareAt = (same: number): number => { let k = 1; for (let i = 0; i < same; i++) k *= SAME_TRADE; return k; };
 /** the most people the depot has beds for, and the top level */
 export const PEOPLE_ROOM = 12, PERSON_MAX = 10;
 /** stops ridden with you to reach the next level */

@@ -1,6 +1,7 @@
 /** The field book and the landmarks: what was met, and what is being rebuilt. */
 import { BELLS, BIOMES, FOES, GADGETS, JOBS, ROUTE_JOBS, WEAPON_IDS, WEAPONS, type BellId, type BiomeId, type FoeId, type GadgetId, type WeaponId } from "../../core/data";
 import { bookBonus, ENTRIES, ENTRY, FOE_NOTES, metal, PLACE_JOBS, PAGES, stampPay, stampsDue, stampsHeld, STAMP_NAME, standing, STREET_HINT, type Entry, type PageId, type Standing } from "../../core/book";
+import { ODDS, type OddId } from "../../core/deep";
 import { FAMILIES, FIND_BY_ID, type Family } from "../../core/finds";
 import { LAND, LAND_LINE, LAND_MAX, landAt, landCost, LANDMARKS, landTotal, plateOf, type LandCost, type LandId } from "../../core/landmarks";
 import { LAYOUTS, TWISTS, twistOf } from "../../core/levels";
@@ -20,7 +21,7 @@ import { art, bar, beat, change, h, ic, kick, n, screen, ticks } from "./dom";
 const tip = (key: string) => explain(key)?.rows.find((r) => r[0] === "Use it")?.[1] ?? "";
 function picOf(e: Entry): string {
   if (e.kind === "foe" || e.kind === "boss") return `foe_${e.id}`; if (e.kind === "place" || e.kind === "jobs") return `place_${e.id}`; if (e.kind === "find") return `find_${e.id}`;
-  return e.kind === "chime" ? chimePic(e.id as Family) : e.kind === "street" ? streetPic(e.id as StreetId) : e.id;
+  if (e.kind === "odd") return ODDS[e.id as OddId].pic; return e.kind === "chime" ? chimePic(e.id as Family) : e.kind === "street" ? streetPic(e.id as StreetId) : e.id;
 }
 /** its picture: a made gun shows both guns, a recipe both pieces of junk */
 function look(e: Entry, size: number): HTMLElement {
@@ -41,6 +42,7 @@ function wordsOf(e: Entry): Words {
     case "pair": { const q = HYBRID[e.id], a = WEAPONS[q.body].name, b = WEAPONS[q.with].name; return { name: q.name, line: q.line, use: q.body === q.with ? `Two ${a}s` : `${a} and ${b}`, hint: q.body === q.with ? "Find the same weapon twice, then join them" : `Take a ${b} to the bench and try it on something`, unit: "times made" }; }
     case "recipe": { const q = RECIPE[e.id], late = PARTS[q.a].at >= PARTS[q.b].at ? q.a : q.b, soon = late === q.a ? q.b : q.a; return { name: q.name, line: q.line, use: `${PARTS[q.a].name} and ${PARTS[q.b].name.toLowerCase()} on one gun`, hint: `One half is a ${PARTS[soon].name.toLowerCase()}. The other turns up from ${PARTS[late].at > 1 ? `line ${PARTS[late].at}` : "the start"}`, unit: "times made" }; }
     case "trick": { const q = TRICKS[e.id as TrickId]; return { name: q.name, line: q.line, use: `Pays ${q.score} points, less each time in the same zone`, hint: q.line, unit: "times done" }; }
+    case "odd": { const o = ODDS[e.id as OddId]; return { name: o.name, line: o.line, use: o.tip, hint: `In the Deep Line, from depth ${o.at}`, unit: "stops cleared with it" }; }
     case "bell": { const b = BELLS[e.id as BellId]; return { name: b.name, line: b.line, use: tip(`bell:${e.id}`), hint: "Improve the Bell Foundry, then ride with it", unit: "stops cleared with it" }; }
     case "gadget": { const g = GADGETS[e.id as GadgetId]; return { name: g.name, line: g.line, use: tip(`gadget:${e.id}`), hint: "New gadgets come with new lines", unit: "stops cleared with it" }; }
     default: { const w = WEAPONS[e.id as WeaponId]; return { name: w.name, line: w.line, use: tip(`tool:${e.id}`), hint: "Improve the Workshop, then ride with it", unit: "mastery rank" }; }
@@ -63,7 +65,7 @@ let bench: BenchTab = "pair", from: "profile" | "depot" = "profile";
 let open: PageId = "foes"; const chosen = new Map<PageId, string>(); let fresh = new Set<string>();
 /** The entry worth looking at first: a waiting stamp, else the one closest to its next. */
 function pickFirst(app: App, page: PageId, kind = ""): string {
-  const list = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs" && (!kind || e.kind === kind)).map((e) => ({ e, t: standing(app.save, e) })), due = list.find((x) => x.t.reached > x.t.paid); if (due) return due.e.key;
+  const list = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs" && (e.kind !== "odd" || app.save.lineOpen > 30) && (!kind || e.kind === kind)).map((e) => ({ e, t: standing(app.save, e) })), due = list.find((x) => x.t.reached > x.t.paid); if (due) return due.e.key;
   return (list.filter((x) => x.t.known && x.t.next !== null).sort((a, b) => b.t.share - a.t.share)[0] ?? list.find((x) => x.t.known) ?? list[0]).e.key;
 }
 export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
@@ -88,7 +90,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
   const pageBody = () => {
     if (open === "foes") return [group(["foe"]), h("h2", null, "At the end of the line"), group(["boss"])];
     if (open === "places") return [group(["place"], "wide"), h("h2", null, "Streets"), BIOMES.map((b) => streets(app, b.id))];
-    if (open === "street") return group(["street"]);
+    if (open === "street") return [group(["street"]), s.lineOpen > 30 && [h("h2.withq", null, "Strange things in the Deep Line", mark("board:deep")), group(["odd"])]];
     if (open === "tools") return [h("h2", null, "Tools"), group(["tool"]), h("h2", null, "Bells"), group(["bell"]), h("h2", null, "Gadgets"), group(["gadget"])];
     if (open === "bench") { const mine = (k: BenchTab) => ENTRIES.filter((e) => e.kind === k), b = BENCH.find((x) => x[0] === bench)!; return [h("div.seg.benchseg", { role: "group", "aria-label": "Show" }, BENCH.map(([k, name]) => { const l = mine(k), got = l.filter((e) => standing(s, e).known).length; return h("button", { "aria-pressed": String(k === bench), class: k === bench ? "sel" : "", onclick: () => { bench = k; chosen.delete("bench"); redo(); } }, name, h("small", null, `${got} of ${l.length}`)); })), h("h2.withq", null, b[3], mark(b[2])), bench === "pair" ? pairs(sel) : group([bench])]; }
     return (Object.keys(FAMILIES) as Family[]).map((f) => [h("h2.withq", null, FAMILIES[f].name, mark(`chime:${f}`)), h("div.bgrid", null, ENTRIES.filter((e) => e.kind === "find" && FIND_BY_ID[e.id].fam === f).map(cell), cell(ENTRY[`chime:${f}`]))]);
@@ -105,7 +107,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
 }
 /** The stamp of a page that is closest, or the first thing on it that was never met, with what to do for it. */
 export function nextStamp(app: App, page: PageId): { e: Entry; text: string } | null {
-  const left = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs").map((e) => ({ e, t: standing(app.save, e) })).filter((x) => x.t.next !== null), kind = page === "bench" ? bench : "", all = left.filter((x) => !kind || x.e.kind === kind), pool = all.length ? all : left;
+  const left = ENTRIES.filter((e) => e.page === page && e.kind !== "jobs" && e.kind !== "odd").map((e) => ({ e, t: standing(app.save, e) })).filter((x) => x.t.next !== null), kind = page === "bench" ? bench : "", all = left.filter((x) => !kind || x.e.kind === kind), pool = all.length ? all : left;
   const x = pool.filter((q) => q.t.known && q.t.share > 0).sort((a, b) => b.t.share - a.t.share)[0] ?? pool.find((q) => !q.t.known) ?? pool[0]; if (!x) return null; const w = wordsOf(x.e);
   return { e: x.e, text: x.t.known ? (x.e.kind === "tool" ? `${w.name}, mastery rank ${n(x.t.next!)}` : `${w.name}, ${n(x.t.next! - x.t.have)} more ${one(x.t.next! - x.t.have, w.unit)}`) : w.hint };
 }

@@ -16,7 +16,7 @@ import { loadPack } from "./render/pack";
 import { loadFine, loadPeople } from "./render/crowd";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
-import { mount, mountHaul, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
+import { mount, mountHaul, mountPeople, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
 import type { Resume } from "./ui/screens/play";
 import { Seen } from "./ui/screens/next";
 import { openArea } from "./ui/open"; import "./ui/look-win.css";
@@ -126,7 +126,9 @@ async function boot() {
   const putOff = () => { run = null; drop(); app.go("home"); };
   /** someone else takes over between two stops. The ride is kept again, so a closed game remembers who rides */
   const swap = (practice: boolean) => show(() => mountRingers(ui, app, run!.ringer, { run: run!, back: () => { if (!run) return; if (kept) keep(run, practice); route(practice); } }), () => { if (run) route(practice); });
-  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else if (rideHome(run)) void home(practice); }, () => swap(practice)), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else park(run, practice); });
+  /** people get on and off between two stops, kept the same way */
+  const board = (practice: boolean) => { const back = () => { if (!run) return; if (kept) keep(run, practice); route(practice); }; show(() => mountPeople(ui, app, { tram: { run: run!, back } }), back); };
+  const route = (practice: boolean) => show(() => mountRoute(ui, app, run!, (i) => void zone(i, practice), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else if (rideHome(run)) void home(practice); }, () => swap(practice), () => board(practice)), () => { if (!run) return; if (!run.stop && notYet(run)) putOff(); else park(run, practice); });
   /** The run waits behind the big button at home. */
   function park(r: Run, practice: boolean, stale = false) {
     const name = r.mode === "line" ? `line ${r.level}` : r.mode === "deep" ? `depth ${r.level - 30}` : `the ${MODE_NAME[r.mode]}`, where = `${r.stops > 1 ? `Stop ${r.stop + 1} of ${r.stops}, ` : ""}${n(runScore(r))} points so far`;

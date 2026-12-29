@@ -12,6 +12,7 @@ import { dayKey, startRun } from "../../core/route";
 import type { App } from "./app";
 import { priced } from "./depot";
 import { art, bar, h, ic, n, nShort, planOf, screen, whatis } from "./dom";
+import { deepName, landmarkAt } from "../../core/deep";
 import { evenLine, gearNow, nearest } from "./next";
 import { mateChip } from "./people";
 import { chip, contractPic, HARD, inShort, openStep, powerNumber, rankPays, upgrades, type RideApp } from "./play";
@@ -68,7 +69,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
   const s = app.save, pw = power(s, app.hall), deep = s.lineOpen > 30, level = deep ? 31 + s.deepest : s.lineOpen, need = recommendedPower(level), m = matchup(pw, need), first = s.stats.runs === 0, back = app.resume ?? null, even = first || back ? null : evenLine(app), P = powerNumber(s.id, pw);
   // the run that would start now, so the picture is the real first stop
   const next = deep ? null : startRun(s, { mode: "line", level, hall: app.hall, now: app.now() }).offers[0], lv = levelFromXp(s.ringerXp[s.ringer]).lv;
-  const go = () => (back ? back.go() : deep ? app.go("lines") : app.play({ mode: "line", level })), words = back ? back.title : deep ? "Choose the rule" : `Ride line ${level}`;
+  const go = () => (back ? back.go() : deep ? app.go("deep") : app.play({ mode: "line", level })), words = back ? back.title : deep ? (s.deepest ? "Choose a way down" : "Go down") : `Ride line ${level}`;
   const name = back ? "On the way" : next ? lineOf(level).name : `Depth ${level - 30}`;
 
   // ---- the one thing to look at first: a reward to collect, a first building, a side ride, Power that is waiting, or the closest reward
@@ -101,7 +102,7 @@ export function mountHome(root: HTMLElement, app: RideApp): void {
         h("button.hm-q.hm-who.swapper", { onclick: () => app.go("ringers"), "data-hint": `ringer:${s.ringer}`, "aria-label": `Riding as ${RINGERS[s.ringer].name}. Switch character` }, h("small", null, `${RINGERS[s.ringer].name}, level ${lv}`), h("b", null, ic("swap", 20), "Switch character")),
         quick("tostore", "Store", art("ringer_lord_ember", 46, "store"), "word:store", () => app.go("store", { from: "home" }), "Store")),
       h("button.pullme.hm-ride", { "data-hint": back ? undefined : "word:danger", onclick: go, "aria-label": `${words}. ${back ? back.sub : `${m.word}, needs ${n(need)} Power`}` },
-        h("span.hm-shot", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.hm-where", { class: "where" }, h("b", null, name), h("span", null, back ? back.sub : next ? lineOf(level).line : "Choose a rule")), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
+        h("span.hm-shot", null, art(next ? `plan_${planOf(next.spec).id}` : "mode_deep", 360, "map"), h("span.shade"), h("span.hm-where", { class: "where" }, h("b", null, name), h("span", null, back ? back.sub : next ? lineOf(level).line : s.deepest ? `${landmarkAt(level - 30) ? `${deepName(level - 30)}. ` : ""}Your deepest is ${s.deepest}` : "The Deep Line is open. It goes down from line 30, and it does not end")), !back && !first && h("span.stamp", { class: HARD[m.word].cls }, m.word)),
         h("span.main.go", null, ic("tram", 32), h("span.hm-words", null, h("b", null, words), h("small", null, back ? back.sub : first ? name : [h("span.hm-nm", null, `${name}. `), `${m.word}, needs ${n(need)} Power`])))),
       first ? h("p.hint", null, "The dead hunt by sound. Throw your bell to lead them away.")
         : back ? back.drop && h("button.side.letgo", { onclick: back.drop }, back.dropText ?? "Take it home now")
