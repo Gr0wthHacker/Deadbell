@@ -1,5 +1,6 @@
 """Six guns of winter: a staff with the northern lights in its antlers, a telephone that shoots an icicle, a snowed-in roof with a comb of ice under its eaves,
 a rifle on a ski with a thermometer for a barrel rib, an ice skate, and a cage of hail behind an umbrella the wind has turned."""
+import fused_loose as loose
 from fuse_lib import *
 
 SNOW = M("f4f8fa", .72, 0, vary=.03, edge="ffffff", ao=.75)
@@ -677,6 +678,7 @@ def figure_skater(g):
     b.lathe(DX[0], DX[1] - .034, DX[2], [(0, 0), (.016, .002), (.026, .012), (.03, .026)], SILVER, n=16)
     d = g.part("flake", DX, dict(kind="spin", axis="y", idle=.12, fire=5, also=dict(kind="drop", by=[0, 0, .2])))
     flake(d, .128)
+    loose.figure_skater(g.loose("x_blade"), BLADE, SILVER, ROSE)
 
 
 def flake(d, r):

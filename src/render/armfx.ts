@@ -19,10 +19,12 @@ export const WELDED: Record<string, number> = { tramdoor: 0.5, gramophone: 0.62,
 /** loose pieces, built once while the loading words are up */
 export const PIECES = ["x_hilt", "x_link", "x_hook", "x_treadle", "x_tread_head", "x_tread_wheel", "x_tread_needle", "x_harpoon", "x_hosereel", "x_ball", "x_tar", "x_bird", "x_wing", "x_spike", "x_peg"];
 /** the ones that belong to a gun and wear its finish. true: small ones that come many at a time, painted but with no ornament on each */
-export const WORN: Record<string, boolean> = { x_hilt: false, x_link: true, x_hook: true, x_hosereel: true, x_treadle: false, x_tread_head: true, x_tread_wheel: true, x_harpoon: true, x_spike: true, x_bird: true, x_wing: true };
+export const WORN: Record<string, boolean> = { x_hilt: false, x_link: true, x_hook: true, x_hosereel: true, x_treadle: false, x_tread_head: true, x_tread_wheel: true, x_harpoon: true, x_spike: true, x_bird: true, x_wing: true, x_blade: true, x_bomb: true };
+/** pieces the kit has no model of its own for: what flies where a pair has none, the blade of a sawcaster and the charge of a thumper */
+export const INSTEAD: Record<string, string> = { x_blade: "sawblade", x_bomb: "g_smoke" };
 
 /** how many of a piece there can be at once, one more for the hand that loads it, and one that is drawn out of sight to make it ready. The rest fly in numbers only the street limits, and get as many as any model */
-export const MOST: Record<string, number> = { x_link: 18, x_hook: 2, x_harpoon: 3, x_hosereel: 2, x_treadle: ARM.sentries + 2, x_tread_head: ARM.sentries + 2, x_tread_wheel: ARM.sentries + 2, x_tread_needle: ARM.sentries + 2, x_bird: ARM.birds + 2, x_wing: ARM.birds * 2 + 1, x_peg: (ARM.wires + 2) * 2 + 1 };
+export const MOST: Record<string, number> = { x_link: 18, x_hook: 2, x_harpoon: 3, x_hosereel: 2, x_treadle: ARM.sentries + 2, x_tread_head: ARM.sentries + 2, x_tread_wheel: ARM.sentries + 2, x_tread_needle: ARM.sentries + 2, x_bird: ARM.birds + 2, x_wing: ARM.birds * 2 + 1, x_peg: (ARM.wires + 2) * 2 + 1, x_blade: 40, x_bomb: 24 };
 
 interface Copies { add(x: number, y: number, z: number, ry?: number, s?: number, rx?: number, rz?: number, tint?: number): void; mat(m: THREE.Matrix4): void }
 export interface Hands { d(name: string): Copies; /** a piece that gun sent out: the pair's own model once it is here, the kit's until then */ piece(name: string, g: Gun | null): Copies; fx: Fx; G: Glows; T: number; dt: number; low: boolean; flash: boolean; /** share of the usual number of bits */ k: number; on(n: number): boolean; many(n: number): number; fit(n: number): number; shake(v: number): void; kick(a: number, m: number): void; light(x: number, z: number, r: number, col: number, a: number, T: number): void; near(x: number, z: number): number; loose(x: number, z: number): number }

@@ -7,6 +7,7 @@ import bmesh
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+import fused_loose as loose
 from fuse import cast, curve, cut, fused, mirror
 from meshlib import PI, Mat, Model
 
@@ -251,6 +252,7 @@ def saw_gun(g):
     sawdisc(sh, 0, 0, 0, .0205, 10, .003, STEEL_B, .22)
     for s in (-1, 1):
         boss(sh, 0, 0, 0, [(.009, .001), (.0083, .0035), (0, .004)], RED_B, s, 9)
+    loose.saw_gun(g.loose("x_blade"), STEEL, RED, CREAM)
 
 
 # ---------------------------------------------------------------- the Stitcher

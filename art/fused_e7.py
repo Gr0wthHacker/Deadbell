@@ -1,4 +1,5 @@
 """Fused guns that lob: a storm in a tin, a mail box that shoots parcels, a popcorn cart, a front door with its knocker, a rack of rockets on a crescent moon."""
+import fused_loose as loose
 from fuse_lib import *
 
 
@@ -173,6 +174,7 @@ def storm_in_a_can(g):
     k = g.part("key", tuple(c), dict(kind="step", axis="x", angle=.8, time=.3))
     k.cyl(-.076, 0, 0, .0065, .17, LEMON, n=10, axis="x")
     k.tube(curve([(.09, 0, .0), (.1, 0, .012), (.106, 0, .026), (.122, 0, .03), (.134, 0, .018), (.137, 0, 0), (.134, 0, -.018), (.122, 0, -.03), (.106, 0, -.026), (.1, 0, -.012), (.09, 0, 0)], 2)[:-1], .0045, LEMON, n=6, closed=True)
+    loose.storm(g.loose("x_bomb"), STORM, STORM_L, STORM_W)
 
 
 # ================================================================ Postman: a pillar box on its side, with two post horns for a bow

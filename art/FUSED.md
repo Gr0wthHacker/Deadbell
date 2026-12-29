@@ -57,6 +57,8 @@ Some guns send something out that is a model of its own. `g.loose("x_ball")` dra
 | Tin Flock | `x_bird`, `x_wing` (the left one, the right is mirrored) |
 | Spike Driver | `x_spike` |
 | Wire Gun | `x_peg` |
+| Sawcaster, and any gun welded to one whose shots fly as blades (Saw Gun, Millwheel) | `x_blade`: lies flat and spins about Y through its own middle, radius .2, 150 to 700 triangles. It stands in for `sawblade` of the kit, in the air and in the hand that loads it |
+| Thumper | `x_bomb`: tumbles about its own middle, .3 from end to end, 150 to 700 triangles. It stands in for `g_smoke` of the kit |
 
 A pair may use the pieces of either gun that goes into it. Only those of a gun whose shot the pair keeps are ever seen.
 

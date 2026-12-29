@@ -1,4 +1,5 @@
 """Five guns that are the best of their own kind: a nail pistol with a see-saw between its barrels, a rifle laid out like a tram track, a butterfly of two bows, a tuning fork full of green light, and a planet with teeth for a ring."""
+import fused_loose as loose
 from fuse_lib import *
 
 
@@ -641,3 +642,4 @@ def double_sawcaster(g):
     w.lathe(-.004, 0, 0, [(.0195, 0), (.0195, .006), (.016, .0085), (.009, .01), (.009, .016), (0, .016)], NIKB, n=16, axis="x")
     strap(w, [(.0095, 0, 0), (.0105, .02, -.01), (.0125, .042, -.021)], .006, keys((0, .015), (1, .0095)), NIKB, side=X, k=8)
     w.lathe(.0125, .042, -.021, [(0, 0), (.006, 0), (.0055, .006), (.0095, .013), (.0105, .022), (.0065, .029), (0, .031)], RUB, n=12, axis="x")
+    loose.double_sawcaster(g.loose("x_blade"), SAWW, SAWB, ORA)

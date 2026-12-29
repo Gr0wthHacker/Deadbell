@@ -1,4 +1,5 @@
 """Five guns with blades: a dynamo in a horseshoe magnet, a swallow that throws a boomerang, a water mill, a cutlery drawer and a lawn mower."""
+import fused_loose as loose
 from fuse_lib import *
 
 TAU = 2 * PI
@@ -173,6 +174,7 @@ def dynamo(g):
     h.lathe(0, 0, -.02, [(0, 0), (.009, .001), (.0125, .005), (.0125, .014), (.018, .017), (.018, .022)], GOLDW, n=16, axis="z")
     strap(h, curve([(0, 0, -.01), (.02, .004, -.012), (.046, 0, -.014)], 4), lambda t: .015 - .004 * t, .006, GOLDW, side=Y, k=8)
     h.lathe(.046, 0, -.052, [(0, 0), (.0075, .001), (.01, .008), (.0085, .02), (.0105, .031), (.0075, .036), (.004, .04)], TIP, n=12, axis="z")
+    loose.dynamo(g.loose("x_blade"), BLADE, PRUS, TIP, GOLDW, FIL)
 
 
 # ================================================================ Buzzbolt
@@ -314,6 +316,7 @@ def buzzbolt(g):
     slab(d, star(.15, .0165), -.0042, .0084, SNOW, bev=.0018)
     d.lathe(0, 0, 0, [(0, -.013), (.013, -.013), (.013, -.008), (.034, -.0062), (.034, .0062), (.028, .009), (.012, .0095), (.0095, .014), (.0, .0155)], MOSS, n=20)
     d.lathe(0, 0, 0, [(.0165, .0095), (.0165, .0112), (.0185, .0112), (.0185, .009)], BR2, n=18)
+    loose.buzzbolt(g.loose("x_blade"), star, SNOW, EDGE, MOSS, BR2)
 
 
 # ================================================================ Millwheel
@@ -478,6 +481,7 @@ def millwheel(g):
     v = g.part("lever", (0, -.026, .068), dict(kind="swing", axis="x", angle=-.6, time=.3))
     side_loft(v, line([(.006, .004), (.004, -.018), (-.012, -.04), (-.04, -.054), (-.072, -.058), (-.108, -.052), (-.124, -.034), (-.112, -.017), (-.082, -.014), (-.05, -.018), (-.024, -.016), (-.004, -.004)], 2), oval(.0068, .0042, 6), IRONB)
     v.cyl(-.015, 0, 0, .0075, .03, BRM, n=12, axis="x", bev=.0012)
+    loose.millwheel(g.loose("x_blade"), OAK, SLATE, BRM)
 
 
 # ================================================================ Kitchen Drawer
@@ -659,6 +663,7 @@ def kitchen_drawer(g):
     for i in range(5):
         a = TAU * i / 5
         w.cyl(-.0019, .017 * sin(a), .017 * cos(a), .0034, .0038, HOLE, n=7, axis="x")
+    loose.cleaver(g.loose("x_blade"), KNIFE, WIRE, RHAND)
 
 
 # ================================================================ Lawn Care
@@ -792,3 +797,4 @@ def lawn_care(g):
     h.tube([(0, 0, .0), (0, .002, -.03), (0, .005, -.052)], .0022, CORD, n=5)
     with h.at(-.016, .005, -.056, rz=-PI / 2):
         h.lathe(0, 0, 0, [(0, 0), (.005, .001), (.0065, .006), (.0052, .016), (.0065, .026), (.005, .031), (0, .032)], WHEEL, n=10)
+    loose.lawn_care(g.loose("x_blade"), SHARP, WHEEL, GRASS, LINEC)

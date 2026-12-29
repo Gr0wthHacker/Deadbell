@@ -1,4 +1,5 @@
 """Five that burn and boom: a club chair with two columns, a toaster, a pair of swans on gas, a procession torch and a snail with a forge."""
+import fused_loose as loose
 from fuse_lib import *
 
 DARK = M("23262b", .55, .25, edge="6c747c")
@@ -182,6 +183,7 @@ def double_thumper(g):
         strap(h, curve([(0, -.012, 0), (0, .012, -.002), (0, .034, -.008), (0, .046, -.024), (0, .043, -.041)], 3), .0085, keys((0, .02), (.4, .012), (.75, .009), (1, .0055)), STEEL, k=5)
         h.box(0, .022, .008, .0085, .012, .016, STEEL, bev=.002)
         boss(h, s * .004, 0, 0, [(.0085, 0), (.0085, .002), (.005, .0035), (0, .004)], IVORY, s, n=8)
+    loose.double_round(g.loose("x_bomb"), POT, IVORY, BRZ)
 
 
 # ================================================================ Toaster: a streamlined breakfast that bites

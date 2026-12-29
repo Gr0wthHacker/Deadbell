@@ -1,4 +1,5 @@
 """Six guns of fire and cold: a lighthouse on a boat, a firework wheel, a pot-bellied stove, a flaming dessert, a double ice-cream churn and a snow globe."""
+import fused_loose as loose
 from fuse_lib import *
 
 NAVY = M("2f7390", .34, .08, edge="8fc0d2")
@@ -362,6 +363,7 @@ def catherine_wheel(g):
     q.lathe(0, 0, 0, [(.009, -.002), (.009, .004), (.0055, .006), (.0055, .022), (.0075, .024), (.0075, .03), (0, .032)], GOLD, n=12, axis="x")
     for s in (1, -1):
         q.torus(.026, s * .0185, 0, .0125, .0036, GOLD, n=12, k=5, axis="x")
+    loose.catherine_wheel(g.loose("x_blade"), VIO_P, GOLD_P, CREAM_P, FLAME)
 
 
 # ================================================================ Stove: a pot-bellied stove on the shoulder, its own bent pipe the barrel, its scuttle the stock
@@ -532,6 +534,7 @@ def stove(g):
     b.cyl(cx + .002, -.012, SC.z, .034, .0015, EMBER, n=16, axis="x")
     cut(w, ENAM, lambda t: t.cyl(0, 0, 0, .036, .004, ENAM, n=20, axis="x"), lambda t: [t.cyl(-.01, .0215 * sin(i * PI * .4), .0215 * cos(i * PI * .4), .0085, .03, ENAM, n=8, axis="x") for i in range(5)], bev=0)
     w.lathe(.004, 0, 0, [(.011, 0), (.0095, .003), (.005, .005), (.005, .01), (.0085, .013), (.0085, .017), (0, .02)], NIK, n=12, axis="x")
+    loose.stove(g.loose("x_bomb"), COAL, EMBER, EMBER_Y)
 
 
 # ================================================================ Baked Alaska: a flaming dessert on its silver stand
@@ -1050,3 +1053,4 @@ def snow_globe(g):
     k.cyl(0, 0, 0, .0042, .022, AUR, n=8, axis="x")
     for s in (1, -1):
         k.torus(.026, s * .011, 0, .0105, .0032, AUR, n=10, k=4, axis="x")
+    loose.snow_globe(g.loose("x_bomb"), SKY_L, GSNOW, MIDN, AUR, tint("c8553d"), WIN, tint("3f7f5a"))
