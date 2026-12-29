@@ -4,9 +4,11 @@ import fs from "node:fs"; import path from "node:path"; import zlib from "node:z
 await S.ready;
 
 /** what the set behind the menus is made of when a new player first sees it, with the fitting room */
-export const FIRST = "banner barrel bell_hand bell_flare bell_musicbox bell_siren bell_tin bench buffer bush cache_scrap campfire car_b container crane crate depot_platform fence fern firebarrel fountain handcart lamp_street log mailbox mannequin market_stall nailer noisewall pallet_goods panel_brick_plain panel_brick_window panel_brick_worn phonebox pine_a pine_b pine_c plant_pot planter radio_set rail repeater rimhouse_a rimhouse_b rimhouse_c sign_post signal sofa spool stash swing tallgrass tank tent trader_cart tram tree_oak vending woodpile".split(" ");
-/** what a yard and a hall can grow into, and what a ride brings home */
-export const YARD = "bathtub bed bigbell bookshelf burner cable_pole cache_find cache_meds cafe_table cell chair chimney counter crossbow depot_bunkhouse depot_foundry depot_greenhouse depot_infirmary depot_mast depot_workshop desk dish drum flatwagon forklift fridge g_barricade g_caltrops g_firebomb g_medkit g_mine g_smoke gas_valve grill guildhall hedge kiosk locker pallet picnic rubble sandbags sawblade sawcaster scattergun shelf sleepers statue stove table trashbags trophy tv vault".split(" ");
+export const FIRST = "banner barrel bell_hand bell_flare bell_musicbox bell_siren bell_tin bench buffer bush cache_scrap campfire crate fence fern firebarrel fountain handcart lamp_street log mailbox nailer panel_brick_plain panel_brick_window panel_brick_worn pine_a pine_b pine_c plant_pot planter radio_set rail repeater rimhouse_a rimhouse_b rimhouse_c sign_post signal sofa stash tallgrass tram tree_oak woodpile".split(" ");
+/** the station, the camp on its platform and what is far off (art/kit_station.py, kit_camp.py, kit_far.py): home is made of all of them */
+const HOME = /^(st|camp|far)_/;
+/** what a yard and a hall can grow into, what a ride brings home, and the big things at the far end of the yard, which join a moment later (Stage.fill) */
+export const YARD = "bathtub bed bigbell bookshelf burner cable_pole cache_find cache_meds cafe_table car_b cell chair chimney container counter crane crossbow depot_bunkhouse depot_foundry depot_greenhouse depot_infirmary depot_mast depot_platform depot_workshop desk dish drum flatwagon forklift fridge g_barricade g_caltrops g_firebomb g_medkit g_mine g_smoke gas_valve grill guildhall hedge kiosk locker mannequin market_stall noisewall pallet pallet_goods phonebox picnic rubble sandbags sawblade sawcaster scattergun shelf sleepers spool statue stove swing table tank tent trader_cart trashbags trophy tv vault vending".split(" ");
 /** bodies that are never seen apart */
 const TOGETHER = [["drifter_a", "drifter_b", "drifter_c"], ["halves", "half_a", "half_b"], ["carousel", "ridehorse"]];
 
@@ -41,7 +43,7 @@ export function packFused(from, to, name = "fused") {
     const text = JSON.stringify({ g, meshes, low, bytes: o, b: zlib.gzipSync(Buffer.concat(names.map((n) => squeeze(of(n), 3, from1[n]?.bin ?? bin))), { level: 9 }).toString("base64") }), f = `${path.basename(name)}.${id.replace("+", "_")}.${createHash("sha256").update(text).digest("hex").slice(0, 8)}.json`; fs.writeFileSync(path.join(to, f), text); files[id] = f; sizes[id] = text.length; }
   fs.writeFileSync(path.join(to, name + ".json"), JSON.stringify({ files })); fs.rmSync(path.join(to, name + ".bin"), { force: true }); return sizes;
 }
-export const cutKit = (all) => ({ first: FIRST, yard: YARD, street: all.filter((x) => !FIRST.includes(x) && !YARD.includes(x)) });
+export const cutKit = (all) => { const first = [...FIRST, ...all.filter((x) => HOME.test(x))]; return { first, yard: YARD, street: all.filter((x) => !first.includes(x) && !YARD.includes(x)) }; };
 export const cutPeople = (all) => { const out = {}; for (const k of all) { if (k.endsWith("_lo")) continue; const g = TOGETHER.find((t) => t.includes(k)) ?? [k]; if (g[0] === k) out[k] = g.flatMap((x) => (all.includes(x + "_lo") ? [x, x + "_lo"] : [x])); } return out; };
 /** The menu pictures that are not on the first page go into bundles, a family at a time, and index.html gets the list of what is in which. The play link holds only so many files. */
 const FAMILY = [["plan", /^plan_/, 95], ["menu", /^(job|mode|build|town|mate|hall|trail|pad|gun|rule|room)_/, 200], ["face", /^(face|tab)_/, 200], ["bell", /^(bell|tram)_/, 200], ["find", /^find_/, 200], ["foe", /^foe_/, 200], ["ringer", /^ringer_\w+_/, 250], ["fused", /^fused_/, 200]];

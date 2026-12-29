@@ -19,7 +19,7 @@ function reads(vs, fs) {
   const U = new Map(), A = [], V = live(vs), F = live(fs);
   for (const s of [V, F]) {
     const types = new Map(); for (const m of s.matchAll(/struct\s+(\w+)\s*\{([^}]*)\}/g)) types.set(m[1], [...m[2].matchAll(/(\w+)\s+(\w+)\s*;/g)].map((q) => [q[1], q[2]]));
-    for (const m of s.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*(?:\[\s*([^\]]+)\s*\])?\s*;/g)) { const [, t, n, k] = m; if ((s.match(new RegExp(`\\b${n}\\b`, "g")) ?? []).length < 2) continue; const c = k ? Number(Function(`return ${k}`)()) : 0; if (types.has(t)) for (let i = 0; i < (c || 1); i++) for (const [ft, f] of types.get(t)) U.set(`${n}${c ? `[${i}]` : ""}.${f}`, { type: TYPE[ft], size: 1 }); else U.set(c ? `${n}[0]` : n, { type: TYPE[t], size: c || 1 }); }
+    for (const m of s.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*(?:\[\s*([^\]]+)\s*\])?\s*;/g)) { const [, t, n, k] = m; if ((s.match(new RegExp(`\\b${n}\\b`, "g")) ?? []).length < 2) continue; const c = k ? Number(Function(`return ${k.replace(/[A-Za-z_]\w*/g, (d) => (vs + "\n" + fs).match(new RegExp(`#define\\s+${d}\\s+(\\S+)`))?.[1] ?? d)}`)()) : 0; if (types.has(t)) for (let i = 0; i < (c || 1); i++) for (const [ft, f] of types.get(t)) U.set(`${n}${c ? `[${i}]` : ""}.${f}`, { type: TYPE[ft], size: 1 }); else U.set(c ? `${n}[0]` : n, { type: TYPE[t], size: c || 1 }); }
   }
   for (const m of V.matchAll(/(?:^|[;{}\n])\s*(?:attribute|in)\s+(\w+)\s+(\w+)\s*;/g)) if ((V.match(new RegExp(`\\b${m[2]}\\b`, "g")) ?? []).length > 1) A.push({ name: m[2], type: TYPE[m[1]], size: 1 });
   return { U: [...U].map(([name, q]) => ({ name, ...q })), A };

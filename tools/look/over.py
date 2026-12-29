@@ -79,6 +79,8 @@ for name in names:
     if scr is not None and W > H: r = lay(scr.border_box_x(), max(0, W - scr.border_box_x() - scr.border_width()))
     win = next((b for b in boxes(r.pages[0]._page_box) if b.element is not None and b.element.get("data-win") is not None), None)
     if win is not None: rects[name] = [round(x, 1) for x in (win.border_box_x(), win.border_box_y(), win.border_width(), win.border_height())]
+    if scr is not None and W > H:  # where the column of the screen is, so the 3D set can be framed beside it
+        q = next(b for b in boxes(r.pages[0]._page_box) if b.element is not None and "scr" in (b.element.get("class") or "").split()); rects[name + ".scr"] = [round(x, 1) for x in (q.border_box_x(), q.border_box_y(), q.border_width(), q.border_height())]
     doc = pymupdf.open(stream=r.write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
     ui = Image.frombytes("RGBA", (p.width, p.height), p.samples)

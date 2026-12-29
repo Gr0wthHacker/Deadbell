@@ -21,6 +21,7 @@ export const PLOTS: { id: BuildingId; model: string; x: number; z: number; r: nu
 export interface Lamp { x: number; y: number; z: number; r: number; c: number; a: number; floor?: number; fy?: number }
 export const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
+export interface Wait { n: string; m: THREE.Matrix4; tint: number | null; cast: boolean }
 /** Puts kit models and painted shapes together, then makes one mesh of them. */
 export class Build {
   m = new Merge(); /** pieces added while this is on cast no shadow */ flat = false; lamps: Lamp[] = []; private M = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private base = new THREE.Matrix4(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private boxes = new Map<string, THREE.BufferGeometry>();
@@ -28,25 +29,37 @@ export class Build {
   /** everything after this is placed relative to here */
   at(x = 0, y = 0, z = 0, r = 0) { this.base.makeRotationY(r).setPosition(x, y, z); return this; }
   private mat(x: number, y: number, z: number, rx: number, ry: number, rz: number, a: number, b: number, c: number) { this.M.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz, "YXZ")), this.s.set(a, b, c)); return this.M.premultiply(this.base); }
-  put(n: string, x: number, y: number, z: number, r = 0, s = 1, tint: number | null = null, rx = 0, rz = 0) { if (this.kit.has(n)) this.m.add(this.kit.geometry(n), this.mat(x, y, z, rx, r, rz, s, s, s), tint, !this.flat); return this; }
+  /** what was asked for and has not come yet. With this set, the rest is built now and these are added later (Stage.fill) */
+  wait: Wait[] | null = null;
+  put(n: string, x: number, y: number, z: number, r = 0, s = 1, tint: number | null = null, rx = 0, rz = 0) { if (this.wait && this.kit.supply && n in this.kit.json.meshes && !this.kit.supply.has(n)) this.wait.push({ n, m: this.mat(x, y, z, rx, r, rz, s, s, s).clone(), tint, cast: !this.flat }); else if (this.kit.has(n)) this.m.add(this.kit.geometry(n), this.mat(x, y, z, rx, r, rz, s, s, s), tint, !this.flat); return this; }
   geo(g: THREE.BufferGeometry, x: number, y: number, z: number, r = 0, s = 1, rx = 0, rz = 0) { this.m.add(g, this.mat(x, y, z, rx, r, rz, s, s, s)); return this; }
   /** a painted box standing on y */
   box(w: number, h: number, d: number, col: number, x: number, y: number, z: number, o: { r?: number; rx?: number; rz?: number; glow?: number; rough?: number } = {}) { const k = `${col}|${o.glow ?? 0}|${o.rough ?? 0.9}`; let g = this.boxes.get(k); if (!g) { g = bevel(col, o.rough ?? 0.9, o.glow ?? 0); this.boxes.set(k, g); } this.m.add(g, this.mat(x, y + h / 2, z, o.rx ?? 0, o.r ?? 0, o.rz ?? 0, w, h, d), null, !this.flat); return this; }
+  /** a worn block with rounded edges, standing on y */
+  stoneAt(w: number, h: number, d: number, col: number, x: number, y: number, z: number, r = 0) { const g = worn(w, h, d, col); this.m.add(g, this.mat(x, y, z, 0, r, 0, 1, 1, 1), null, !this.flat); return this; }
   /** a thin round bar from one point to another */
   bar(a: [number, number, number], b: [number, number, number], r: number, col: number, glow = 0) { const v = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = v.length(), k = `c${col}|${glow}`; let g = this.boxes.get(k); if (!g) { g = paint(new THREE.CylinderGeometry(1, 1, 1, 6, 1), col, 0.7, glow, 0.03); this.boxes.set(k, g); } this.M.compose(this.p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), this.q.setFromUnitVectors(UP, v.normalize()), this.s.set(r, L, r)); this.m.add(g, this.M.premultiply(this.base), null, !this.flat && r > 0.03); return this; }
   lamp(x: number, y: number, z: number, r: number, c = 0xffc478, a = 0.8, floor = 0, fy = 0.06) { const v = new THREE.Vector3(x, y, z).applyMatrix4(this.base); this.lamps.push({ x: v.x, y: v.y, z: v.z, r, c, a, floor, fy }); return this; }
   /** a sagging wire with small bulbs */
   string(a: [number, number, number], b: [number, number, number], sag: number, n: number, cols = [0xffc878]) {
     const P = (k: number): [number, number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k - sag * 4 * k * (1 - k), a[2] + (b[2] - a[2]) * k];
-    const was = this.flat; this.flat = true; for (let i = 0; i < n; i++) { this.bar(P(i / n), P((i + 1) / n), 0.012, 0x2b2f30); if (!i) continue; const p = P(i / n), c = cols[i % cols.length]; this.box(0.07, 0.1, 0.07, c, p[0], p[1] - 0.11, p[2], { glow: 1 }); this.lamp(p[0], p[1] - 0.06, p[2], 0.26, c, 0.5); }
+    const was = this.flat; this.flat = true; for (let i = 0; i < n; i++) { this.bar(P(i / n), P((i + 1) / n), 0.012, 0x2b2f30); if (!i) continue; const p = P(i / n), c = cols[i % cols.length]; this.bulb(p[0], p[1], p[2], c); this.lamp(p[0], p[1] - 0.075, p[2], 0.24, c, 0.5); }
     this.flat = was; return this;
   }
+  /** a glass bulb hanging in its socket */
+  bulb(x: number, y: number, z: number, c: number, k = 1) { for (const [n, make] of [[`b${c}`, () => paint(new THREE.SphereGeometry(0.036, 8, 6).scale(1, 1.25, 1).translate(0, -0.085, 0), c, 0.3, 1, 0)], ["socket", () => paint(new THREE.CylinderGeometry(0.016, 0.021, 0.045, 7).translate(0, -0.03, 0), 0x2b2a28, 0.6, 0, 0)]] as const) { let g = this.boxes.get(n); if (!g) this.boxes.set(n, (g = make())); this.m.add(g, this.mat(x, y, z, 0, 0, 0, k, k, k), null, false); } return this; }
   street(x: number, z: number, r: number, y = 0, floor = 3.6) { this.put("lamp_street", x, y, z, r); return this.lamp(x + 0.6 * Math.cos(r), y + 3.42, z - 0.6 * Math.sin(r), 1.15, 0xffc478, 0.85, floor, y + 0.05); }
   /** a small ring on a cord, for charms */
   ring(r: number, c: number) { return paint(new THREE.TorusGeometry(r, r * 0.28, 8, 16), c, 0.5, 0.25); }
   mesh(mat: THREE.Material, cast = true, grade?: Grade): THREE.Mesh | null { const g = this.m.build(); if (!g) return null; if (grade) regrade(g, grade); const m = new THREE.Mesh(g, mat), n = this.m.castN; m.castShadow = cast && n > 0; m.receiveShadow = true; if (n && n < g.index!.count) { m.onBeforeShadow = () => g.setDrawRange(0, n); m.onAfterShadow = () => g.setDrawRange(0, Infinity); } for (const b of this.boxes.values()) b.dispose(); this.boxes.clear(); return m; }
 }
 const UP = new THREE.Vector3(0, 1, 0);
+/** a block of stone with softened edges and a slightly uneven top */
+function worn(w: number, h: number, d: number, col: number): THREE.BufferGeometry {
+  const c = 0.014, X = [-w / 2, -w / 2 + c, w / 2 - c, w / 2], Z = [-d / 2, -d / 2 + c, d / 2 - c, d / 2], P: number[] = [], I: number[] = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const e = i === 0 || i === 3 || j === 0 || j === 3; P.push(X[i], e ? h - c : h, Z[j]); } for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const a = j * 4 + i; I.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
+  const o = 16, R = [0, 1, 2, 3, 7, 11, 15, 14, 13, 12, 8, 4]; for (const k of R) P.push(P[k * 3], 0, P[k * 3 + 2]); for (let k = 0; k < 12; k++) { const n = (k + 1) % 12; I.push(R[k], R[n], o + k, R[n], o + n, o + k); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return paint(g, col, 0.7, 0, 0.06);
+}
 /** unit box with a darker underside, so plain shapes still show form in the dark */
 function bevel(col: number, rough: number, glow: number) { const g = paint(new THREE.BoxGeometry(1, 1, 1), col, rough, glow, 0.03), n = g.attributes.normal, c = g.attributes.color.array as Uint8Array, p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = glow ? 1 : n.getY(i) > 0.5 ? 1.06 : n.getY(i) < -0.5 ? 0.6 : p.getY(i) < 0 ? 0.76 : 0.96; for (let j = 0; j < 3; j++) c[i * 4 + j] = Math.min(255, c[i * 4 + j] * k); } return g; }
 /** changes color and glow by place: returns red, green, blue and glow factors */
@@ -76,21 +89,11 @@ export function groundGeometry(town = true): THREE.BufferGeometry {
 /** the platform where the Ringer waits */
 export function platform(b: Build) {
   const x0 = -28, x1 = 13, z0 = -2.75;
-  b.at().box(x1 - x0, PY - 0.03, 9.6, 0x6d6459, (x0 + x1) / 2, 0, z0 + 4.8);
-  b.flat = true; let i = 0; for (let x = x0; x < x1 - 0.1; x += 1.25) for (let k = 0; k < 7; k++) { const z = z0 + 0.42 + k * 1.25 + 0.6, t = hash(++i), c = [0x7f7a72, 0x746f69, 0x88827a, 0x6b6763, 0x7c746a][Math.floor(t * 5)]; b.box(1.226, 0.05 + (t > 0.93 ? 0.012 : 0), 1.226, c, x + 0.62, PY - 0.045, z, { r: (t - 0.5) * 0.012 }); }
-  for (let x = x0; x < x1; x += 1.1) { b.box(1.07, 0.07, 0.42, Math.round((x - x0) / 1.1) % 2 ? 0xd9a53a : 0xcb9630, x + 0.54, PY - 0.045, z0 + 0.2); b.box(1.04, 0.3, 0.05, 0x7c4c3a, x + 0.54, 0.05, z0 - 0.02); }
+  b.at().box(x1 - x0, PY - 0.03, 16.75, 0x4a4744, (x0 + x1) / 2, 0, z0 + 8.375);
+  // the paving itself is a painted floor (stage_home.ts). Here: the granite edge by the tracks, and brick under it
+  b.flat = true; for (let x = x0, i = 0; x < x1 - 0.2; i++) { const w = Math.min(x1 - x, 0.92 + hash(i * 3.1) * 0.5), t = hash(i * 7.3), c = [0x77787a, 0x6b6d70, 0x827f79, 0x646769][Math.floor(t * 4)]; b.stoneAt(w - 0.014, 0.13, 0.43, c, x + w / 2, PY - 0.112 + (t - 0.5) * 0.008, z0 + 0.205, (t - 0.5) * 0.01); x += w; }
+  for (let y = 0; y < 3; y++) for (let x = x0 + (y % 2) * 0.13, i = y * 400; x < x1 - 0.1; x += 0.262, i++) b.box(0.25, 0.083, 0.06, [0x6e4034, 0x7c4a3a, 0x5d3830, 0x70493c][Math.floor(hash(i) * 4)], x + 0.12, 0.03 + y * 0.092, z0 + 0.02);
   b.flat = false;
-  // the fire and the people around it
-  const { x, z } = FIRE; for (let k = 0; k < 9; k++) { const a = (k / 9) * 6.283; b.box(0.3, 0.16, 0.2, k % 2 ? 0x8f5a44 : 0x7d6a5c, x + Math.cos(a) * 0.62, PY, z + Math.sin(a) * 0.62, { r: -a + 1.57 }); }
-  b.put("campfire", x, PY, z, 0, 0.95); b.put("log", x - 0.2, PY, z - 1.15, 0.05, 0.8).put("crate", x - 1.35, PY, z + 0.1, 0.3, 0.72).put("sofa", x - 1.3, PY, z - 1.2, 0.9, 1);
-  b.put("radio_set", x - 2.4, PY, z - 1.1, 0.7, 0.9).put("woodpile", x - 2.3, PY, z + 0.4, 1.2, 0.8).put("plant_pot", x - 3.2, PY, z - 1.4).put("bench", x - 3.8, PY, z + 0.2, 1.3);
-  // right side: luggage, lamp, sign and bell
-  b.street(2.35, -1.7, Math.PI, PY, 3); b.put("crate", 2.5, PY, -0.6, 0.3).put("crate", 3.35, PY, -0.75, -0.2, 1.05).put("crate", 2.85, PY + 0.8, -0.7, 0.7, 0.8).put("barrel", 3.7, PY, 0.2).put("stash", 2.55, PY, 0.35, -0.5, 0.95).put("cache_scrap", 3.2, PY, 0.75, -0.2).put("handcart", 4.6, PY, -0.5, 0.8).put("plant_pot", 1.75, PY, -2, 0.4).put("bench", 5.6, PY, -1.6, 0.05).put("trader_cart", 7.6, PY, -0.9, -0.3).put("sign_post", 6.5, PY, -1.9, 0.1).put("phonebox", 9.6, PY, -1.7, -0.1).put("vending", 10.9, PY, -1.7, 0);
-  b.bar([-3.2, PY, -2.2], [-3.2, PY + 3.4, -2.2], 0.06, 0x24564c).bar([-3.2, PY + 3.4, -2.2], [-3.2, PY + 3.75, -2.2], 0.03, 0xc98a3a);
-  b.string([-3.2, PY + 3.3, -2.2], [2.35, PY + 3.9, -1.7], 0.5, 13, [0xffc878, 0xffb055, 0xffd9a0]); b.string([2.35, PY + 3.9, -1.7], [9.6, PY + 2.6, -1.7], 0.55, 12, [0xffc878, 0xffb055, 0xffd9a0]); b.string([-3.2, PY + 3.3, -2.2], [-12.4, PY + 3.5, -2], 0.6, 15, [0xffc878, 0xffb055, 0xffd9a0]);
-  // bell gallows at the platform edge
-  b.bar([BELL_X + 0.67, PY, -2.25], [BELL_X + 0.67, PY + 2.8, -2.25], 0.055, 0x2c6a5c).bar([BELL_X + 0.67, PY + 2.72, -2.25], [BELL_X - 0.05, PY + 2.72, -2.25], 0.04, 0x2c6a5c).bar([BELL_X + 0.67, PY + 2.3, -2.25], [BELL_X + 0.27, PY + 2.72, -2.25], 0.025, 0xc98a3a);
-  b.box(0.95, 0.36, 0.06, 0x1d5348, 4.2, PY + 2.2, -2.2).box(0.85, 0.05, 0.08, 0xd9a24a, 4.2, PY + 2.48, -2.2).box(0.85, 0.05, 0.08, 0xd9a24a, 4.2, PY + 2.22, -2.2).bar([4.2, PY, -2.22], [4.2, PY + 2.3, -2.22], 0.05, 0x3c4644);
   // tracks and the tram
   b.flat = true; for (let q = -30; q <= 22; q += 4) { b.put("rail", q, 0, TRAM.z); b.put("rail", q + 1, 0, TRAM.z - 3.2); } b.put("signal", 4.4, 0, -6.2, 0.2).put("buffer", 16, 0, TRAM.z);
   b.flat = false; b.lamp(4.4, 3.3, -6.0, 0.7, 0xff5a3a, 0.7);
@@ -116,15 +119,6 @@ export function yard(b: Build) {
   b.flat = true; for (let k = 0; k < 26; k++) { const s = k % 2 ? 1 : -1; b.put(["tallgrass", "fern", "bush", "tallgrass"][k % 4], s * (3.2 + hash(k) * 9), 0, -9 - hash(k + 40) * 32, k, 0.7 + hash(k + 9) * 0.5); }
   for (let z = -8; z > -42; z -= 1.42) for (const s of [-1, 1]) if (hash(z * s) > 0.1) b.put("fence", s * 13.6, 0, z, Math.PI / 2, 1.4, null, 0, (hash(z + s) - 0.5) * 0.08);
 }
-/** trees, wall and the dark town behind it all. Too far off for shadows */
-export function backdrop(b: Build, guild: boolean) {
-  b.at(); for (let i = 0; i < 24; i++) { const s = i % 2 ? 1 : -1, k = Math.floor(i / 2) * 1.6; b.put(["pine_a", "pine_c", "tree_oak", "pine_b"][(i * 3 + Math.floor(k)) % 4], s * (17 + hash(i) * 7 + (k < 3 ? 1 : 0)), 0.3, -6 - k * 2.25 - hash(i + 5) * 1.5, i, 1 + hash(i + 3) * 0.45); }
-  for (let i = 0; i < 9; i++) { if (guild && i === 4) continue; const x = -26 + i * 6.5; b.box(6.4, 2.7, 0.2, i % 2 ? 0x6f6a62 : 0x7b756b, x, 0.2, -46.2).box(6.4, 0.7, 0.24, 0x23594c, x, 2.4, -46.2).box(0.3, 3.4, 0.4, 0x3d4a48, x - 3.2, 0.2, -46.2); if (i % 2) b.put("noisewall", x, 0.2, -46, 0, 1); }
-  for (let i = 0; i < 7; i++) { const x = -27 + i * 9; if (guild && Math.abs(x) < 5) continue; b.put(["rimhouse_a", "rimhouse_c", "rimhouse_b"][i % 3], x, 0.5, -55 - (i % 2) * 5, (hash(i) - 0.5) * 0.3, 1.55); }
-  if (guild) { b.put("guildhall", 0, 0.1, -49.5, 0, 1.15); b.lamp(0, 11.3, -48, 2.2, 0xffb45a, 0.6).lamp(-4, 2.4, -44, 2.4, 0xffc478, 0.5, 5).lamp(4, 2.4, -44, 2.4, 0xffc478, 0.5, 5); }
-  b.put("tank", -15, 0.2, -44, 0, 1.6).put("crane", 25, 1, -40, 0.9, 1);
-}
-
 const BRICK = 0x94604a, WOOD = 0xa9794a, POLE = 0xb98a50, CREAM = 0xf0dfb8, BRASS = 0xe0a548;
 /** a place where something could be built: footing, half a wall, scaffolding, materials and a sign */
 export function plot(b: Build, id: BuildingId) {
@@ -141,7 +135,7 @@ export function plot(b: Build, id: BuildingId) {
   // the sign: a picture of what belongs here
   b.box(0.12, 2.9, 0.12, WOOD, -0.85, 0, 2.9).box(0.12, 2.9, 0.12, WOOD, 0.85, 0, 2.9).box(2.5, 1.7, 0.1, 0x1d5a4c, 0, 1.35, 3).box(2.24, 1.44, 0.06, CREAM, 0, 1.48, 3.05, { glow: 0.1 }); b.lamp(0, 2.3, 3.6, 1.7, 0xffe0a8, 0.22);
   const z = 3.1, d = 0.05, k = (w: number, h: number, x: number, y: number, c: number, rz = 0) => b.box(w, h, d, c, x, 1.48 + y, z, { rz, glow: 0.12 });
-  if (id === "infirmary") { k(0.36, 1.1, 0, 0.17, 0xc8402a); k(1.1, 0.36, 0, 0.54, 0xc8402a); } else if (id === "foundry") { k(0.3, 0.2, 0, 1.05, 0xb5742a); k(0.62, 0.5, 0, 0.58, 0xb5742a); k(0.8, 0.24, 0, 0.36, 0xb5742a); k(1.06, 0.14, 0, 0.24, 0x8a5418); k(0.2, 0.14, 0, 0.1, 0x5a3a18); }
+  if (id === "infirmary") { k(0.36, 1.1, 0, 0.17, 0x2f8a64); k(1.1, 0.36, 0, 0.54, 0x2f8a64); } else if (id === "foundry") { k(0.3, 0.2, 0, 1.05, 0xb5742a); k(0.62, 0.5, 0, 0.58, 0xb5742a); k(0.8, 0.24, 0, 0.36, 0xb5742a); k(1.06, 0.14, 0, 0.24, 0x8a5418); k(0.2, 0.14, 0, 0.1, 0x5a3a18); }
   else if (id === "workshop") { k(0.2, 1.1, 0, 0.17, 0x7a4e28, -0.7); k(0.66, 0.32, 0.36, 0.88, 0x3e5560, -0.7); k(0.2, 1.1, 0, 0.17, 0x3e5560, 0.7); k(0.34, 0.3, -0.38, 0.92, 0x3e5560, 0.7); } else if (id === "mast") { k(0.12, 1.1, 0, 0.1, 0xb8402c); k(0.6, 0.1, 0, 0.32, 0xb8402c); k(0.36, 0.1, 0, 0.68, 0xb8402c); for (const s of [-1, 1]) { k(0.09, 0.34, s * 0.34, 0.96, 0x24705f, s * 0.35); k(0.09, 0.54, s * 0.6, 0.86, 0x24705f, s * 0.35); } }
   else if (id === "greenhouse") { k(0.1, 0.8, 0, 0.12, 0x3c6b2c); k(0.46, 0.46, 0.3, 0.66, 0x5f9a3a, 0.78); k(0.46, 0.46, -0.3, 0.48, 0x5f9a3a, 0.78); k(0.7, 0.16, 0, 0.1, 0x9a5a34); } else { k(1.5, 0.22, 0, 0.36, 0x9a5a34); k(1.1, 0.24, 0.18, 0.58, 0x3e6f86); k(0.36, 0.2, -0.52, 0.58, 0xffffff); k(0.12, 0.9, -0.78, 0.14, 0x7a4526); k(0.12, 0.56, 0.78, 0.14, 0x7a4526); }
 }
@@ -222,7 +216,7 @@ export function hallRoom(kit: Pack, id: RoomId, lv: number, mat: THREE.Material,
   for (let i = 0; i < 6; i++) b.box(w / 6 - 0.012, 0.05, d, floor, -w / 2 + (i + 0.5) * (w / 6), -0.05, 0, {}); b.box(w, h, 0.1, wall, 0, 0, -d / 2); for (let i = 0; i < 7; i++) b.box(0.03, h * 0.36, 0.03, 0x5b3c28, -w / 2 + (i + 0.5) * (w / 7), 0.05, -d / 2 + 0.06); b.box(w, 0.09, 0.07, 0x7a5232, 0, h * 0.38, -d / 2 + 0.07).box(w, 0.12, 0.08, 0x6a4529, 0, 0, -d / 2 + 0.07).box(w, 0.14, 0.1, 0x7a5232, 0, h - 0.14, -d / 2 + 0.07);
   if (lv > 0) { for (const [l, n, x, y, z, r, s] of THINGS[id]) if (lv >= l && (s ?? 1) > 0.05) b.put(n, x, y, z, r ?? 0, s ?? 1); const k = (ww: number, hh: number, x: number, y: number, c: number, rz = 0, g = 0) => b.box(ww, hh, 0.04, c, x, y, -d / 2 + 0.09, { rz, glow: g });
     if (id === "maproom") { k(1.9, 1.15, 0, 1.45, 0x6a4529); k(1.76, 1.02, 0, 1.51, 0xe9d8ae); b.at(p.x, p.y, p.z + 0.03); k(1.3, 0.05, 0, 1.8, 0xc8402a, 0.2); k(1.1, 0.05, 0.1, 2.1, 0x2f7f8f, -0.3); k(0.05, 0.8, -0.3, 1.6, 0x4f8a3a, 0.1); for (let i = 0; i < 6; i++) k(0.1, 0.1, -0.6 + i * 0.24, 1.66 + (i % 3) * 0.25, 0x33200f); b.at(p.x, p.y, p.z); }
-    if (id === "armory") k(1.6, 0.8, 0.45, 1.5, 0x6a4529); if (id === "infirmary") { k(0.5, 0.16, 0.95, 1.82, 0xd0432c); k(0.16, 0.5, 0.95, 1.65, 0xd0432c); } if (id === "kitchen") { b.bar([-1.2, 2, -d / 2 + 0.2], [1.2, 2, -d / 2 + 0.2], 0.02, 0xc98a3a); for (let i = 0; i < Math.min(6, 1 + lv); i++) b.box(0.24, 0.24, 0.1, i % 2 ? 0xb8683a : 0x5e6b70, -0.9 + i * 0.36, 1.66, -d / 2 + 0.22); }
+    if (id === "armory") k(1.6, 0.8, 0.45, 1.5, 0x6a4529); if (id === "infirmary") { k(0.5, 0.16, 0.95, 1.82, 0x2f9a6e); k(0.16, 0.5, 0.95, 1.65, 0x2f9a6e); } if (id === "kitchen") { b.bar([-1.2, 2, -d / 2 + 0.2], [1.2, 2, -d / 2 + 0.2], 0.02, 0xc98a3a); for (let i = 0; i < Math.min(6, 1 + lv); i++) b.box(0.24, 0.24, 0.1, i % 2 ? 0xb8683a : 0x5e6b70, -0.9 + i * 0.36, 1.66, -d / 2 + 0.22); }
     if (id === "trophies") { for (let i = 0; i < Math.min(5, 1 + (lv >> 1)); i++) { k(0.42, 0.5, -1 + i * 0.5, 1.75, i % 2 ? 0xd9a24a : 0xc9ccd0); k(0.32, 0.4, -1 + i * 0.5, 1.8, 0x2f4f48); } } if (id === "foundry" || id === "belltower") { k(1.5, 0.06, 0, 2.1, 0x7a5232); for (let i = 0; i < 4; i++) k(0.07, 0.5, -0.5 + i * 0.32, 1.62, i % 2 ? 0x8a949a : 0xa9713a); }
     if (lv >= 5) b.box(1.7, 0.02, 1.2, [0x9c4632, 0x2f6b5c, 0x3f6478][p.i % 3], 0, 0.005, 0.5).box(1.5, 0.024, 1.0, [0xc98a4a, 0xb9a060, 0xc0a878][p.i % 3], 0, 0.005, 0.5);
     b.bar([0, h, 0.1], [0, h - 0.5, 0.1], 0.015, 0x33302a).box(0.34, 0.12, 0.34, 0x2a6052, 0, h - 0.6, 0.1).box(0.16, 0.12, 0.16, 0xffdf9a, 0, h - 0.71, 0.1, { glow: 1 }); b.lamp(0, h - 0.68, 0.15, 0.9 + Math.min(10, lv) * 0.03, 0xffc06a, 0.55); if (lv >= 6) b.lamp(0, 1.2, 0.6, 2, 0xffb45a, 0.16); if (id === "foundry") b.lamp(0.7, 1, -0.5, 1, 0xff7a2a, 0.8); if (id === "kitchen") b.lamp(-1.05, 0.9, -0.8, 0.5, 0xff8a3a, 0.6);

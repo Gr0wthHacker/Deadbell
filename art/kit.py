@@ -51,7 +51,8 @@ for s_ in SKINS:
         SIZES[f"panel_{s_}_{v_}"] = (1, 2.7, .1)
 GLUE = {"wagon"}
 
-GROUPS = ["street", "yard", "port", "rail", "forest", "inside", "hazard", "job", "held", "panel", "roof", "depot"]
+GROUPS = ["street", "yard", "port", "rail", "forest", "inside", "hazard", "job", "held", "panel", "roof", "depot", "station", "camp", "far"]
+SKIP = os.environ.get("KIT_SKIP", "").split(",")  # groups someone else is still working on
 BUILD = {}
 
 
@@ -84,7 +85,7 @@ def main():
     sys.modules["kit"] = sys.modules[__name__]
     where = {}
     for g in GROUPS:
-        if os.path.exists(os.path.join(HERE, f"kit_{g}.py")):
+        if g not in SKIP and os.path.exists(os.path.join(HERE, f"kit_{g}.py")):
             before = set(BUILD)
             importlib.import_module(f"kit_{g}")
             for n in set(BUILD) - before:
