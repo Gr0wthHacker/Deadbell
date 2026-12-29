@@ -50,11 +50,18 @@ class Gun:
         self.pair, self.name = pair, slug(pair)
         self.body = Model(self.name, ground=False, ao_dist=.12)
         self.parts = []
+        self.pieces = []
 
     def part(self, name, at, move, **kw):
         """at: where the pivot sits on the gun. move: how it moves, see MOVES in tools/FUSED.md. Draw with the pivot at 0,0,0"""
         m = Model(f"{self.name}.{name}", ground=False, ao_dist=.08, **kw)
         self.parts.append((name, at, move, m))
+        return m
+
+    def loose(self, piece):
+        """What the street shows in place of a piece from the kit: x_ball, x_bird and so on, see art/FUSED.md. Drawn round the same origin and at the same size as the kit's own"""
+        m = Model(f"{self.name}.{piece}", ground=False, ao_dist=.1)
+        self.pieces.append((piece, m))
         return m
 
 
@@ -170,11 +177,26 @@ def mirror(fn):
     fn(-1)
 
 
+def pose(g, k):
+    """Turns and moves every part as far as it goes, times k"""
+    from mathutils import Matrix
+    for name, at, move, m in g.parts:
+        t = Matrix.Identity(4)
+        for q in (move, move.get("also") or {}):
+            if "angle" in q:
+                ax = q["axis"]
+                t = t @ Matrix.Rotation(q["angle"] * k * (-1 if str(ax).startswith("-") else 1), 4, Vector(ax) if not isinstance(ax, str) else ax[-1].upper())
+            if "by" in q:
+                t = Matrix.Translation(Vector(q["by"]) * k) @ t
+        m.parts = [(b, mt, t @ mm, s) for b, mt, mm, s in m.parts]
+
+
 # ---------------------------------------------------------------- the pack
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
     ap.add_argument("--file", default="")
+    ap.add_argument("--pose", type=float, default=0, help="1 puts every part where its move takes it at most, to look for what collides. Use with --out in /tmp")
     ap.add_argument("--rays", type=int, default=20)
     ap.add_argument("--out", default=os.path.join(HERE, "..", "public", "assets", "fused"))
     a = ap.parse_args()
@@ -189,6 +211,7 @@ def main():
         if a.file and n != a.file:
             continue
         importlib.import_module(n)
+    posed = {}
     want = set(a.only.split(",")) if a.only else set(GUNS)
     os.makedirs(CACHE, exist_ok=True)
     for pair in sorted(want):
@@ -196,17 +219,29 @@ def main():
         t = time.time()
         g = Gun(pair)
         fn(g)
+        if a.pose:
+            pose(g, a.pose)
         made = {g.name: g.body.finish(a.rays)}
         info = dict(kw, n=g.name, parts=[])
         for name, at, move, m in g.parts:
             made[m.name] = m.finish(a.rays)
             info["parts"].append(dict(n=m.name, at=[round(v, 4) for v in at], **move))
-        pickle.dump((made, info), open(os.path.join(CACHE, g.name + ".pkl"), "wb"))
+        for piece, m in g.pieces:
+            made[m.name] = m.finish(a.rays)
+            info.setdefault("loose", {})[piece] = m.name
+        if a.pose:
+            posed[pair] = (made, info)
+        else:
+            pickle.dump((made, info), open(os.path.join(CACHE, g.name + ".pkl"), "wb"))
         P = made[g.name]["P"]
         lo, hi = P.min(0), P.max(0)
         print(f"{pair:28s} {sum(len(q['I']) for q in made.values()) // 3:6d} tris in {len(made)}  x {lo[0]:.2f}..{hi[0]:.2f} y {lo[1]:.2f}..{hi[1]:.2f} z {lo[2]:.2f}..{hi[2]:.2f}  {time.time() - t:.1f}s", flush=True)
     out, guns = {}, {}
-    for p in sorted(glob.glob(os.path.join(CACHE, "*.pkl"))):
+    if a.pose:
+        for pair, (made, info) in posed.items():
+            out.update(made)
+            guns[pair] = info
+    for p in [] if a.pose else sorted(glob.glob(os.path.join(CACHE, "*.pkl"))):
         if a.file and os.path.basename(p)[:-4] not in {slug(q) for q in GUNS}:
             continue
         made, info = pickle.load(open(p, "rb"))

@@ -36,7 +36,7 @@ export function canWeldHome(s: Save, x: OnBench, y: OnBench, hall: HallBonus = N
 }
 /** Joins two things for good. A second gun is used up, and what it was welded with goes along as far as it fits. */
 export function weldHome(s: Save, x: OnBench, y: OnBench): string {
-  const w = canWeldHome(s, x, y); if (!w.ok) return w.why; if (typeof x !== "number") [x, y] = [y, x]; const a = gunBy(s, x as number)!;
+  const w = canWeldHome(s, x, y); if (!w.ok) return w.why; if (typeof x !== "number") [x, y] = [y, x]; const a = gunBy(s, x as number)!; if (w.hybrid) s.book.weld[w.hybrid] = (s.book.weld[w.hybrid] ?? 0) + 1; // the field book counts a pair made here like one made on a ride
   if (typeof y === "number") {
     const b = gunBy(s, y)!, all = [...buildOf(a).parts, ...buildOf(b).parts]; Object.assign(a, joined(a, b)); const over = all.slice(buildOf(a).parts.length); s.items = s.items.filter((i) => i !== b); storeJunk(s, over);
     if (s.equipped[b.slot] === b.id) { if (held(s, a)) s.equipped[b.slot] = null; else { a.slot = b.slot; s.equipped[b.slot] = a.id; } }

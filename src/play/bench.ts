@@ -11,6 +11,8 @@ import { might, weakest } from "../core/compare";
 import { against, said } from "./rating";
 import { oddsList, PRESS, Press, staySay } from "./pressart";
 
+/** Pictures in a long list: each is fetched only when it comes near the part on screen */
+export function later<T extends HTMLElement>(e: T): T { for (const i of e.tagName === "IMG" ? [e] : e.querySelectorAll("img")) i.setAttribute("loading", "lazy"); return e; }
 /** A gun with the junk hanging off. A welded pair is one new gun with a picture of its own; one without it shows both, one across the other. dark: only its outline, for one nobody has seen yet */
 export function gunArt(b: Build, size: number, dark = false): HTMLElement {
   const hy = hybridOf(b), own = hy && fusedPic(hy.id); return h("span.gunart", { class: `${own ? "one" : hy ? "two" : ""}${dark ? " unseen" : ""}`, style: `width:${size}px;height:${size}px` }, thing(own || (hy ? hy.body : b.a), size, b.a), hy && !own && h("span.g2", null, thing(hy.with, Math.round(size * 0.74), hy.with)), b.parts.length > 0 && h("span.gp3", null, b.parts.map((p) => part(p, Math.max(15, Math.round(size * 0.32))))));

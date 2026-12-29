@@ -5,7 +5,7 @@ import { ENTRY, standing } from "../../core/book";
 import { worseGuns } from "../../core/homebench";
 import { LAND_LINE } from "../../core/landmarks";
 import { gunOf, HYBRIDS, plain } from "../../core/parts";
-import { gunArt } from "../../play/bench";
+import { gunArt, later } from "../../play/bench";
 import { gives } from "../explain";
 import { mark, why } from "../tips";
 import type { App } from "./app";
@@ -114,7 +114,7 @@ export function mountGear(root: HTMLElement, app: App): void {
     set && h("button.nextset", { onclick: () => (set.piece ? app.go("item", set.piece.id) : app.go("guide", `set:${set.id}`)) }, h("span.pips", { "aria-hidden": "true" }, [0, 1, 2, 3].map((i) => h("i", { class: i < (wornSets(s)[set.id] ?? 0) ? "y" : "" }))), h("span.grow", null, h("b", null, `${pieces(set.need, SETS[set.id].name)}: `), small(set.gives), h("small", null, set.piece ? `Your ${itemName(set.piece)} is one. Take a look` : "Open an item to see which set it is from")), ic("next", 20)),
     h("div.bagtop", null, h("h2.withq", null, spare.length ? `Bag, ${spare.length}` : "Bag", mark("word:drop")), weak.length > 1 && !weakAsk && h("button.side.tiny", { onclick: () => { weakAsk = true; redo(); } }, "Scrap the weaker")),
     weakAsk && weak.length > 0 && h("div.panel.fr-red", null, sure(`Scrap ${weak.length} weaker ${weak.length === 1 ? "item" : "items"} for ${n(back)} scrap?`, "Scrap them", () => { weakAsk = false; void change(root, app, `${n(back)} scrap back`, redo, "salvageAll", ...weak.map((i) => i.id)); }, () => { weakAsk = false; redo(); })),
-    spare.length ? h("div.bag", null, spare.slice(0, cap).map(({ it, g }) => { const nw = isNew.has(it.id); return h("button.plate", { class: `t${it.tier}${g > 0 ? "" : " worse"}`, "aria-label": `${nw ? "New. " : ""}${itemName(it)}, ${slotName(it.slot)}, level ${it.lv}, ${g > 0 ? `${signed(g)} Power` : g < 0 ? "weaker than yours" : "as strong as yours"}`, onclick: () => app.go("item", it.id) }, itemArt(it, 58), h("b.lv", null, it.lv), g > 0 ? arrow("brass") : g < 0 ? arrow("down") : null, nw && h("span.dot")); })) : h("div.panel.fr-dark.empty", null, art("chest", 56, "vault"), h("p", null, "Nothing spare yet. Every cleared stop pays one item, and its ticket shows which kind.")),
+    spare.length ? h("div.bag", null, spare.slice(0, cap).map(({ it, g }) => { const nw = isNew.has(it.id); return h("button.plate", { class: `t${it.tier}${g > 0 ? "" : " worse"}`, "aria-label": `${nw ? "New. " : ""}${itemName(it)}, ${slotName(it.slot)}, level ${it.lv}, ${g > 0 ? `${signed(g)} Power` : g < 0 ? "weaker than yours" : "as strong as yours"}`, onclick: () => app.go("item", it.id) }, later(itemArt(it, 58)), h("b.lv", null, it.lv), g > 0 ? arrow("brass") : g < 0 ? arrow("down") : null, nw && h("span.dot")); })) : h("div.panel.fr-dark.empty", null, art("chest", 56, "vault"), h("p", null, "Nothing spare yet. Every cleared stop pays one item, and its ticket shows which kind.")),
     spare.length > cap && h("div.act", null, h("button.side", { style: "width:100%", onclick: () => { wholeBag = true; redo(); } }, `Show all ${spare.length}`)),
     setChips(s) && [h("h2.withq", null, "Sets", mark("word:sets")), setChips(s)],
     h("h2.withq", null, "Gadget, pick one"),

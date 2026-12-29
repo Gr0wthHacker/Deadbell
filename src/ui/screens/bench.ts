@@ -9,7 +9,7 @@ import { weldShow } from "../../render/weldshow";
 import { gunOf, hybridOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
 import { PRESS } from "../../core/press";
 import { part } from "../../play/art";
-import { backLine, gunArt, newName, pips, places, tierWord, weldMoment, type WeldTale } from "../../play/bench";
+import { backLine, gunArt, later, newName, pips, places, tierWord, weldMoment, type WeldTale } from "../../play/bench";
 import { badge, meter, short } from "../../play/rating";
 import "../look-bench.css";
 import "../look-press.css";
@@ -48,7 +48,7 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
   // the rack
   const weak = weakHand(s), tile = (it: Item) => { const k = inHand(s, it), st = state(it.id), v = !k && weak.it ? faceOff(it, weak.it) : null, isNew = fresh.has(it.id);
     return h("button.hb-gun", { class: cls(st), "data-b": `g${it.id}`, "aria-pressed": String(st.on), "aria-label": `${isNew ? "New. " : ""}${itemName(it)}, level ${it.lv}${k ? `, in hand ${k}` : v ? `, ${v.word.toLowerCase()} next to your ${bare(weak.it!)}` : ""}${st.hot ? ". Can be joined" : ""}`, onclick: () => tap(it.id) },
-      h("span.plate", { class: `t${it.tier}` }, gunArt(buildOf(it), 58), h("b.lv", null, it.lv), isNew && h("span.dot")), handTag(k), h("b.hb-name", null, bare(it)), v && badge(v)); };
+      h("span.plate", { class: `t${it.tier}` }, later(gunArt(buildOf(it), 58)), h("b.lv", null, it.lv), isNew && h("span.dot")), handTag(k), h("b.hb-name", null, bare(it)), v && badge(v)); };
   const bad = worseGuns(s), pays = bad.reduce((a, i) => a + salvageValue(i), 0);
   const rack = h("div.hb-rack", { role: "group", "aria-label": "Your guns", onscroll: (e: Event) => { along = (e.target as HTMLElement).scrollLeft; } }, all.map(tile));
   const clear = async () => { asking = ""; const had = bad.map((i) => i.id), ok = await change(root, app, "", () => {}, "scrapWorse"); if (ok) { said = `${had.length} ${had.length === 1 ? "gun" : "guns"} scrapped for ${n(pays)}`; app.sound?.("buy"); } redo(); };

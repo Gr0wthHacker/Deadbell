@@ -10,7 +10,7 @@ import { HYBRID, PARTS, plain, RECIPE } from "../../core/parts";
 import { STREET, type StreetId } from "../../core/street";
 import { TRICKS, type TrickId } from "../../core/tricks";
 import { part } from "../../play/art";
-import { gunArt } from "../../play/bench";
+import { gunArt, later } from "../../play/bench";
 import { chimePic, explain, PLACE_LINE, streetPic, sum } from "../explain";
 import { mark, why } from "../tips";
 import type { App } from "./app";
@@ -78,7 +78,7 @@ export function mountBook(root: HTMLElement, app: App, arg?: PageId): void {
   const cell = (e: Entry) => {
     const t = standing(s, e), w = wordsOf(e), on = sel.key === e.key, wait = t.reached > t.paid || (e.kind === "place" && (() => { const j = standing(s, ENTRY[`jobs:${e.id}`]); return j.reached > j.paid; })());
     return h("button.bcell", { class: `${on ? "on" : ""}${t.known ? "" : " unmet"}${news.has(e.key) ? " fresh" : ""}`, "aria-pressed": on, "aria-label": t.known ? `${w.name}, ${n(t.have)} ${w.unit}, ${t.paid} of ${e.steps.length} stamps${wait ? ", a new one is ready" : ""}` : `Not met yet. ${w.hint}`, onclick: () => { chosen.set(open, e.key); redo(); root.querySelector(".detail")?.scrollIntoView?.({ block: "nearest" }); } },
-      h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, look(e, 62)), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
+      h("span.plate", { class: on ? "t3" : "t0" }, h("span.shape", null, later(look(e, 62))), !t.known && h("b.q", { "aria-hidden": "true" }, "?"), wait && h("span.dot")), discs(e, t));
   };
   const group = (kinds: Entry["kind"][], cls = "") => h("div.bgrid", { class: cls }, ENTRIES.filter((e) => e.page === open && kinds.includes(e.kind)).map(cell));
   /** pick a gun, see its twenty pairs, the same gun twice first */
