@@ -1,4 +1,27 @@
-// Turns the two model files into text, so every place the page is opened from can load them.
-import fs from "node:fs";
-for (const n of ["kit", "people"]) { fs.writeFileSync(`dist/assets/${n}.b64.json`, JSON.stringify([fs.readFileSync(`public/assets/${n}.bin`).toString("base64")])); fs.rmSync(`dist/assets/${n}.bin`, { force: true }); }
-for (const f of fs.readdirSync("public/assets/hd")) if (f.endsWith(".bin")) { fs.writeFileSync(`dist/assets/hd/${f.slice(0, -4)}.b64.json`, JSON.stringify([fs.readFileSync(`public/assets/hd/${f}`).toString("base64")])); fs.rmSync(`dist/assets/hd/${f}`, { force: true }); }
+// Cuts the model files into parts, packs each one small and writes it as text, so that every place the page is opened from can load them and home needs only a few.
+// Run after vite build. src/render/bytes.ts opens them again.
+import fs from "node:fs"; import path from "node:path"; import zlib from "node:zlib"; import { createHash } from "node:crypto"; import { fileURLToPath } from "node:url";
+
+/** what the set behind the menus is made of when a new player first sees it, with the fitting room */
+export const FIRST = "banner barrel bell_hand bell_flare bell_musicbox bell_siren bell_tin bench buffer bush cache_scrap campfire car_b container crane crate depot_platform fence fern firebarrel fountain handcart lamp_street log mailbox mannequin market_stall nailer noisewall pallet_goods panel_brick_plain panel_brick_window panel_brick_worn phonebox pine_a pine_b pine_c plant_pot planter radio_set rail repeater rimhouse_a rimhouse_b rimhouse_c sign_post signal sofa spool stash swing tallgrass tank tent trader_cart tram tree_oak vending woodpile".split(" ");
+/** what a yard and a hall can grow into, and what a ride brings home */
+export const YARD = "bathtub bed bigbell bookshelf burner cable_pole cache_find cache_meds cafe_table cell chair chimney counter crossbow depot_bunkhouse depot_foundry depot_greenhouse depot_infirmary depot_mast depot_workshop desk dish drum flatwagon forklift fridge g_barricade g_caltrops g_firebomb g_medkit g_mine g_smoke gas_valve grill guildhall hedge kiosk locker pallet picnic rubble sandbags sawblade sawcaster scattergun shelf sleepers statue stove table trashbags trophy tv vault".split(" ");
+/** bodies that are never seen apart */
+const TOGETHER = [["drifter_a", "drifter_b", "drifter_c"], ["halves", "half_a", "half_b"], ["carousel", "ridehorse"]];
+
+/** One model, field by field and byte by byte, each value as the step from the point before: long runs of small numbers, which pack to a third less than the points as they lie */
+export function squeeze(m, planes, bin) {
+  const n = m.nv, q = new Uint16Array(bin, m.v, n * 4), ix = new Uint16Array(bin, m.i, m.ni), out = new Uint8Array(n * (8 + planes * 4) + m.ni * 2); let o = 0;
+  const wide = (N, at) => { for (let i = 0, was = 0; i < N; i++) { const v = at(i), d = ((v - was) << 16) >> 16, z = ((d << 1) ^ (d >> 15)) & 65535; was = v; out[o + i] = z & 255; out[o + N + i] = z >> 8; } o += N * 2; };
+  for (let a = 0; a < 4; a++) wide(n, (i) => q[i * 4 + a]); for (let k = 0; k < planes; k++) { const t = new Uint8Array(bin, m.v + n * (8 + k * 4), n * 4); for (let a = 0; a < 4; a++, o += n) for (let i = 0, was = 0; i < n; i++) { const v = t[i * 4 + a]; out[o + i] = v - was; was = v; } } wide(m.ni, (i) => ix[i]); return out;
+}
+/** Writes `${name}.json` and its parts into a folder. cut: the names of each part. Every model has to be in one. Returns the size of each part as it is sent */
+export function pack(from, to, name, cut) {
+  const json = JSON.parse(fs.readFileSync(path.join(from, name + ".json"), "utf8")), b = fs.readFileSync(path.join(from, name + ".bin")), bin = b.buffer.slice(b.byteOffset, b.byteOffset + b.length), planes = Object.values(json.meshes)[0].skin ? 5 : 3, sizes = {}, left = new Set(Object.keys(json.meshes)), short = path.basename(name); json.parts = {}; json.bytes = b.length; json.planes = planes;
+  for (const [k, list] of Object.entries(cut(Object.keys(json.meshes)))) { const n = list.filter((x) => left.delete(x)); if (n.length !== list.length) throw new Error(`${name}: ${k} names a model twice or one that is not there`); const text = JSON.stringify([zlib.gzipSync(Buffer.concat(n.map((x) => squeeze(json.meshes[x], planes, bin))), { level: 9 }).toString("base64")]), f = `${short}.${k}.${createHash("sha256").update(text).digest("hex").slice(0, 8)}.json`; /* the name changes with what is in it, so no old copy is ever mixed in */ fs.writeFileSync(path.join(to, path.dirname(name), f), text); json.parts[k] = { f, n }; sizes[k] = text.length; }
+  if (left.size) throw new Error(`${name}: no part holds ${[...left].join(", ")}`); fs.writeFileSync(path.join(to, name + ".json"), JSON.stringify(json)); fs.rmSync(path.join(to, name + ".bin"), { force: true }); return sizes;
+}
+export const cutKit = (all) => ({ first: FIRST, yard: YARD, street: all.filter((x) => !FIRST.includes(x) && !YARD.includes(x)) });
+export const cutPeople = (all) => { const out = {}; for (const k of all) { if (k.endsWith("_lo")) continue; const g = TOGETHER.find((t) => t.includes(k)) ?? [k]; if (g[0] === k) out[k] = g.flatMap((x) => (all.includes(x + "_lo") ? [x, x + "_lo"] : [x])); } return out; };
+export function packAll(from, to) { const s = { kit: pack(from, to, "kit", cutKit), people: pack(from, to, "people", cutPeople) }; for (const f of fs.readdirSync(path.join(from, "hd"))) if (f.endsWith(".bin")) s[`hd/${f.slice(0, -4)}`] = pack(from, to, `hd/${f.slice(0, -4)}`, (all) => ({ all })); return s; }
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) { const to = path.join(process.argv[2] ?? "dist", "assets"), s = packAll("public/assets", to), sum = (o) => Math.round(Object.values(o).reduce((a, b) => a + b, 0) / 1024); console.log(`models packed: kit ${sum(s.kit)} KB (home ${Math.round(s.kit.first / 1024)}), people ${sum(s.people)} KB in ${Object.keys(s.people).length} parts, fine ones ${Math.round(Object.entries(s).filter(([k]) => k.startsWith("hd")).reduce((a, [, o]) => a + sum(o), 0))} KB`); }

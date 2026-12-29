@@ -1,4 +1,4 @@
-import { bytes } from "./bytes";
+import { supply, type Supply } from "./bytes";
 import * as THREE from "three";
 
 /** Model packs: see assets.md for the byte layout. */
@@ -6,13 +6,14 @@ interface MeshInfo {
   v: number; nv: number; i: number; ni: number; min: [number, number, number]; max: [number, number, number];
   skin?: boolean; joints?: [number, number, number][]; h?: number;
 }
-export interface PackJson { meshes: Record<string, MeshInfo> }
+export interface PackJson { meshes: Record<string, MeshInfo>; parts?: Record<string, { f: string; n: string[] }> }
 
 export class Pack {
   private cache = new Map<string, THREE.BufferGeometry>();
-  constructor(public json: PackJson, private buf: ArrayBuffer) {}
+  constructor(public json: PackJson, private buf: ArrayBuffer, /** there when the file comes in parts */ public supply?: Supply) {}
+  /** a model was asked for before it came, so whatever was built without it has to be built again */ missed = false;
   get names(): string[] { return Object.keys(this.json.meshes); }
-  has(name: string): boolean { return name in this.json.meshes; }
+  has(name: string): boolean { if (!(name in this.json.meshes)) return false; if (!this.supply || this.supply.has(name)) return true; this.missed = true; return false; }
   info(name: string): MeshInfo {
     const m = this.json.meshes[name];
     if (!m) throw new Error(`No model called "${name}"`);
@@ -27,7 +28,7 @@ export class Pack {
   geometry(name: string): THREE.BufferGeometry {
     const hit = this.cache.get(name);
     if (hit) return hit;
-    const m = this.info(name), n = m.nv;
+    const m = this.info(name), n = m.nv; if (this.supply && !this.supply.has(name)) throw new Error(`"${name}" has not come yet`);
     const q = new Uint16Array(this.buf, m.v, n * 4);
     const pos = new Float32Array(n * 3);
     const sx = (m.max[0] - m.min[0]) / 65535, sy = (m.max[1] - m.min[1]) / 65535, sz = (m.max[2] - m.min[2]) / 65535;
@@ -57,14 +58,8 @@ export class Pack {
 
 export function parsePack(json: PackJson, buf: ArrayBuffer): Pack { return new Pack(json, buf); }
 
-/** Loads `${base}.json` and `${base}.bin`, for example loadPack("assets/kit"). */
-export async function loadPack(base: string): Promise<Pack> {
-  const [j, b] = await Promise.all([
-    fetch(`${base}.json`).then((r) => { if (!r.ok) throw new Error(`${base}.json: ${r.status}`); return r.json() as Promise<PackJson>; }),
-    bytes(base),
-  ]);
-  return new Pack(j, b);
-}
+/** Loads `${base}.json` and its models, for example loadPack("assets/kit"). first: the ones to wait for, all of them if not given */
+export async function loadPack(base: string, first?: Iterable<string>): Promise<Pack> { const q = await supply<PackJson>(base, first); return new Pack(q.json, q.bin, q.supply); }
 
 /** One set of values shared by every kit material. Update once a frame. */
 export const kitUniforms = {

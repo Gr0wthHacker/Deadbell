@@ -17,7 +17,7 @@ export interface LordFrame { t: number; dt: number; x: number; y?: number; z: nu
 
 export class LordFx {
   set: LordSet | "" = ""; /** reduced effects: the look stays, but nothing pulses, sparks, trails or arrives */ calm = false;
-  private sig: THREE.Mesh; private u = { uR: { value: 1 }, uA: { value: 0 }, uC: { value: new THREE.Color() }, uS: { value: 0 }, uT: { value: 0 }, uRunes: { value: runeTexture() }, uY: { value: 0 } }; private born = -99; private back = 0; private side = 0; private vb = 0; private vs = 0; private turn = 0; private was = 0; private lit = 1; private stepX = 0; private stepZ = 0; private foot = 1; private due = 0; private wave = { x: 0, z: 0, r: 0, t: -99 }; private rest = 0; private flashed = false;
+  private sig: THREE.Mesh; private u = { uR: { value: 1 }, uA: { value: 0 }, uC: { value: new THREE.Color() }, uS: { value: 0 }, uT: { value: 0 }, uRunes: { value: null as THREE.Texture | null }, uY: { value: 0 } }; private born = -99; private back = 0; private side = 0; private vb = 0; private vs = 0; private turn = 0; private was = 0; private lit = 1; private stepX = 0; private stepZ = 0; private foot = 1; private due = 0; private wave = { x: 0, z: 0, r: 0, t: -99 }; private rest = 0; private flashed = false;
   constructor(scene: THREE.Object3D, private fx: Fx, private glow: Glows) {
     this.sig = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: this.u,
       vertexShader: "varying vec2 vP; uniform float uR; uniform float uY; void main(){ vP=position.xz; gl_Position=projectionMatrix*viewMatrix*vec4(modelMatrix[3].x+vP.x*uR,uY,modelMatrix[3].z+vP.y*uR,1.); }",
@@ -25,7 +25,7 @@ export class LordFx {
     this.sig.frustumCulled = false; this.sig.renderOrder = 3; this.sig.visible = false; scene.add(this.sig);
   }
   /** what is worn: an outfit id. Anything but a Lord's armor switches all of this off */
-  wear(id: string | undefined) { const s = id?.startsWith("lord_") ? setOf(id) : ""; if (s === this.set) return; this.set = s; if (s) { this.u.uC.value.setHex(TONES[s].ground); this.u.uS.value = LORD_SETS.indexOf(s); } this.sig.visible = false; this.born = -99; lordU.uRise.value = 1; }
+  wear(id: string | undefined) { const s = id?.startsWith("lord_") ? setOf(id) : ""; if (s === this.set) return; this.set = s; if (s) { this.u.uRunes.value = runeTexture(); /* a quarter of a second of work, so only for those who wear them */ this.u.uC.value.setHex(TONES[s].ground); this.u.uS.value = LORD_SETS.indexOf(s); } this.sig.visible = false; this.born = -99; lordU.uRise.value = 1; }
   /** someone arrives. Costs no time: they can move at once */
   enter(t: number) { this.back = this.side = this.vb = this.vs = 0; this.wave.t = -99; if (!this.set || this.calm) { this.born = -99; return false; } this.born = t; this.flashed = false; return true; }
   /** the set's own sparks. n: how many, k: how wide */

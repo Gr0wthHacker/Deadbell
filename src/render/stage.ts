@@ -87,6 +87,7 @@ export class Stage implements StageApi {
 
   // ------------------------------------------------------------------ what the player owns
   set(save: Save, guild: Guild | null) {
+    if (this.kit.missed) { /* something had not come yet when this was built */ this.kit.missed = false; this.keys = {}; this.wasDepot = this.wasRoom = null; }
     this.save = save; this.guild = guild; const swap = (old: THREE.Object3D | null | undefined, parent: THREE.Object3D, m: THREE.Mesh | null) => { if (old) { old.removeFromParent(); (old as THREE.Mesh).geometry.dispose(); } if (m) parent.add(m); return m; };
     for (const p of PLOTS) { const lv = save.depot[p.id] ?? 0, k = String(lv); if (this.keys[p.id] === k) continue; this.keys[p.id] = k; const b = new Build(this.kit), dim = lv > 0 ? building(b, p.id, p.model, lv) : (plot(b, p.id), 1), m = b.mesh(this.mat, true, lv > 0 ? () => [1, 1, 1, dim] : undefined)!; m.position.set(p.x, 0, p.z); m.rotation.y = p.r; swap(this.homes.get(p.id), this.town, m); this.homes.set(p.id, m); const R = new THREE.Matrix4().makeRotationY(p.r).setPosition(p.x, 0, p.z); this.lamps.plot.set(p.id, b.lamps.map((l) => { const v = new THREE.Vector3(l.x, l.y, l.z).applyMatrix4(R); return { ...l, x: v.x, y: v.y, z: v.z }; })); if (this.wasDepot && lv > (this.wasDepot[p.id] ?? 0)) this.pop(p.id); }
     this.wasDepot = { ...save.depot };

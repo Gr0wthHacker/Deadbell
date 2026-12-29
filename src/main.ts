@@ -5,6 +5,7 @@ import { GameAudio } from "./audio/audio";
 import { Score } from "./audio/score";
 import { LocalProvider, type KV, type Submitted } from "./core/boards";
 import { Net } from "./net";
+import type { ZoneConfig } from "./core/contract";
 import { FOE_IDS, type FoeId } from "./core/data";
 import { hallBonus } from "./core/guild";
 import { loadSave, newSave, NO_HALL, padded, type Save } from "./core/meta";
@@ -14,6 +15,7 @@ import { Stage, type StageView } from "./render/stage";
 import { lordSound } from "./render/lordfx";
 import { loadPack } from "./render/pack";
 import { loadFine, loadPeople } from "./render/crowd";
+import { atHome, inStreet, LATER } from "./render/need";
 import { QUALITY, View } from "./render/view";
 import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountPeople, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
@@ -45,12 +47,17 @@ async function boot() {
   const seed = (Date.now() ^ (Math.random() * 2 ** 31)) >>> 0, save: Save = found ?? newSave(seed, randomName(seed), Date.now());
   const phone = matchMedia("(pointer: coarse)").matches, cores = navigator.hardwareConcurrency || 4, set0 = save.settings.quality, tier = set0 === "low" || set0 === "high" ? set0 : phone ? (APPLE || cores >= 6 ? "medium" : "low") : cores >= 4 ? "high" : "medium", q = QUALITY[tier];
   let r: THREE.WebGLRenderer; try { r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false }); } catch { fail("This browser can't draw 3D. Try another browser, or turn on hardware acceleration."); return; }
-  const [kit, people] = await Promise.all([step(loadPack("assets/kit"), 55), step(loadPeople("assets/people"), 25), step(Promise.race([loadFine(save.ringer), new Promise((r) => setTimeout(r, 5000))]), 5), step(document.fonts?.load("700 20px Bitter").then(() => document.fonts.load("600 16px Barlow")).catch(() => null) ?? Promise.resolve(), 5)]);
+  const [kit, people] = await Promise.all([step(loadPack("assets/kit", ["bench"]), 45), step(loadPeople("assets/people", atHome(save)), 35), step(Promise.race([loadFine(save.ringer), new Promise((r) => setTimeout(r, 5000))]), 5), step(document.fonts?.load("700 20px Bitter").then(() => document.fonts.load("600 16px Barlow")).catch(() => null) ?? Promise.resolve(), 5)]);
   const audio = new GameAudio(), score = new Score(); audio.score = score; void audio.load("assets/audio"); menuSound(ui, audio); menuSound(play, audio, ".over, .draft");
   const mk = (w: number, hh: number) => { const c = document.createElement("canvas"); c.width = w; c.height = hh; return c; }, view = new View(r, kit, people, q, { make: mk, tex: (c) => { const t = new THREE.CanvasTexture(c as unknown as HTMLCanvasElement); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; /* once it is on the graphics card the canvas can go: phones allow very little canvas memory */ t.onUpdate = () => { c.width = c.height = 1; }; return t; } }), stage = new Stage(r, kit, people, q.low);
   ui.hidden = false; view.resizeTo();
   { const fit = () => view.resizeTo(), turned = () => { fit(); setTimeout(() => dispatchEvent(new Event("resize")), 350); }; addEventListener("resize", fit); addEventListener("orientationchange", turned); window.visualViewport?.addEventListener("resize", fit); document.addEventListener("gesturestart", (e) => e.preventDefault()); }
   { let t = 0; const wait = () => { t = window.setTimeout(() => (document.hidden ? wait() : fail("This device stopped drawing the game. Your run is kept from the last stop.")), 9000); }; canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); clearTimeout(t); wait(); }); canvas.addEventListener("webglcontextrestored", () => clearTimeout(t)); }
+  // home needs only a part of the models. The rest comes while it is on screen, and a ride waits for what its street can't start without
+  const ready = async (cfgs: ZoneConfig[]) => {
+    const K = kit.supply, P = people.supply, names = cfgs.flatMap(inStreet), share = () => ((K?.share() ?? 1) + (P?.share(names) ?? 1)) / 2; if (share() === 1) return;
+    const i = h("i"), t = setInterval(() => { i.style.width = `${Math.round(share() * 100)}%`; }, 150); load.append(h("div", null, i)); try { await Promise.all([K?.need(), P?.need(names)]); } catch (e) { throw Object.assign(e as Error, { late: true }); } finally { clearInterval(t); }
+  }, LATE = "That street did not load. Check the connection. Your run is kept from the last stop.";
   const provider = new Net(new LocalProvider(kv), kv, import.meta.env.VITE_API); let screen: ScreenId | "sheet" = "home", at: "menu" | "zone" = "menu", clear = false, toastT = 0, run: Run | null = null, busy = false, shown = set0;
   let met: string[] = []; try { const m = JSON.parse(kv.get("deadbell.met") ?? "[]"); if (Array.isArray(m)) met = m.filter((x) => typeof x === "string"); } catch { /* start the list again */ } const known = () => [...new Set([...met, ...app.save.met])], meet = (k: string) => { if (FOE_IDS.includes(k as FoeId) && !app.save.met.includes(k as FoeId)) { app.save.met.push(k as FoeId); store(); } };
   // ---- the 3D set shows through any screen marked "see" or "home". The default view for each screen; the screen itself may ask for another
@@ -141,15 +148,15 @@ async function boot() {
     const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("depot"); audio.ambience(""); };
     try {
-      const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met: known(), onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); meet(k); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
+      await ready([cfg]); const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met: known(), onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); meet(k); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
       over(); applyResult(cur, res.result, res.inputs); starts = 0; store(); keep(cur, practice); if (cur.over) await home(practice); else route(practice);
-    } catch (e) { console.error(e); over(); fail("Something broke in that zone. Your run is kept from the last stop."); }
+    } catch (e) { console.error(e); over(); fail((e as { late?: boolean }).late ? LATE : "Something broke in that zone. Your run is kept from the last stop."); }
   }
   /** shows a kept run again, stop by stop. It changes nothing in the save */
   async function watch(...[b, key, row]: Parameters<NonNullable<App["watch"]>>) {
     if (at === "zone" || busy || (run && !app.resume)) return; busy = true; const back = screen === "sheet" ? "boards" : screen; let p; try { p = await provider.replay(b, key, row); } catch (e) { console.error(e); } if (!p || !p.configs.length) { busy = false; app.toast("That run can't be watched any more"); return; }
     at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false;
-    try { for (let i = 0; i < p.configs.length; i++) { load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `${planOf(p.configs[i].spec).name}${p.configs.length > 1 ? `. Stop ${i + 1} of ${p.configs.length}` : ""}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); const z = playZone(p.configs[i], { root: play, view, audio, set: app.save.settings, teach: false, met, onMet() {}, onTaught() {}, autoQuality: app.save.settings.quality === "auto", saveSettings: store, watch: { title: p.configs.length > 1 ? `Watching stop ${i + 1} of ${p.configs.length}` : "Watching", inputs: p.inputs[i] } }); load.hidden = true; if ((await z).left) break; } } catch (e) { console.error(e); app.toast("That run stopped playing"); }
+    try { for (let i = 0; i < p.configs.length; i++) { load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `${planOf(p.configs[i].spec).name}${p.configs.length > 1 ? `. Stop ${i + 1} of ${p.configs.length}` : ""}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30))); await ready([p.configs[i]]); const z = playZone(p.configs[i], { root: play, view, audio, set: app.save.settings, teach: false, met, onMet() {}, onTaught() {}, autoQuality: app.save.settings.quality === "auto", saveSettings: store, watch: { title: p.configs.length > 1 ? `Watching stop ${i + 1} of ${p.configs.length}` : "Watching", inputs: p.inputs[i] } }); load.hidden = true; if ((await z).left) break; } } catch (e) { console.error(e); app.toast("That run stopped playing"); }
     load.hidden = true; at = "menu"; view.leave(); play.hidden = true; play.classList.remove("watching"); ui.hidden = false; play.replaceChildren(); audio.music("depot"); audio.ambience(""); busy = false; app.go(back as ScreenId, b);
   }
   /** finishes the run: ranks it, pays it out once, then forgets it */
@@ -167,7 +174,8 @@ async function boot() {
     else park(r, practice, stale);
     return true;
   }
-  app.applySettings!(); void provider.attach(app, (id) => { owner = id; }); await app.reload(); load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
+  app.applySettings!(); void provider.attach(app, (id) => { owner = id; }); await app.reload(); if (kit.missed) { /* a yard that has been built up needs more of it at once */ await kit.supply!.need(kit.json.parts!.yard.n); stage.set(app.save, app.guild); } load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
+  kit.supply?.onMore(() => { if (kit.missed && at === "menu") stage.set(app.save, app.guild); }); void (async () => { await kit.supply?.trickle(); await people.supply?.trickle(LATER); await people.supply?.trickle(); })();
   if (!kv.ok) { told = true; app.toast("Storage is off, so progress won't be kept"); } else if (old && !found) app.toast("Your save could not be read. A new one was started, and the old one is kept aside");
   const pad = startPad({ root: ui, live: () => at === "menu" && load.hidden && !elsewhere, back: () => void back() });
   let last = performance.now(); const loop = (t: number) => { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - last) / 1000); last = t; pad.poll(t); if (at === "menu" && clear && !document.hidden) stage.render(dt, innerWidth, innerHeight); }; requestAnimationFrame(loop);

@@ -1,6 +1,6 @@
 /** Draws every character. One draw call per character mesh, skinned on the GPU from the bone texture. */
 import "./drain";
-import { bytes } from "./bytes";
+import { supply, type Supply } from "./bytes";
 import * as THREE from "three";
 import { LOOK_IDS } from "../core/people";
 import { dressAs, wearKey, type Wear } from "./dress";
@@ -9,13 +9,12 @@ import { lordCloth, setOf, type LordSet } from "./lordmat";
 import { bake, BONES, CLIPS, frameAt, OTHER, PER_ROW, type Baked, type ClipName } from "./anim";
 import { Rig } from "./holds";
 
-export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer }
+/** supply: there when the file comes in parts. Without it everyone is here */
+export interface PeoplePack { json: { meshes: Record<string, PeopleMesh> }; bin: ArrayBuffer; supply?: Supply }
 export interface PeopleMesh { v: number; nv: number; i: number; ni: number; min: number[]; max: number[]; joints?: number[][]; h?: number; skin?: boolean }
 
-export async function loadPeople(base: string): Promise<PeoplePack> {
-  const [json, bin] = await Promise.all([fetch(base + ".json").then((r) => r.json()), bytes(base)]);
-  return { json, bin };
-}
+/** first: whom to wait for, everyone if not given */
+export function loadPeople(base: string, first?: Iterable<string>): Promise<PeoplePack> { return supply(base, first); }
 
 /** The fine mesh of a Ringer: about four times the triangles, in a file of its own that is fetched when someone first sees them */
 export interface Fine { m: PeopleMesh; bin: ArrayBuffer }
@@ -229,7 +228,7 @@ vec3 kLight(vec3 N, vec3 V, vec3 col, float rim) {
 
 /** wraps one mesh's instance buffers */
 class Batch {
-  n = 0; /** for outfits: when it was last drawn, and the name it was made from */ used = 0; lo: Batch | null = null; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; cap: number;
+  n = 0; /** throws the shadow of a full body with the points of the light one: from above nobody can tell, and it is a tenth of the work */ shade: THREE.Mesh | null = null; /** for outfits: when it was last drawn, and the name it was made from */ used = 0; lo: Batch | null = null; mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; cap: number;
   pos: Float32Array; anim: Float32Array; upper: Float32Array; fx: Float32Array; tint: Float32Array;
   attrs: THREE.InstancedBufferAttribute[];
   constructor(geo: THREE.InstancedBufferGeometry, mat: THREE.Material, depth: THREE.Material, dist: THREE.Material, cap: number) {
@@ -254,6 +253,8 @@ export interface CrowdOptions {
   flatFar?: boolean;
   /** extra shader work added by the scene, such as fog of war */
   onCompile?: (s: THREE.WebGLProgramParametersWithUniforms) => void;
+  /** whoever is not here yet is drawn as someone alike. Without it they are left out until they come */
+  stand?: boolean;
   /** meshes that can only appear a few times (Ringers, bosses) */
   few?: string[];
 }
@@ -272,21 +273,31 @@ export class Crowd {
   private c = new THREE.Color(); private turn = 0; /** meshes of worn outfits, by id. null: there is no such outfit */ private worn = new Map<string, Batch | null>(); private flatFar = false; /** kinds that come in numbers: each one of them is a little different */ private many = new Set<string>();
 
   constructor(scene: THREE.Object3D, private pack: PeoplePack, max = 220, opts: CrowdOptions = {}) {
-    const defs: Record<string, { joints: number[][]; lie: number }> = {};
-    for (const k in pack.json.meshes) { if (k.endsWith("_lo")) continue; const m = pack.json.meshes[k]; if (m.joints) { this.joints[k] = m.joints; defs[k] = { joints: m.joints, lie: Math.min(0.6, Math.max(0.12, (m.max[2] - m.min[2]) * 0.3)) }; } }
-    this.baked = bake(defs, opts.half ?? true);
-    this.flatFar = !!opts.flatFar; const few = new Set(opts.few ?? FEW);
-    for (const k in defs) {
-      const m = pack.json.meshes[k], warm = WARM.has(k); if (!warm && !few.has(k)) this.many.add(k);
-      const mats = this.materials(warm, opts);
-      const b = new Batch(geometry(m, pack.bin), mats[0], mats[1], mats[2], few.has(k) ? 12 : max);
-      b.mesh.name = k; this.batches.set(k, b); this.order.push(b); this.group.add(b.mesh);
-      const l = pack.json.meshes[k + "_lo"];
-      if (l) { b.lo = new Batch(geometry(l, pack.bin), mats[0], mats[1], mats[2], max); b.lo.mesh.name = k + "_lo"; if (opts.flatFar) b.lo.mesh.castShadow = false; this.order.push(b.lo); this.group.add(b.lo.mesh); }
-    }
+    this.opts = opts; this.max = max; this.flatFar = !!opts.flatFar; this.few = new Set(opts.few ?? FEW);
+    this.baked = moves(pack.json, opts.half ?? true);
+    for (const k in pack.json.meshes) { const m = pack.json.meshes[k]; if (k.endsWith("_lo") || !m.joints) continue; this.joints[k] = m.joints; if (!WARM.has(k) && !this.few.has(k)) this.many.add(k); }
     if (opts.low) this.lodDist = opts.fine ? 2.5 : 0;
     scene.add(this.group);
   }
+
+  /** one material for the living and one for the dead, so the card changes hands less often */ private cloths: THREE.Material[][] = [];
+  private cloth(warm: boolean) { return (this.cloths[warm ? 1 : 0] ??= this.materials(warm, this.opts)); }
+  private max = 0; private few = new Set<string>();
+  /** The mesh of someone, built the first time it is asked for. None while their part of the file is still on its way */
+  private body(k: string): Batch | undefined {
+    const hit = this.batches.get(k); if (hit || !this.joints[k]) return hit; const S = this.pack.supply; if (S && !S.has(k)) { S.need([k]).catch(() => {}); return undefined; }
+    const m = this.pack.json.meshes[k], mats = this.cloth(WARM.has(k)), b = new Batch(geometry(m, this.pack.bin), mats[0], mats[1], mats[2], this.few.has(k) ? 12 : this.max); b.mesh.name = k; this.batches.set(k, b); this.order.push(b); this.group.add(b.mesh);
+    const l = this.pack.json.meshes[k + "_lo"]; if (l) { b.lo = new Batch(geometry(l, this.pack.bin), mats[0], mats[1], mats[2], this.max); b.lo.mesh.name = k + "_lo"; if (this.opts.flatFar) { b.lo.mesh.castShadow = false; this.shadeOf(b, l); } this.order.push(b.lo); this.group.add(b.lo.mesh); }
+    return b;
+  }
+  /** false: no shadows are drawn, so none are asked for */ shadows = true;
+  private shadeOf(b: Batch, l: PeopleMesh) {
+    const g = geometry(l, this.pack.bin); ["iPos", "iAnim", "iUpper", "iFx", "iTint"].forEach((k, i) => g.setAttribute(k, b.attrs[i])); g.instanceCount = 0;
+    const m = new THREE.Mesh(g, b.mesh.material as THREE.Material); m.customDepthMaterial = b.mesh.customDepthMaterial; m.customDistanceMaterial = b.mesh.customDistanceMaterial; m.castShadow = true; m.frustumCulled = false; m.visible = false; m.name = b.mesh.name + "_shade";
+    m.onBeforeShadow = () => { g.instanceCount = b.geo.instanceCount; }; m.onAfterShadow = () => { g.instanceCount = 0; }; /* nothing of it in the picture itself */ b.mesh.castShadow = false; b.shade = m; this.group.add(m);
+  }
+  /** someone alike who is here already, for a street that can't wait */
+  private likeness(k: string): string | null { const L = RINGERS.includes(k) ? RINGERS : (LOOK_IDS as readonly string[]).includes(k) ? LOOK_IDS : k === "dog" || k === "button" ? [] : ["drifter_a", "drifter_b", "drifter_c"]; return L.find((q) => q !== k && this.pack.supply!.has(q)) ?? null; }
 
   /** bones of those who are posed every frame, one row each */
   private posedData = new Float32Array(POSED * BONES * 12); private posed = Object.assign(new THREE.DataTexture(this.posedData, BONES * 3, POSED, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true }); private rigs = new Map<string, Rig>(); private stirred = false;
@@ -297,7 +308,7 @@ export class Crowd {
 
   private lordMat = new Map<string, THREE.Material[]>(); private opts: CrowdOptions = {};
   private materials(warm: boolean, opts: CrowdOptions, lord?: LordSet): THREE.Material[] {
-    this.opts = opts; const uniforms = { uBones: { value: this.baked.tex }, uPosed: { value: this.posed }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffd2a0 : 0x82aab8).multiplyScalar(warm ? 0.26 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xffa088 : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
+    const uniforms = { uBones: { value: this.baked.tex }, uPosed: { value: this.posed }, uTime: this.uTime, uRim: { value: new THREE.Color(warm ? 0xffd2a0 : 0x82aab8).multiplyScalar(warm ? 0.26 : 0.52) }, uFlesh: { value: new THREE.Color(warm ? 0xffa088 : 0x8fc4b0) }, uGlow: { value: 1.15 }, uKeep: { value: warm ? 1 : 0 } };
     const low = !!opts.low, main: THREE.Material = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
     main.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, uniforms);
@@ -341,14 +352,15 @@ export class Crowd {
   private sharp = new Set<string>();
   /** puts the fine mesh of a Ringer in place of the light one, which stays for when they are far away. What they wear is cut again from the new mesh */
   private sharpen(name: string) {
-    const f = fines.get(name), b = this.batches.get(name); if (!f || !b) { void loadFine(name); return; } this.sharp.add(name);
+    const f = fines.get(name), b = this.body(name); if (!f || !b) { void loadFine(name); return; } this.sharp.add(name);
     const m = b.mesh, q = new Batch(geometry(f.m, f.bin), m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!, b.cap); q.mesh.name = name; m.name = name + "_lo"; q.lo = b; this.batches.set(name, q); this.order.push(q); this.group.add(q.mesh);
     for (const [id, w] of [...this.worn]) if (id.startsWith(name)) { if (w) this.letGo(w); this.worn.delete(id); }
   }
   private letGo(b: Batch) { for (const q of [b, b.lo]) if (q) { q.mesh.removeFromParent(); q.geo.dispose(); this.order.splice(this.order.indexOf(q), 1); } }
 
-  names() { return [...this.batches.keys()]; }
-  has(name: string) { return this.batches.has(name); }
+  /** everyone who is here */
+  names() { const S = this.pack.supply; return Object.keys(this.joints).filter((k) => !S || S.has(k)); }
+  has(name: string) { return name in this.joints; }
   height(name: string) { return this.joints[name]?.[4][1] ?? 1.6; }
   /** seconds one pass of a clip takes for this mesh */
   dur(name: string, clip: ClipName) { return this.baked.tracks[name]?.[clip]?.dur ?? CLIPS[clip].dur; }
@@ -356,7 +368,7 @@ export class Crowd {
   /** The mesh of someone with other clothes on. Built the first time it is asked for: a few milliseconds, no new shader. Past KEEP of them, those not drawn for a while are let go. */
   private outfit(name: string, w: Wear): Batch | null {
     const k = wearKey(w); if (!k) return null; const id = w.wear?.startsWith(name + "_") ? k : name + k, hit = this.worn.get(id); if (hit !== undefined) return hit;
-    const base = this.batches.get(name); if (!base) return null; let b: Batch | null = null;
+    const base = this.body(name); if (!base) return null; let b: Batch | null = null;
     try {
       const set = w.wear?.startsWith("lord_") ? setOf(w.wear) : ""; if (set && !this.lordMat.has(set)) this.lordMat.set(set, this.materials(true, this.opts, set)); const f = this.sharp.has(name) ? fines.get(name) : undefined, make = (lo: boolean, like: Batch) => { const d = f && !lo ? dressAs({ json: { meshes: { [name]: f.m } }, bin: f.bin }, name, w) : dressAs(this.pack, name, w, (lo && !f) || (!!set && !!this.opts.low)); if (!d) return null; const m = like.mesh, L = set ? this.lordMat.get(set)! : [m.material as THREE.Material, m.customDepthMaterial!, m.customDistanceMaterial!], q = new Batch(geometry(d.m, d.bin), L[0], L[1], L[2], 12); q.mesh.name = id; q.mesh.castShadow = m.castShadow; this.order.push(q); this.group.add(q.mesh); return q; };
       b = make(false, base); if (b && base.lo) b.lo = make(true, base.lo);
@@ -372,7 +384,7 @@ export class Crowd {
   begin(time = 0) { this.uTime.value = time; this.turn++; for (const b of this.order) b.n = 0; }
   add(name: string, x: number, y: number, z: number, yaw: number, clip: ClipName, time: number, o?: AddOpts) {
     if (this.opts.fine && FINE.has(name) && !this.sharp.has(name) && !o?.far && (x - this.focusX) ** 2 + (z - this.focusZ) ** 2 < this.lodDist * this.lodDist) this.sharpen(name);
-    let b = this.batches.get(name); if (!b) return; if (o && (o.wear || o.pad || o.trade)) { const w = this.outfit(name, o); if (w) { b = w; b.used = this.turn; } }
+    let b = this.batches.get(name) ?? this.body(name); if (!b) { const q = this.opts.stand && this.joints[name] && this.likeness(name); if (q) this.add(q, x, y, z, yaw, clip, time, o && { ...o, wear: undefined, posed: undefined, stage: undefined }); return; } if (o && (o.wear || o.pad || o.trade)) { const w = this.outfit(name, o); if (w) { b = w; b.used = this.turn; } }
     if (b.lo) { const dx = x - this.focusX, dz = z - this.focusZ; if (o?.far || dx * dx + dz * dz >= this.lodDist * this.lodDist) b = b.lo; }
     if (b.n >= b.cap) return;
     const t = this.baked.tracks[name], k = b.n++ * 4, own = this.many.has(name) ? seed(o) : STAGED.has(name) ? -1 - (o?.stage ?? 0) : 0;
@@ -390,8 +402,8 @@ export class Crowd {
   end() {
     if (this.stirred) { this.posed.needsUpdate = true; this.stirred = false; }
     for (const b of this.order) {
-      b.geo.instanceCount = b.n; b.mesh.visible = b.n > 0; if (!b.n) continue;
-      for (const a of b.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, b.n * a.itemSize); a.needsUpdate = true; }
+      b.geo.instanceCount = b.n; b.mesh.visible = b.n > 0; if (b.shade) b.shade.visible = this.shadows && b.n > 0; if (!b.n) continue;
+      for (const a of b.attrs) upTo(a, b.n);
     }
   }
 
@@ -414,12 +426,27 @@ export class Crowd {
   }
   dispose() { for (const b of this.order) { b.geo.dispose(); (b.mesh.material as THREE.Material).dispose(); } for (const L of this.lordMat.values()) for (const m of L) m.dispose(); this.baked.tex.dispose(); this.posed.dispose(); this.group.removeFromParent(); }
 }
+/** sends the first n of these to the card. The note of how many is kept, since this runs for everyone in every frame */
+const notes = new WeakMap<THREE.BufferAttribute, { start: number; count: number }>();
+function upTo(a: THREE.BufferAttribute, n: number) { let q = notes.get(a); if (!q) notes.set(a, (q = { start: 0, count: 0 })); q.count = n * a.itemSize; a.updateRanges.length = 0; a.updateRanges.push(q); a.needsUpdate = true; }
 /** a number above 0 and up to 1 that stays with one of the Hushed for as long as it is drawn */
 const seed = (o?: AddOpts) => { const n = o?.id ?? Math.round((o?.scale ?? 1) * 100), v = Math.sin(n * 12.9898) * 43758.5453; return 0.001 + 0.999 * (v - Math.floor(v)); };
 const /** rows for posed bodies */ POSED = 4, TW = new THREE.Matrix4(), /** outfits kept at once by one crowd */ KEEP = 6;
 
+/** every crowd plays the same clips, so they are worked out once */
+const played = new WeakMap<object, Map<boolean, Baked>>();
+function moves(json: PeoplePack["json"], half: boolean): Baked {
+  let hit = played.get(json.meshes); if (!hit) played.set(json.meshes, (hit = new Map())); let b = hit.get(half); if (b) return b;
+  const defs: Record<string, { joints: number[][]; lie: number }> = {}; for (const k in json.meshes) { const m = json.meshes[k]; if (!k.endsWith("_lo") && m.joints) defs[k] = { joints: m.joints, lie: Math.min(0.6, Math.max(0.12, (m.max[2] - m.min[2]) * 0.3)) }; }
+  hit.set(half, (b = bake(defs, half))); return b;
+}
+/** the points of a mesh, shared by every crowd that draws it: one copy in memory and one on the graphics card */
+const cut = new WeakMap<PeopleMesh, THREE.BufferGeometry>();
 function geometry(m: PeopleMesh, bin: ArrayBuffer): THREE.InstancedBufferGeometry {
-  const g = new THREE.InstancedBufferGeometry(), n = m.nv;
+  let b = cut.get(m); if (!b) cut.set(m, (b = points(m, bin))); const g = new THREE.InstancedBufferGeometry(); for (const k in b.attributes) g.setAttribute(k, b.attributes[k]); g.setIndex(b.index); return g;
+}
+function points(m: PeopleMesh, bin: ArrayBuffer): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), n = m.nv;
   const q = new Uint16Array(bin, m.v, n * 4), p = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) p[i * 3 + a] = m.min[a] + (q[i * 4 + a] / 65535) * (m.max[a] - m.min[a]);
   let o = m.v + n * 8;
