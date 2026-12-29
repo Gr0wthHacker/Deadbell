@@ -3,17 +3,20 @@ import { goodFor, powers, stats, telling, type Verdict } from "../../core/compar
 import { buildOf, isTool, itemName, levelCap, salvageValue, TIERS, type Item } from "../../core/gear";
 import { canWeldHome, guns, gunWorth, leastJunk, pryCost, whyNoPry, worseGuns, type OnBench } from "../../core/homebench";
 import { item, JUNK_ROOM, power, type Save } from "../../core/meta";
-import { gunOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
+import { ENTRY, standing } from "../../core/book";
+import { fusedOf } from "../../render/fused";
+import { weldShow } from "../../render/weldshow";
+import { gunOf, hybridOf, JUNK_SCRAP, PARTS, slotsOf, SLOTS_LINE } from "../../core/parts";
 import { PRESS } from "../../core/press";
 import { part } from "../../play/art";
-import { backLine, gunArt, pips, places, tierWord } from "../../play/bench";
+import { backLine, gunArt, newName, pips, places, tierWord, weldMoment, type WeldTale } from "../../play/bench";
 import { badge, meter, short } from "../../play/rating";
 import "../look-bench.css";
 import "../look-press.css";
 import { mark } from "../tips";
 import type { App } from "./app";
 import { art, bar, beat, change, h, ic, kick, n, screen, soft, sure } from "./dom";
-import { bare, faceOff, HANDS, handTag, idea, inHand, looked, newGuns, racked, raise, together, tuned, weakHand } from "./guns";
+import { bare, faceOff, HANDS, handTag, idea, inHand, looked, newGuns, racked, raise, together, tuned, untiered, weakHand } from "./guns";
 
 let sel: OnBench[] = [], said = "", asking = "", along = 0;
 const same = (a: OnBench, b: OnBench) => (typeof a === "number" || typeof b === "number" ? a === b : a.part === b.part);
@@ -25,12 +28,14 @@ function order(s: Save, x: OnBench, y: OnBench): [OnBench, OnBench] {
   const a = s.items.find((i) => i.id === x)!, b = s.items.find((i) => i.id === y)!, k = (i: Item) => (inHand(s, i) ? 100 : 0) + gunWorth(i); return k(b) > k(a) ? [y, x] : [x, y];
 }
 export const verdictLine = (v: Verdict, by = ""): HTMLElement => h("span.vsay", null, badge(v), h("span", null, v.why, by && h("small", null, ` ${by}`)));
+/** whether this pair has ever been made with this save: on a ride, as the field book has it, or here, as long as the gun is still about */
+export const madeOnce = (s: Save, pair: string): boolean => standing(s, ENTRY[`pair:${pair}`]).have > 0 || s.items.some((i) => isTool(i) && !!i.weld?.b && hybridOf(buildOf(i))?.id === pair);
 /** the bars of a gun, held against another one */
 const bars = (a: ReturnType<typeof tuned>, b: ReturnType<typeof tuned> | null, most = 5) => h("div.hb-bars", null, telling(stats(a, b), most).map(meter));
 
 export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
   const s = app.save, was = root.querySelector(".benchscr"), redo = () => mountBench(root, app), all = racked(s), fresh = newGuns(app), d = app.hall.discount;
-  if (!was) { sel = []; said = ""; asking = ""; along = 0; }
+  if (!was) { weldShow.ready(); sel = []; said = ""; asking = ""; along = 0; }
   if (typeof arg === "number" && there(s, arg)) sel = [arg]; else if (arg && typeof arg === "object" && Array.isArray((arg as { on?: OnBench[] }).on)) sel = (arg as { on: OnBench[] }).on.filter((x) => there(s, x)).slice(0, 2);
   sel = sel.filter((x) => there(s, x)); const scroll = root.scrollTop, held = (was?.querySelector(".hb-rack") as HTMLElement | null)?.scrollLeft ?? along, at = (document.activeElement as HTMLElement | null)?.dataset?.b ?? "";
   for (const x of sel) if (typeof x === "number") looked(x);
@@ -53,14 +58,15 @@ export function mountBench(root: HTMLElement, app: App, arg?: unknown): void {
     return h("button.hb-slot", { "data-b": `s${k}`, "aria-label": `${name}. Take it off the bench`, onclick: () => tap(x) }, it ? gunArt(buildOf(it), 58) : part(s.junk[(x as { part: number }).part], 50), h("span.hb-off", { "aria-hidden": "true" }, ic("close", 13))); };
   const put = (x: OnBench, y: OnBench) => { sel = [x, y]; said = ""; redo(); };
   const weld = async () => {
-    if (!pair || !w?.ok) return; const name = w.name, keep = pair[0] as number, ok = await change(root, app, "", () => {}, "weldHome", wire(pair[0]), wire(pair[1])); if (!ok) return redo();
-    sel = [keep]; said = `Welded: ${name}`; app.persist(); redo(); app.stage?.play("equip"); beat(app, root.querySelector(".hb-big"), "newbest", bare(s.items.find((i) => i.id === keep)!));
+    if (!pair || !w?.ok) return; const name = w.name, keep = pair[0] as number, a = gun(pair[0])!, b = gun(pair[1]), tale: WeldTale | null = b && w.hybrid ? { a: buildOf(a), b: buildOf(b), now: together(a, b), name: untiered(name), line: w.line, first: !madeOnce(s, w.hybrid) } : null, ok = await change(root, app, "", () => {}, "weldHome", wire(pair[0]), wire(pair[1])); if (!ok) return redo();
+    sel = [keep]; said = `Welded: ${name}`; app.persist(); redo(); const then = () => { app.stage?.play("equip"); beat(app, root.querySelector(".hb-big"), "newbest", bare(s.items.find((i) => i.id === keep)!)); }, scr = root.querySelector<HTMLElement>(".benchscr");
+    if (!tale || !scr) return then(); app.sound?.("bn_weld"); app.sound?.("bn_made", { delay: weldShow.one }); weldMoment(scr, tale, () => { app.stage?.play("equip"); root.querySelector<HTMLElement>(".hb-bench button:not([disabled])")?.focus?.({ preventScroll: true }); });
   };
   const two = (): HTMLElement[] => {
     const a = gun(pair![0])!, y = pair![1], b = gun(y), last = b && inHand(s, a) && inHand(s, b);
     if (!w!.ok) return [h("b.hb-title", null, w!.why)];
-    const now = b ? together(a, b) : { ...buildOf(a), parts: [...buildOf(a).parts, s.junk[(y as { part: number }).part]] }, top = b && b.tier > a.tier ? b : a, better = b ? { ...top, lv: Math.max(a.lv, b.lv), refine: Math.max(a.refine, b.refine) } : a;
-    return [h("div.hb-res", null, h("span.plate.hb-big", { class: `t${better.tier}` }, gunArt(now, 78)), h("div.grow", null, h("b.hb-title", null, w!.name), h("p.small", null, w!.line))),
+    const now = b ? together(a, b) : { ...buildOf(a), parts: [...buildOf(a).parts, s.junk[(y as { part: number }).part]] }, top = b && b.tier > a.tier ? b : a, better = b ? { ...top, lv: Math.max(a.lv, b.lv), refine: Math.max(a.refine, b.refine) } : a, seen = !w!.hybrid || madeOnce(s, w!.hybrid); if (b) fusedOf(now); // sent for while it is being thought about
+    return [h("div.hb-res", null, h("span.plate.hb-big", { class: `t${better.tier}` }, gunArt(now, 78, !seen)), h("div.grow", null, h("b.hb-title", null, seen ? w!.name : newName(untiered(w!.name), false)), h("p.small", null, w!.line))),
       w!.verdict && verdictLine(w!.verdict, `next to your ${bare(a)}`), bars(tuned(better, now), tuned(a), 4), w!.back?.length ? backLine(w!.back, "It goes back in the box", "They go back in the box") : null,
       h("button.main.hb-go", { "data-b": "weld", onclick: () => void weld(), "aria-label": `Weld them. Makes ${w!.name}` }, ic("scrap", 24), "Weld them", w!.gain > 0 && h("span.gplus", null, `+${n(w!.gain)} Power`)),
       h("p.small.hb-foot", null, b ? `Uses up both guns. The new one keeps the better level${last ? ", and one hand is left empty" : ""}` : "The piece stays on. You can pry it off later for a little scrap")].filter((k): k is HTMLElement => !!k);

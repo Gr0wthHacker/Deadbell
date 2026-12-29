@@ -31,6 +31,7 @@ export interface HoldDef {
   /** leans into it and shakes for as long as it runs */ runs?: number;
   /** what the eye looks along, in the gun's own space: with it the gun comes up to the eye and not to the chest */ sight?: V3; /** the end of the stock, which goes into the shoulder. Without one it is held out before the face */ butt?: V3;
   /** how quickly it is back on target after a shot, 1 is plain. Light guns snap, heavy ones roll */ snap?: number;
+  /** points of the gun that could get into a face, x y z after each other: a big one is held far enough off. The twenty plain guns are placed by eye and have none */ skull?: Float64Array;
   /** may be carried in one hand, over the shoulder or at the side, by those who do that */ long?: boolean;
 }
 const D = (s: number, o: Partial<HoldDef> & Pick<HoldDef, "R" | "L" | "aim" | "low" | "run">): HoldDef => ({ s, load: [-0.02, -0.26, 0.24, 0.5, 0.32, -0.35], blade: 0.35, lean: 0.1, sink: 0.05, heavy: 0.3, kick: [0.05, 0.08, 0.05], mag: [0, -0.1, 0.1], off: [0, -0.18, 0.02], act: [0, 0.08, 0.02], ...o });
@@ -90,7 +91,7 @@ export const OWN: Record<string, Own> = {
 /** What the body is told each frame. Times are seconds since, far above 1 when it is not going on */
 export interface RigIn {
   t: number; dt: number; /** where it stands and the way the hips face, turned as the crowd turns it */ x: number; z: number; yaw: number; vx: number; vz: number;
-  gun: WeaponId | ""; aiming: boolean; /** standing to be looked at, in the menus: the muzzle is down across the body and never before the face */ show?: boolean; /** from the hips to the target, to the left above 0 */ twist: number; /** how many shots there have been */ shots: number; rate: number; /** how far through a reload, or -1 */ reload: number;
+  gun: WeaponId | ""; /** a fused gun is held its own way, but worked and swung as the gun whose body it keeps */ hold?: HoldDef | null; aiming: boolean; /** standing to be looked at, in the menus: the muzzle is down across the body and never before the face */ show?: boolean; /** from the hips to the target, to the left above 0 */ twist: number; /** how many shots there have been */ shots: number; rate: number; /** how far through a reload, or -1 */ reload: number;
   stroke: "" | "swing" | "swingb" | "shove" | "place"; strokeT: number; throwT: number; /** the arm is back, ready to throw */ cock: boolean; toll: boolean; downT: number; hurtT: number; /** a power cell in both arms */ carry: boolean; /** what the gun has built up, 0 to 1 */ wound: number; dash: number; sneak: boolean; /** stands for a picture: no breath, no steps */ still?: boolean;
 }
 export const rigIn = (): RigIn => ({ t: 0, dt: 0, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, gun: "", aiming: false, twist: 0, shots: 0, rate: 1, reload: -1, stroke: "", strokeT: 9, throwT: 9, cock: false, toll: false, downT: 9, hurtT: 9, carry: false, wound: 0, dash: -1, sneak: false });
@@ -131,7 +132,7 @@ export class Rig {
   reset() { this.born = true; }
 
   step(i: RigIn) {
-    const dt = cl(i.dt, 0, 0.1), J = this.J, s = STYLES[this.who] ?? STYLES.mara, o = this.own, h = i.gun ? HOLDS[i.gun] : NONE, k = this.k, near = (w: number, to: number, r: number) => w + (to - w) * (1 - exp(-dt * r)), armed = !!i.gun && !i.carry, load = armed && i.reload >= 0, skate = !!s.skate, T = i.still ? 1 : i.t;
+    const dt = cl(i.dt, 0, 0.1), J = this.J, s = STYLES[this.who] ?? STYLES.mara, o = this.own, h = i.gun ? i.hold ?? HOLDS[i.gun] : NONE, k = this.k, near = (w: number, to: number, r: number) => w + (to - w) * (1 - exp(-dt * r)), armed = !!i.gun && !i.carry, load = armed && i.reload >= 0, skate = !!s.skate, T = i.still ? 1 : i.t;
     const fresh = this.born || Math.hypot(i.x - this.lastX, i.z - this.lastZ) > 1.6; const sp = Math.hypot(i.vx, i.vz), going = sp > 0.3;
     if (fresh) { this.vx = i.vx; this.vz = i.vz; this.ax = this.az = 0; this.tw = i.twist; this.shotT = 9; this.seen = i.shots; this.wRun = sp > (i.sneak ? 4.4 : 3.1) ? 1 : 0; this.wGo = going ? 1 : 0; this.wAim = i.aiming ? 1 : 0; this.wLoad = 0; this.raise = 1; this.hurt = 9; this.lastYaw = i.yaw; for (const q of [this.back, this.up, this.body, this.twistB, this.lagX, this.lagY, this.lagR, this.tail, this.tailR, this.leanF, this.leanS]) q.still(); }
     // ---------------------------------------------------------------- what is going on, eased
@@ -247,7 +248,7 @@ export class Rig {
     const by = h.by === "R"; this.wL = near(this.wL, h.one || (h.freeRun && wR > 0.5 && !i.aiming && !load) ? 0 : 1, 12); const lone = ez > 0.001 ? 1 - ease(ez * 1.6) : 1; let lw = armed ? this.wL * (1 - this.wThrow) * lone : 0; void by;
     this.grip(HR, h.R, gs); this.grip(HL, h.L, gs);
     if (armed) { // the gun comes closer when an arm is too short for it
-      for (let n = 0; n < 5; n++) { this.pull(1, HR, h, gs, 1); if (lw > 0.5) this.pull(0, HL, h, gs, lw); }
+      for (let n = 0; n < 5; n++) { if (h.skull && !(n & 1)) this.offFace(h.skull, gs, h.butt ? 0.22 : 0.06); this.pull(1, HR, h, gs, 1); if (lw > 0.5) this.pull(0, HL, h, gs, lw); }
       if (h.rack === "pump" && ro > 0) { HL.p[0] -= GM[2] * 0.085 * gs * ro; HL.p[1] -= GM[5] * 0.085 * gs * ro; HL.p[2] -= GM[8] * 0.085 * gs * ro; }
       else if (ro > 0 && (h.rack === "string" || h.rack === "crank")) { this.act(h, gs, ro, h.rack === "crank" ? this.shotT * 11 : -1); }
       if (h.rack === "lever" && ro > 0) { HR.p[1] -= 0.045 * gs * ro * GM[4]; mul(T1, GM, 0, -0.035 * ro * gs, 0.05 * ro * gs); for (let q = 0; q < 3; q++) HR.p[q] += T1[q]; }
@@ -265,6 +266,14 @@ export class Rig {
     if (!load) this.holding = false; this.reload = i.reload; this.born = false;
   }
 
+  /** Moves the gun out of the head it reached into: away and down, never up. let: how far it may touch, 0 to 1, as a stock does a cheek */
+  private offFace(P3: Float64Array, gs: number, let_: number) {
+    const o = HEAD * 12, d = this.rows, h = bodyOf(this.who).head, rx = h.w * 0.95, ry = (h.top - h.y) * 0.95, rz = h.d * 0.95;
+    for (let n = 0; n < 6; n++) {
+      let deep = let_, X = 0, Y = 0, Z = 0; for (let q = 0; q < P3.length; q += 3) { const px = P3[q] * gs, py = P3[q + 1] * gs, pz = P3[q + 2] * gs, x = GM[0] * px + GM[1] * py + GM[2] * pz + GO[0] - d[o + 3], y = GM[3] * px + GM[4] * py + GM[5] * pz + GO[1] - d[o + 7], z = GM[6] * px + GM[7] * py + GM[8] * pz + GO[2] - d[o + 11], a = (d[o] * x + d[o + 4] * y + d[o + 8] * z) / rx, b = (d[o + 1] * x + d[o + 5] * y + d[o + 9] * z - h.y) / ry, c = (d[o + 2] * x + d[o + 6] * y + d[o + 10] * z - h.z) / rz, e = 1 - sqrt(a * a + b * b + c * c); if (e > deep) { deep = e; X = a; Y = b; Z = c; } }
+      if (deep <= let_ + 1e-4) return; const x = X / rx, y = min(0, Y / ry) - 0.6 / ry, z = max(Z, 0.25) / rz, l = sqrt(x * x + y * y + z * z) || 1, m = (deep - let_) * 0.13; set(T1, x / l, y / l, z / l); for (let q = 0; q < 3; q++) { const v = (d[o + q * 4] * T1[0] + d[o + q * 4 + 1] * T1[1] + d[o + q * 4 + 2] * T1[2]) * m; GO[q] += v; HL.p[q] += v; HR.p[q] += v; }
+    }
+  }
   /** turns the head to look a way, and keeps it on its neck */
   private look(w: number, yaw: number, pitch: number, roll: number) {
     const o = HEAD * 12, j = this.J[HEAD], d = this.rows; turned(M, yaw, pitch, roll); set(F, G[o + 2], G[o + 6], G[o + 10]); set(T1, M[2], M[5], M[8]); unit(lerp(F, T1, w)); set(U, G[o + 1], G[o + 5], G[o + 9]); set(T1, M[1], M[4], M[7]); off(lerp(U, T1, w), F); cross(N, U, F);

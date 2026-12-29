@@ -9,6 +9,8 @@ import { BEATS, beatsIn, rackAt } from "../src/play/beats";
 import { HOLDS, Rig, rigIn, type RigIn } from "../src/render/holds";
 import { bodyOf } from "../src/render/bodies";
 import { Crowd } from "../src/render/crowd";
+import { FusedStore, Motion, type Fused } from "../src/render/fused";
+import { parsePack } from "../src/render/pack";
 import { setup } from "./play_kit";
 
 const json = JSON.parse(fs.readFileSync("public/assets/people.json", "utf8")), joints = (k: string) => json.meshes[k].joints as number[][];
@@ -48,6 +50,26 @@ describe("hands on the gun", () => {
       const r = new Rig(joints(n), n), i = rigIn(); i.gun = g; i.aiming = true; go(r, i, 0.6); const T = WEAPONS[g].reload; let brought = 0, k0 = i.t; i.aiming = false; go(r, i, T, () => { i.reload = Math.min(0.999, (i.t - k0) / T); if (r.holding) brought++; expect(finite(r)).toBe(true); expect(r.missR).toBeLessThan(0.02); }); if (HOLDS[g].item) expect(brought, g).toBeGreaterThan(3); i.reload = -1; i.aiming = true; go(r, i, 0.6); expect(Math.max(r.missL, r.missR), `${n} ${g} after`).toBeLessThan(0.02);
     }
   });
+});
+
+/** the fused guns that are there, from public/assets or from FUSED */
+const PACK = process.env.FUSED ?? "public/assets/fused", store = new FusedStore(), whole = (f: string) => { const b = fs.readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; };
+async function fusedAll(): Promise<Fused[]> { if (!fs.existsSync(`${PACK}.json`)) return []; const j = JSON.parse(fs.readFileSync(`${PACK}.json`, "utf8")), bin = whole(`${PACK}.bin`), out: Fused[] = []; for (const id in j.guns) { store.know({ meshes: j.meshes, guns: { [id]: j.guns[id] } }, bin); await store.settle(); out.push(store.get(id)!); } return out; }
+describe("hands on two guns in one", () => {
+  it("both palms are where that gun has its grips, for all ten, aiming, standing, running and reloading, and nothing of it goes through a face", async () => {
+    const guns = await fusedAll(), kit = parsePack(JSON.parse(fs.readFileSync("public/assets/kit.json", "utf8")), whole("public/assets/kit.bin")), bad: string[] = [], V = new THREE.Vector3(), M = new THREE.Matrix4(), LM = new THREE.Matrix4(); let worst = 0, who = "", deepest = 0, face = "";
+    // points all over it, in its own space, with its parts at rest
+    const cloud = (f: Fused) => { const o: number[] = [], m = new Motion(); m.rest(f, 0, 0, true); let i = 0; const take = (n: string, at: THREE.Matrix4 | null) => { const p = f.pack.geometry(n).attributes.position, k = Math.max(1, Math.floor(p.count / 700)); for (let q = 0; q < p.count; q += k) { V.fromBufferAttribute(p, q); if (at) V.applyMatrix4(at); o.push(V.x, V.y, V.z); } }; take(f.names[0], null); f.parts.forEach((p, q) => { if (m.place(f, q, i, LM)) take(f.names[q + 1], LM); i += p.m.length; }); return o; };
+    const plain = (g: WeaponId) => { const p = kit.geometry(g).attributes.position, o: number[] = []; for (let q = 0; q < p.count; q += 3) o.push(p.getX(q), p.getY(q), p.getZ(q)); return o; };
+    /** how far into the head it reaches, 0 to 1 */
+    const into = (r: Rig, n: string, pts: number[]) => { const h = bodyOf(n).head, d = r.rows, o = 48; M.copy(r.gun); let most = 0; for (let q = 0; q < pts.length; q += 3) { V.set(pts[q], pts[q + 1], pts[q + 2]).applyMatrix4(M); const x = V.x - d[o + 3], y = V.y - d[o + 7], z = V.z - d[o + 11], X = d[o] * x + d[o + 4] * y + d[o + 8] * z, Y = d[o + 1] * x + d[o + 5] * y + d[o + 9] * z - h.y, Z = d[o + 2] * x + d[o + 6] * y + d[o + 10] * z - h.z, e = 1 - Math.sqrt((X / (h.w * 0.92)) ** 2 + (Y / ((h.top - h.y) * 0.92)) ** 2 + (Z / (h.d * 0.92)) ** 2); if (e > most) most = e; } return most; };
+    const go2 = (g: WeaponId, hold: Fused["hold"] | null, pts: number[], n: string, see: (what: string, r: Rig, i: RigIn) => void) => { const r = new Rig(joints(n), n), i = rigIn(); i.gun = g; i.hold = hold; void pts; go(r, i, 0.7); see("stands", r, i); i.aiming = true; i.twist = 0.5; go(r, i, 0.6); see("aims", r, i); i.twist = -1.1; go(r, i, 0.5); see("aims far round", r, i); i.twist = 0; for (let k = 0; k < 3; k++) { i.shots++; let c = 0; go(r, i, 0.3, () => { if (c++ % 3 === 0) see("fires", r, i); }); } i.vz = 4.8; go(r, i, 0.9); { let c = 0; go(r, i, 0.5, () => { if (c++ % 4 === 0) see("runs and aims", r, i); }); } i.aiming = false; go(r, i, 0.6); { let c = 0; go(r, i, 0.5, () => { if (c++ % 4 === 0) see("runs", r, i); }); } i.vz = 0; go(r, i, 0.6); const T = WEAPONS[g].reload, k0 = i.t; let c = 0; go(r, i, T, () => { i.reload = Math.min(0.999, (i.t - k0) / T); if (c++ % 4 === 0) see("reloads", r, i); }); i.reload = -1; i.aiming = true; go(r, i, 0.6); see("after", r, i); };
+    const usual = new Map<string, number>(); for (const f of guns) { const pts = cloud(f), own = plain(f.body);
+      for (const n of RINGER_IDS) { const key = `${f.body}${n}`; if (!usual.has(key)) { let q = 0; go2(f.body, null, own, n, (_w, r) => { q = Math.max(q, into(r, n, own)); }); usual.set(key, q); } let far = 0, deep = 0, at = "", in_ = "";
+        go2(f.body, f.hold, pts, n, (w, r) => { expect(finite(r), `${f.pair} ${n} ${w}`).toBe(true); for (const [m, side] of [[w === "reloads" ? -1 : r.missL, "left"], [r.missR, "right"]] as const) if (m > far) { far = m; at = `${side} hand, ${w}`; } const e = into(r, n, pts); if (e > deep) { deep = e; in_ = w; } });
+        if (far > worst) { worst = far; who = `${f.pair} ${n} ${at}`; } if (far > 0.02) bad.push(`${f.pair} ${n}: ${at} is ${(far * 100).toFixed(1)} cm off`); /* a stock may touch the cheek, as the plain gun does */ const over = deep - Math.max(0.3, usual.get(key)! + 0.05); if (deep > deepest) { deepest = deep; face = `${f.pair} ${n} ${in_}, the plain gun ${usual.get(key)!.toFixed(2)}`; } if (over > 0) bad.push(`${f.pair} ${n}: ${in_}, it reaches ${(deep * 100).toFixed(0)} hundredths into the head, the plain gun ${(usual.get(key)! * 100).toFixed(0)}`); } }
+    console.log(`${guns.length} fused guns x 10: worst palm ${(worst * 100).toFixed(2)} cm (${who}), deepest in a head ${deepest.toFixed(2)} (${face})`); if (bad.length) console.log(bad.join("\n")); expect(bad).toEqual([]);
+  }, 170000);
 });
 
 describe("feet on the ground", () => {

@@ -3,6 +3,7 @@
    Some:   ... node tools/pics.mjs nailer coat 'face_.*'
    Scout:  ... node tools/pics.mjs --scout port /tmp/port.png   (many camera spots in one sheet)
    Sheets: ... node tools/pics.mjs --sheet /tmp/sheet_dir       (contact sheets of what exists)
+   Fused guns: ... node tools/pics.mjs 'fused_.*'   one for each gun in public/assets/fused.json (or FUSED=/path/to/fused), and src/ui/pics_fused.ts is written to say which there are
    Extra models come from art/ui_models.py; run that first when art/.cache/ui_kit.json is missing. */
 import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module"; import { pathToFileURL } from "node:url";
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."), T = createRequire("/home/user/tools/gl/package.json"), createGL = T("gl"), { createCanvas, ImageData, loadImage } = T("@napi-rs/canvas"), esbuild = createRequire(path.join(ROOT, "package.json"))("esbuild");
@@ -12,7 +13,8 @@ await esbuild.build({ stdin: { contents: `export * from "./src/render/world.ts";
 const THREE = await import("three"), M = await import(pathToFileURL(js)); fs.unlinkSync(js);
 const rd = (n) => { const b = fs.readFileSync(path.join(ROOT, n)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, rj = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, n)));
 const kit = M.parsePack(rj("public/assets/kit.json"), rd("public/assets/kit.bin")), ui = M.parsePack(rj("art/.cache/ui_kit.json"), rd("art/.cache/ui_kit.bin")), PEO = process.env.PEOPLE, people = PEO ? { json: JSON.parse(fs.readFileSync(PEO + ".json")), bin: ((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length))(fs.readFileSync(PEO + ".bin")) } : (await import("./_fine.mjs")).finePeople(ROOT);
-const skins = new Map(), geo = (n) => (n.startsWith("bell_") && M.BELL_SKINS.includes(n) ? M.bellSkin(n, M.ringOf(n)) : n.startsWith("tram_") && M.TRAMS[n] ? skins.get(n) ?? (skins.set(n, M.skinTram(kit.geometry("tram"), n)), skins.get(n)) : n.includes("@") ? M.lordGun(kit.geometry(n.split("@")[0]), n.split("@")[1]) : ui.has(n) ? ui.geometry(n) : kit.geometry(n)), { kitUniforms: KU } = M, SS = 3, PI = Math.PI;
+const FUSED = process.env.FUSED ?? path.join(ROOT, "public/assets/fused"), fused = fs.existsSync(FUSED + ".json") ? { j: JSON.parse(fs.readFileSync(FUSED + ".json")), b: fs.readFileSync(FUSED + ".bin") } : null, fu = fused && M.parsePack(fused.j, fused.b.buffer.slice(fused.b.byteOffset, fused.b.byteOffset + fused.b.length));
+const skins = new Map(), geo = (n) => (fu?.has(n) ? fu.geometry(n) : n.startsWith("bell_") && M.BELL_SKINS.includes(n) ? M.bellSkin(n, M.ringOf(n)) : n.startsWith("tram_") && M.TRAMS[n] ? skins.get(n) ?? (skins.set(n, M.skinTram(kit.geometry("tram"), n)), skins.get(n)) : n.includes("@") ? M.lordGun(kit.geometry(n.split("@")[0]), n.split("@")[1]) : ui.has(n) ? ui.geometry(n) : kit.geometry(n)), { kitUniforms: KU } = M, SS = 3, PI = Math.PI;
 
 // ------------------------------------------------------------------ what to draw
 // part: [model, x, y, z, turn, size, tip, roll, tint]   person: ["@name", x, y, z, turn, clip, time, weapon, options]
@@ -73,6 +75,15 @@ M.lordU.uNow.value = 2.4;
 const TS = { trail_ember: { big: 1.5, bloom: 0.3, k: 0.67, steps: [[0.26, 1, 0.1], [0.36, -1, 0.22], [0.48, 1, 0.3], [0.58, -1, 0.4], [0.7, 1, 0.34], [0.8, -1, 0.5]] }, trail_moth: { big: 2.3, k: 1, el: 0.75, steps: [[0.36, -1, 0.42], [0.55, 1, 0.68], [0.62, -1, 1.02]] }, trail_petal: { big: 2.2, k: 0.5, steps: [[0.26, 1, 0.5], [0.36, -1, 0.72], [0.48, 1, 0.62], [0.52, -1, 1.3], [0.66, 1, 1.35], [0.8, -1, 1.25]] }, trail_chalk: { big: 1.5, k: 1, el: 0.7, lit: 1.5, steps: [[0.34, 1, 0.1], [0.58, -1, 0.2], [0.82, 1, 0.3]] }, trail_leaf: { big: 2.1, k: 0.6, steps: [[0.3, 1, 0.24], [0.42, -1, 0.9], [0.56, 1, 0.33], [0.68, -1, 1.0]] } };
 for (const [id, t] of Object.entries(TS)) P[id] = { parts: [["u_boots", 0, 0, 0, -PI / 2, 0.8]], dist: 2.6, trail: { id, ...t }, az: 0.95, el: t.el ?? 0.5, float: 1, bloom: t.bloom ?? 0, fill: 0.96 };
 
+// two guns in one: every shape is turned until it fills its picture best, and a long thin one is drawn a little stouter, as the plain guns are
+function fusedPic(g) {
+  const all = [[g.n, [0, 0, 0]], ...g.parts.map((p) => [p.n, p.at])], pts = []; for (const [n, at] of all) { const p = fu.geometry(n).attributes.position, step = Math.max(1, Math.floor(p.count / 2500)); for (let i = 0; i < p.count; i += step) pts.push([p.getX(i) + at[0], p.getY(i) + at[1], p.getZ(i) + at[2]]); }
+  const N = 40, seen = new Uint8Array(N * N), e = new THREE.Euler(), m = new THREE.Matrix4(), look = new THREE.Matrix4(), score = (pose, k) => { m.makeRotationFromEuler(e.set(...pose, "ZXY")).multiply(look.makeScale(k, k, 1)); const E = m.elements, q = pts.map(([x, y, z]) => [E[0] * x + E[4] * y + E[8] * z, E[1] * x + E[5] * y + E[9] * z]); let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const [x, y] of q) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const s = Math.max(x1 - x0, y1 - y0), ox = (s - x1 + x0) / 2, oy = (s - y1 + y0) / 2; seen.fill(0); for (const [x, y] of q) { const i = Math.min(N - 1, Math.floor(((x - x0 + ox) / s) * N)), j = Math.min(N - 1, Math.floor(((y - y0 + oy) / s) * N)); seen[j * N + i] = 1; } let n = 0; for (const c of seen) n += c; return n / (N * N); };
+  const B = new THREE.Box3().setFromArray(pts.flat()).getSize(new THREE.Vector3()), tall = B.y > B.z * 1.3; /* a door stands up */ let best = null; for (const k of tall ? [1] : [1, 1.2, 1.4]) { for (const rx of tall ? [0.1, 0.22] : [0.14, 0.34, 0.55]) for (const ry of tall ? [0.45, 0.62] : [0.7, 0.88, 1.05, 1.2]) for (const rz of tall ? [-0.14, 0.08] : [0.08, 0.28, 0.46, 0.64]) { const v = score([rx, ry, rz], k) * (1 - 0.16 * (k - 1) - 0.1 * Math.abs(rx - 0.3) - 0.12 * Math.abs(ry - 1)); if (!best || v > best.v) best = { v, pose: [rx, ry, rz], k }; } if (best.v > 0.4) break; }
+  const k = best.k; return { parts: all.map(([n, at]) => [n, at[0] * k, at[1] * k, at[2], 0, [k, k, 1]]), pose: best.pose, float: 1, bloom: 0.45, fill: 0.93, exp: 1.12 };
+}
+const FNAMES = []; if (fu) for (const [id, g] of Object.entries(fused.j.guns)) { const n = `fused_${id.replace("+", "_")}`; FNAMES.push(n); P[n] = fusedPic(g); }
+
 // ------------------------------------------------------------------ rooms of the hall. Camera looks at -z, back wall at z = -2
 const wall = (skin, pick) => { const L = []; for (let i = 0; i < 7; i++) L.push([`panel_${skin}_${pick[i] ?? "plain"}`, -3 + i, 0, -2, 0]); for (let i = 0; i < 4; i++) L.push([`panel_${skin}_plain`, -3.5, 0, -1.5 + i, PI / 2], [`panel_${skin}_${i === 1 ? "trim" : "plain"}`, 3.5, 0, -1.5 + i, -PI / 2]); for (let i = 0; i < 8; i++) L.push(["u_planks", -3.5 + i, 0, 1, 0]); L.push(["u_beam", 0, 2.6, -1.86], ["u_beam", 0, 2.68, -0.2]); return L; };
 const rackGuns = ["repeater", "scattergun", "crossbow", "burner", "sawcaster", "harpoon", "wiregun", "arcrod"];
@@ -106,7 +117,7 @@ const TIMES = [ // the game's own light, with a painted sky above it
 const av = process.argv.slice(2), sizeOf = (n) => (P[n]?.size ?? (/^(room|hall)_/.test(n) ? [320, 240] : n.startsWith("place_") ? [768, 432] : [192, 192]));
 if (process.env.PX) Object.assign(P, Function("return " + process.env.PX)());
 if (av[0] === "--sheet") { await sheets(av[1] ?? "/tmp"); process.exit(0); }
-const scout = av[0] === "--scout", want = scout ? ["place_" + av[1]] : av.length ? M.PIC_NAMES.filter((n) => av.some((a) => new RegExp(`^(${a})$`).test(n))) : [...M.PIC_NAMES];
+const scout = av[0] === "--scout", want = scout ? ["place_" + av[1]] : av.length ? [...M.PIC_NAMES, ...FNAMES].filter((n) => av.some((a) => new RegExp(`^(${a})$`).test(n))) : [...M.PIC_NAMES, ...FNAMES];
 const GW = Math.max(...want.map((n) => sizeOf(n)[0])) * SS, GH = Math.max(...want.map((n) => sizeOf(n)[1])) * SS;
 const gl = createGL(GW, GH, { preserveDrawingBuffer: true, antialias: true, alpha: true, premultipliedAlpha: true, createWebGL2Context: true });
 { const _bs = gl.bufferSubData.bind(gl); gl.bufferSubData = (t, o, d, so, n) => _bs(t, o, so === undefined ? d : d.subarray(so, n ? so + n : undefined)); }
@@ -243,4 +254,6 @@ async function sheets(dir) {
 }
 if (scout) { doScout(av[1], av[2]); process.exit(0); }
 let total = 0; for (const n of want) { const t = Date.now(); try { const b = R[n] ? room(n) : n.startsWith("place_") ? place(n) : P[n] ? item(n) : (console.log("nothing drawn for", n), 0); total += b; const e = gl.getError(); if (e || process.env.V) console.log(n, b, Date.now() - t + "ms", e || ""); } catch (e) { console.log("FAILED", n, e.stack.split("\n").slice(0, 3).join(" | ")); } }
+// the menus are told which fused guns have a picture: those that are there and whose gun still is
+if (fu && !process.env.OUT && want.some((n) => FNAMES.includes(n))) { const ids = Object.keys(fused.j.guns).filter((id) => fs.existsSync(path.join(OUT, `fused_${id.replace("+", "_")}.webp`))).sort(); fs.writeFileSync(path.join(ROOT, "src/ui/pics_fused.ts"), `/** The pairs of guns that have a picture of their own, assets/pic/fused_A_B.webp. Written by tools/pics.mjs from the pictures it made. */\nexport const FUSED_PICS: readonly string[] = ${JSON.stringify(ids).replaceAll(",", ", ")};\n`); }
 console.log(want.length, "pictures,", (total / 1024).toFixed(0), "KB"); process.exit(0);

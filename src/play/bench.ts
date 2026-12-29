@@ -2,15 +2,18 @@
 import { WEAPONS, type WeaponId } from "../core/data";
 import { AT, BAG_GUNS, BAG_PARTS, bellName, gadgetName, gunAt, gunOf, hybridOf, isGun, isPart, merge, PRY_COST, PARTS, SLOTS_LINE, slotsOf, TIER, tryWeld, type Build, type Kit, type PartId } from "../core/parts";
 import type { Good, Sim } from "../core/sim";
+import { fusedGuns } from "../render/fused";
+import { WELD, weldShow } from "../render/weldshow";
+import { fusedPic } from "../ui/pics";
 import { h, ic, soft } from "../ui/screens/dom";
 import { part, thing } from "./art";
 import { might, weakest } from "../core/compare";
 import { against, said } from "./rating";
 import { oddsList, PRESS, Press, staySay } from "./pressart";
 
-/** both guns of a pair, one across the other, with the junk hanging off */
-export function gunArt(b: Build, size: number): HTMLElement {
-  const hy = hybridOf(b); return h("span.gunart", { class: hy ? "two" : "", style: `width:${size}px;height:${size}px` }, thing(hy ? hy.body : b.a, size, b.a), hy && h("span.g2", null, thing(hy.with, Math.round(size * 0.74), hy.with)), b.parts.length > 0 && h("span.gp3", null, b.parts.map((p) => part(p, Math.max(15, Math.round(size * 0.32))))));
+/** A gun with the junk hanging off. A welded pair is one new gun with a picture of its own; one without it shows both, one across the other. dark: only its outline, for one nobody has seen yet */
+export function gunArt(b: Build, size: number, dark = false): HTMLElement {
+  const hy = hybridOf(b), own = hy && fusedPic(hy.id); return h("span.gunart", { class: `${own ? "one" : hy ? "two" : ""}${dark ? " unseen" : ""}`, style: `width:${size}px;height:${size}px` }, thing(own || (hy ? hy.body : b.a), size, b.a), hy && !own && h("span.g2", null, thing(hy.with, Math.round(size * 0.74), hy.with)), b.parts.length > 0 && h("span.gp3", null, b.parts.map((p) => part(p, Math.max(15, Math.round(size * 0.32))))));
 }
 /** how strong a piece of junk is: one, two or three dots in the color of its tier */
 export const pips = (p: PartId): HTMLElement => h("i.pips", { "aria-hidden": "true", style: `color:${TIER[PARTS[p].tier].color}` }, Array.from({ length: { plain: 1, good: 2, rare: 3 }[PARTS[p].tier] }, () => h("u")));
@@ -28,15 +31,28 @@ export function made(k: Kit, i: number, j: number): { now: Build; was: Build } |
 export function offered(s: Sim, g: Build): HTMLElement { const all = s.kit.builds, old = all[weakest(all.map(gunOf))]; return h("span.vline", null, said(against(g, old)), h("small", null, `next to your ${gunOf(old).name}`)); }
 /** junk that comes off again with this weld, and where it goes */
 export function backLine(ps: readonly PartId[], one: string, more: string): HTMLElement { const l = ps.map((p) => PARTS[p].name.toLowerCase()), t = l.length < 2 ? l[0] : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`; return h("span.backoff", null, ps.slice(0, 3).map((p) => part(p, 24)), h("span", null, h("b", null, `Comes off: ${t}. `), l.length < 2 ? one : more)); }
+/** the pairs that were made before this ride, by their ids: any other is shown as an outline until it is made. main.ts fills it from the field book */
+export const madeBefore = new Set<string>();
+/** the name over what a weld would make */
+export const newName = (name: string, seen: boolean): string => (seen ? name : `New: ${name}`);
+export interface WeldTale { a: Build; b: Build; now: Build; name: string; line: string; /** never made before */ first: boolean }
+/** The moment two guns become one, over whatever is on screen: drawn in 3D where that is possible, as a picture otherwise. A tap or a key ends it. Returns what ends it at once */
+export function weldMoment(host: HTMLElement, t: WeldTale, done: () => void): () => void {
+  const calm = document.documentElement.classList.contains("still") || !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches, deep = weldShow.able, words = h("div.ws-say", null, t.first && h("small", null, "New gun"), h("b", null, t.name), h("span", null, t.line)), el = h("div.weldshow", { class: `${deep ? "deep" : "flat"}${calm ? " calm" : ""}`, role: "status", style: `--one:${calm ? 0 : WELD.one}s` }, !deep && h("div.ws-pic", null, gunArt(t.now, 190)), words, h("small.ws-skip", { "aria-hidden": "true" }, "Tap to skip")); let over = false, timer = 0;
+  const end = () => { if (over) return; over = true; clearTimeout(timer); weldShow.end(); host.classList.remove("welding"); el.remove(); removeEventListener("keydown", key, true); done(); }, key = (e: KeyboardEvent) => { if (e.repeat) return; e.preventDefault(); e.stopPropagation(); end(); };
+  host.append(el); host.classList.add("welding"); el.addEventListener("pointerdown", (e) => e.stopPropagation()); el.addEventListener("click", (e) => { e.stopPropagation(); end(); }); addEventListener("keydown", key, true);
+  if (deep) weldShow.start(t.a, t.b, t.now, { calm, done: end }); timer = window.setTimeout(end, WELD.end * 1000 + (deep ? 1200 : 0)); /* should nothing be drawn, it still ends */ return end;
+}
 type Send = (pick: number, aim?: number, dist?: number) => void;
 export class Bench {
   el: HTMLElement; private sel: number[] = []; private grid = h("div.bgrid"); private out = h("div.bout"); private acts = h("div.dr"); private said = ""; private flash = ""; /** the pieces picked for the junk press, while it is open */ private load: number[] | null = null; private works: Press | null = null; private lead = h("p"); private head = h("h2");
+  /** the two guns being joined, until the street answers */ private tale: WeldTale | null = null; private stop: (() => void) | null = null;
   constructor(private s: Sim, private send: Send) {
-    this.el = h("div.draft.bench", { role: "dialog", "aria-label": "Weld bench" }, h("div.bbox", null, h("div.bhead", null, this.head, this.lead), h("div.bmain", null, this.grid, h("div.bmake", null, this.out, this.acts)))); this.draw();
+    weldShow.ready(); this.el = h("div.draft.bench", { role: "dialog", "aria-label": "Weld bench" }, h("div.bbox", null, h("div.bhead", null, this.head, this.lead), h("div.bmain", null, this.grid, h("div.bmake", null, this.out, this.acts)))); this.draw();
   }
   /** the simulation has answered: show what is on the bench now */
   update(ev: { t: string; k?: string; n?: number }[]) {
-    const p = ev.find((e) => e.t === "pressed"); if (p && this.load) { this.reveal(p.n ?? 0); return; } if (this.works?.running) return; for (const e of ev) if (e.t === "weld") { this.said = e.k ?? ""; this.flash = e.n ? "big" : "small"; } else if (e.t === "pried") this.said = `${e.k} is off again`; else if (e.t === "apart") this.said = `Taken apart for ${e.n} scrap`; this.sel = []; this.draw(); }
+    const p = ev.find((e) => e.t === "pressed"); if (p && this.load) { this.reveal(p.n ?? 0); return; } if (this.works?.running) return; const w = ev.find((e) => e.t === "weld"), tale = this.tale; this.tale = null; if (w && tale && !this.el.closest(".watching")) this.stop = weldMoment(this.el, tale, () => { this.stop = null; }); for (const e of ev) if (e.t === "weld") { this.said = e.k ?? ""; this.flash = e.n ? "big" : "small"; } else if (e.t === "pried") this.said = `${e.k} is off again`; else if (e.t === "apart") this.said = `Taken apart for ${e.n} scrap`; this.sel = []; this.draw(); }
   private can(i: number, j: number) { return tryWeld(this.s.kit, this.s.bell, this.s.gadget, i, j).ok; }
   /** the lever has been pulled: the drum runs, then the gun lies there */
   private reveal(at: number) {
@@ -62,7 +78,7 @@ export class Bench {
       sec("junk6", "Junk", `${k.parts.length} of ${BAG_PARTS}`, ...Array.from({ length: BAG_PARTS }, (_, n) => { const p = k.parts[n]; return p ? this.tile(AT.part + n, PARTS[p].name, PARTS[p].gun, part(p, 44), "part", pips(p), `${TIER[PARTS[p].tier].name} junk`) : this.tile(AT.part + n, "", "", null, "part"); })));
     // what it would make, or what is picked
     const [a, b] = this.sel; let kids: (Node | null)[] = [], main: HTMLElement | null = null, side: HTMLElement | null = null;
-    if (this.sel.length === 2) { const w = tryWeld(k, s.bell, s.gadget, a, b); const m = w.ok ? made(k, a, b) : null; kids = [h("b", null, w.ok ? w.name : w.why), h("span", null, w.line), m && h("span.vline", null, said(against(m.now, m.was)), h("small", null, `next to your ${gunOf(m.was).name}`)), w.ok && w.back?.length ? backLine(w.back, k.parts.length - [a, b].filter(isPart).length >= BAG_PARTS ? "It goes on the ground" : "It goes in your bag", "They go in your bag, or on the ground when it is full") : null]; if (w.ok) main = h("button.main.weld", { onclick: () => this.send(1, a, b) }, ic("scrap", 22), h("span", null, "Weld them")); }
+    if (this.sel.length === 2) { const w = tryWeld(k, s.bell, s.gadget, a, b); const m = w.ok ? made(k, a, b) : null, seen = !w.hybrid || madeBefore.has(w.hybrid) || s.welds.includes(w.hybrid), two = w.ok && w.hybrid ? { a: gunAt(k, a)!, b: gunAt(k, b)!, now: m!.now, name: w.name, line: w.line, first: !seen } : null; if (two) fusedGuns.get(fusedGuns.pair(two.a.a, two.b.a)); kids = [two && h("span.bnew", null, gunArt(m!.now, 76, !seen)), h("b", null, w.ok ? newName(w.name, seen) : w.why), h("span", null, w.line), m && h("span.vline", null, said(against(m.now, m.was)), h("small", null, `next to your ${gunOf(m.was).name}`)), w.ok && w.back?.length ? backLine(w.back, k.parts.length - [a, b].filter(isPart).length >= BAG_PARTS ? "It goes on the ground" : "It goes in your bag", "They go in your bag, or on the ground when it is full") : null]; if (w.ok) main = h("button.main.weld", { onclick: () => { this.tale = two && { ...two, a: { ...two.a, parts: [...two.a.parts] }, b: { ...two.b, parts: [...two.b.parts] } }; this.send(1, a, b); } }, ic("scrap", 22), h("span", null, "Weld them")); }
     else if (this.sel.length === 1) kids = this.about(a);
     else if (this.said) kids = [h("b", null, this.said), h("span", null, this.where || (this.flash === "big" ? "It is in your hands" : "Done"))];
     else kids = [h("b", null, k.parts.length || spare ? "Gun and gun, gun and junk, bell and junk" : "Nothing to weld yet"), h("span", null, k.parts.length || spare ? SLOTS_LINE : "Junk lies in chests and rooms. Leaders of hordes carry guns")];
@@ -82,7 +98,7 @@ export class Bench {
     if (isGun(i)) { const b = gunAt(k, i)!, g = gunOf(b); return [h("b", null, g.name), h("span", null, g.line), ...list(b.parts), h("span.dimmed", null, placesSay(b))]; }
     const p = i === AT.bell ? k.bell : k.gadget; return [h("b", null, i === AT.bell ? bellName(s.bell, k.bell) : gadgetName(s.gadget!, k.gadget)), ...(p ? list([p]) : [h("span", null, "Room for one piece of junk")])];
   }
-  leave() { this.el.remove(); }
+  leave() { this.stop?.(); this.el.remove(); }
 }
 
 const GOOD: Record<Good["kind"], string> = { find: "chest", heal: "meds", junk: "scrap", gun: "nailer", refill: "hand", toll: "power" };

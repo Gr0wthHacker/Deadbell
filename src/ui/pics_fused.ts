@@ -1,0 +1,2 @@
+/** The pairs of guns that have a picture of their own, assets/pic/fused_A_B.webp. Written by tools/pics.mjs from the pictures it made. */
+export const FUSED_PICS: readonly string[] = ["arcrod+crossbow", "arcrod+nailer", "arcrod+repeater", "arcrod+scattergun", "arcrod+wiregun", "burner+scattergun", "burner+tramdoor", "crossbow+hose", "crossbow+nailer", "crossbow+repeater", "crossbow+scattergun", "nailer+repeater", "nailer+sawcaster", "nailer+scattergun", "repeater+scattergun", "scattergun+scattergun"];

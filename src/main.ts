@@ -23,6 +23,11 @@ import type { Resume } from "./ui/screens/play";
 import { Seen } from "./ui/screens/next";
 import { openArea } from "./ui/open"; import "./ui/look-win.css";
 import { startPad } from "./ui/pad";
+import { fusedGuns } from "./render/fused";
+import { weldShow } from "./render/weldshow";
+import { HYBRIDS } from "./core/parts";
+import { madeBefore } from "./play/bench";
+import { madeOnce } from "./ui/screens/bench";
 import { h, ic, n, planOf, screen as sheetScreen } from "./ui/screens/dom";
 
 type PlayAuto = NonNullable<PlayDeps["auto"]>;
@@ -108,7 +113,7 @@ async function boot() {
       store(); if (!kv.ok && !told) { told = true; app.toast("This device can't store more, so progress won't be kept"); } stage.set(app.save, app.guild); void app.reload().then(() => { if (at === "menu" && screen === "home") mount(ui, app, "home"); }); },
     async reload() { app.guild = await provider.guild(app.save, Date.now()); const m = app.guild?.members.find((x) => x.id === app.save.id) ?? null; app.hall = app.guild && m ? hallBonus(app.guild, m, Date.now()) : NO_HALL; stage.set(app.save, app.guild); },
     toast(t) { if (!t) return; toastEl.textContent = t; toastEl.classList.add("show"); clearTimeout(toastT); toastT = window.setTimeout(() => toastEl.classList.remove("show"), 2600); },
-    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; audio.volumes.amb = s.amb ?? s.sfx; audio.reduceLoud = !!s.softLoud; stage.motion = s.motion && !calm.matches; view.still = !stage.motion; stage.lord.calm = s.reduced || !stage.motion; stage.onLord = (set) => { score.answer("answer:lord"); lordSound({ tone: (q) => { if (q.f0 < 120) audio.tone(q); }, gust: (q) => audio.gust(q) }, set); }; /* its own weather stays, the notes come from the music */ if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
+    applySettings() { const s = app.save.settings, R = document.documentElement; R.style.setProperty("--t", String(s.text || 1)); R.classList.toggle("still", !s.motion); R.classList.toggle("safe", s.colors === "safe"); audio.volumes.music = s.music; audio.volumes.sfx = s.sfx; audio.volumes.amb = s.amb ?? s.sfx; audio.reduceLoud = !!s.softLoud; stage.motion = s.motion && !calm.matches; view.still = !stage.motion; weldShow.bright = s.flashes; stage.lord.calm = s.reduced || !stage.motion; stage.onLord = (set) => { score.answer("answer:lord"); lordSound({ tone: (q) => { if (q.f0 < 120) audio.tone(q); }, gust: (q) => audio.gust(q) }, set); }; /* its own weather stays, the notes come from the music */ if (s.quality !== shown) { shown = s.quality; app.toast("The new detail starts the next time you open the game"); } },
     badge: (id) => { if (id !== screen) return news.badge(app, id); news.open(app, id); return false; }, once: (k) => news.once(k), sound: (name, o) => { if (!score.answer(name)) audio.play(name, o); }, relearn: () => { met.length = 0; app.save.met = []; kv.set("deadbell.met", "[]"); app.save.tutorial = 0; store(); },
     play(o, practice) { void ride(o, practice); }, stage, shop: null,
     watch(b, key, row) { void watch(b, key, row); }, music(track) { audio.tune(track); },
@@ -148,7 +153,7 @@ async function boot() {
     const cfg = pickOffer(cur, i), dbg = (window as any).__spec; if (dbg && location.hash === "#debug") cfg.spec = { ...cfg.spec, ...dbg }; at = "zone"; arm(); view.wear(app.save.cosmetics, padded(app.save)); audio.tune(null); ui.hidden = true; play.hidden = false; load.hidden = false; load.className = "between"; load.replaceChildren(h("p", null, `Riding to ${planOf(cfg.spec).name}`)); await new Promise((f) => requestAnimationFrame(() => setTimeout(f, 30)));
     const over = () => { at = "menu"; view.leave(); play.hidden = true; ui.hidden = false; play.replaceChildren(); audio.music("depot"); audio.ambience(""); };
     try {
-      await ready([cfg]); const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met: known(), onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); meet(k); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
+      for (const e of HYBRIDS) if (madeOnce(app.save, e.id)) madeBefore.add(e.id); await ready([cfg]); const p = playZone(cfg, { root: play, view, audio, set: app.save.settings, teach: app.save.tutorial < 1, met: known(), onMet: (k) => { met.push(k); kv.set("deadbell.met", JSON.stringify(met)); meet(k); }, onTaught: () => { app.save.tutorial = 1; store(); }, autoQuality: app.save.settings.quality === "auto", saveSettings: store, auto: (window as unknown as { __auto?: PlayAuto }).__auto }); load.hidden = true; const res = await p;
       over(); applyResult(cur, res.result, res.inputs); starts = 0; store(); keep(cur, practice); if (cur.over) await home(practice); else route(practice);
     } catch (e) { console.error(e); over(); fail((e as { late?: boolean }).late ? LATE : "Something broke in that zone. Your run is kept from the last stop."); }
   }
@@ -175,6 +180,8 @@ async function boot() {
     return true;
   }
   app.applySettings!(); void provider.attach(app, (id) => { owner = id; }); await app.reload(); if (kit.missed) { /* a yard that has been built up needs more of it at once */ await kit.supply!.need(kit.json.parts!.yard.n); stage.set(app.save, app.guild); } load.hidden = true; { const k = readRun(app.save.id); if (!k || !welcome(k)) app.go("home"); } audio.music("title"); const un = () => audio.unlock(); addEventListener("pagehide", store); addEventListener("storage", (e) => { if ((e.key === KEY || e.key === RUN) && e.newValue !== null && !elsewhere) { elsewhere = true; audio.suspend(); fail("Deadbell is open in another tab. Your progress is safe there.", "Play here"); } }); addEventListener("touchend", un); addEventListener("pointerdown", un); addEventListener("keydown", un); document.addEventListener("visibilitychange", () => { if (at === "menu" && !document.hidden) newDay(); if (at === "menu") document.hidden ? audio.suspend() : audio.resume(); });
+  // guns welded from two have models of their own: the list of them comes once home is up, and each gun when it is met
+  void fusedGuns.load("assets/fused").then(() => { if (at === "menu") stage.set(app.save, app.guild); });
   kit.supply?.onMore(() => { if (kit.missed && at === "menu") stage.set(app.save, app.guild); }); void (async () => { await kit.supply?.trickle(); await people.supply?.trickle(LATER); await people.supply?.trickle(); })();
   if (!kv.ok) { told = true; app.toast("Storage is off, so progress won't be kept"); } else if (old && !found) app.toast("Your save could not be read. A new one was started, and the old one is kept aside");
   const pad = startPad({ root: ui, live: () => at === "menu" && load.hidden && !elsewhere, back: () => void back() });

@@ -1,3 +1,4 @@
+import { FUSED_PICS } from "./pics_fused";
 /** Rendered pictures of things in the game. pic("nailer", 48) */
 export const PIC_NAMES = [
   "nailer", "crossbow", "repeater", "scattergun", "burner", "arcrod", "sawcaster", "thumper", "whip", "tramdoor", "icebox", "wiregun", "treadle", "harpoon", "hose", "gramophone", "kegler", "tarpot", "flock", "spiker", "hand", "tin", "musicbox", "siren", "flare", "caltrops", "firebomb", "smoke", "barricade", "mine", "medkit", "coat", "boots", "charm",
@@ -23,7 +24,10 @@ export const PIC_NAMES = [
   "pad_coat", "pad_boots", "mate_gunner", "mate_medic", "mate_lookout", "mate_hauler", "mate_bellhop", "town_a", "town_b", "town_c", "town_d", "town_e", "town_f",
 ] as const;
 export type PicName = (typeof PIC_NAMES)[number];
-export const hasPic = (n: string): n is PicName => (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);
+const FUSED = new Map(FUSED_PICS.map((id) => [id, `fused_${id.replace("+", "_")}`])), FUSED_NAMES = new Set(FUSED.values());
+/** the picture of two guns in one, by the pair, or null: it has none yet, and both guns are shown */
+export const fusedPic = (pair: string): string | null => FUSED.get(pair) ?? null;
+export const hasPic = (n: string): n is PicName => FUSED_NAMES.has(n) || (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);
 /** width and height in CSS pixels. Leave alt empty when the name stands beside it. */
 export function pic(name: string, w = 48, alt = "", h = w): HTMLImageElement {
   const i = document.createElement("img"); i.src = `assets/pic/${name}.webp`; i.width = w; i.height = h; i.alt = alt; i.decoding = "async"; i.draggable = false; i.onerror = () => { i.style.visibility = "hidden"; }; return i;

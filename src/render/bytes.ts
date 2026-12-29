@@ -16,6 +16,8 @@ export function spread(m: Span, planes: number, from: Uint8Array, at: number, bi
 }
 function text64(s: string): Uint8Array<ArrayBuffer> { const f = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> }).fromBase64; if (f) return f(s); const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; }
 async function open(b: Uint8Array<ArrayBuffer>): Promise<Uint8Array> { try { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()); } catch { /* not on this phone */ return gunzip(b); } }
+/** a few models packed on their own, as one fused gun is: text in, the room they lie in out */
+export async function packed(text: string, meshes: Record<string, Span>, planes: number, bytes: number): Promise<ArrayBuffer> { const b = await open(text64(text)), bin = new ArrayBuffer(bytes); let at = 0; for (const k in meshes) at = spread(meshes[k], planes, b, at, bin); return bin; }
 const rest = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** One model file and how much of it is here. The room for all of it is there from the start, so a model lies where the index says whichever part comes first */

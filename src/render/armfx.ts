@@ -146,9 +146,9 @@ export class ArmFx {
   }
 
   /** The gun as it is held right now. m: where the fist has it, with its size. Draws what belongs to the hand and the back; true when the plain model should not be drawn. */
-  held(s: Sim, v: Hands, m: THREE.Matrix4, id: string, x: number, z: number, turn: number, stroke: string, age: number, tall = 1): boolean {
-    const T = v.T, tip = (X: number, Y: number, Z: number) => this.nose.set(X, Y, Z).applyMatrix4(m); this.hasNose = true;
-    if (id === "whip") { tip(0, 0, 0.2); if (this.lash && T - this.lash.t < 0.42 && (stroke === "swing" || stroke === "swingb")) { v.d("x_hilt").mat(m); return true; } return false; }
+  held(s: Sim, v: Hands, m: THREE.Matrix4, id: string, x: number, z: number, turn: number, stroke: string, age: number, tall = 1, /** where the shots of a fused gun leave: its own shape is drawn then, and only the stroke is kept */ own?: readonly number[]): boolean {
+    const T = v.T, tip = (X: number, Y: number, Z: number) => (own ? this.nose.set(own[0], own[1], own[2]) : this.nose.set(X, Y, Z)).applyMatrix4(m); this.hasNose = true;
+    if (id === "whip") { tip(0, 0, 0.2); if (own) return false; if (this.lash && T - this.lash.t < 0.42 && (stroke === "swing" || stroke === "swingb")) { v.d("x_hilt").mat(m); return true; } return false; }
     if (id === "treadle" && stroke === "place" && age < 0.42) return true;
     if (id === "hose") { tip(0, 0, 0.5); this.m.compose(this.p.set(x - Math.sin(turn) * 0.3 + Math.cos(turn) * 0.02, 1.16 * tall, z - Math.cos(turn) * 0.3 - Math.sin(turn) * 0.02), this.q.setFromEuler(this.e.set(-0.12, turn, 0, "YXZ")), this.s3.setScalar(1.02)); v.d("x_hosereel").mat(this.m); return false; }
     if (id === "icebox") { tip(0, 0.03, 0.46); if (T - this.sprayed.icebox > 0.2 && v.on(7)) v.fx.p(this.nose.x, this.nose.y, this.nose.z, 0, -0.35, 0, 0, 0xe4f8ff, 0.4, 0.1, 0.4, 0.8, 0, 0.6); return false; }
