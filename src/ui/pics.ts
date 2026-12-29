@@ -28,7 +28,18 @@ const FUSED = new Map(FUSED_PICS.map((id) => [id, `fused_${id.replace("+", "_")}
 /** the picture of two guns in one, by the pair, or null: it has none yet, and both guns are shown */
 export const fusedPic = (pair: string): string | null => FUSED.get(pair) ?? null;
 export const hasPic = (n: string): n is PicName => FUSED_NAMES.has(n) || (PIC_NAMES as readonly string[]).includes(n) || /^(plan_[a-z]+|job_(hold|lamps|cart|pit|quiet))$/.test(n);
+/** In a packed build most pictures travel in bundles, a few dozen to a file, and index.html says which is where. Without that list (the dev server, tests) each picture is a file of its own. */
+const BUNDLE = new Map<string, string>(), got = new Map<string, Record<string, string>>(), asked = new Map<string, Promise<void>>();
+try { for (const [file, names] of Object.entries(JSON.parse(globalThis.document?.getElementById("pics")?.textContent || "{}") as Record<string, string[]>)) for (const n of names) BUNDLE.set(n, file); } catch { /* no list, no bundles */ }
+const hide = (i: HTMLImageElement) => { i.style.visibility = "hidden"; };
+async function fill(i: HTMLImageElement, name: string): Promise<void> {
+  const f = BUNDLE.get(name)!; if (!got.has(f)) { if (!asked.has(f)) asked.set(f, fetch(`assets/pic/${f}`).then((r) => { if (!r.ok) throw new Error(f); return r.json(); }).then((j: Record<string, string>) => { got.set(f, j); })); try { await asked.get(f); } catch { asked.delete(f); hide(i); return; } }
+  const b = got.get(f)![name]; if (b) i.src = `data:image/webp;base64,${b}`; else hide(i);
+}
+/** a bundle is fetched when the first of its pictures comes near the screen */
+const near = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) { const i = e.target as HTMLImageElement; near!.unobserve(i); void fill(i, i.dataset.pic!); } }, { rootMargin: "320px", scrollMargin: "320px" } as IntersectionObserverInit);
 /** width and height in CSS pixels. Leave alt empty when the name stands beside it. */
 export function pic(name: string, w = 48, alt = "", h = w): HTMLImageElement {
-  const i = document.createElement("img"); i.src = `assets/pic/${name}.webp`; i.width = w; i.height = h; i.alt = alt; i.decoding = "async"; i.draggable = false; i.onerror = () => { i.style.visibility = "hidden"; }; return i;
+  const i = document.createElement("img"), f = BUNDLE.get(name); i.dataset.pic = name; i.width = w; i.height = h; i.alt = alt; i.decoding = "async"; i.draggable = false; i.onerror = () => hide(i);
+  if (!f) i.src = `assets/pic/${name}.webp`; else if (got.has(f) || !near) void fill(i, name); else near.observe(i); return i;
 }
