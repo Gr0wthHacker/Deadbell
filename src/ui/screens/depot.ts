@@ -274,7 +274,7 @@ export function mountDepot(root: HTMLElement, app: App, pick: BuildingId | null 
 function pinned(el: HTMLElement, pins: HTMLElement, at: (id: string) => { x: number; y: number } | null): void {
   const tags = [...pins.children].map((t) => ({ t: t as HTMLElement, id: t.getAttribute("data-pin")!, w: 0, hh: 0 })), W = () => window.innerWidth || 390, H = () => window.innerHeight || 844;
   const put = () => {
-    const top = el.querySelector(".purse")?.getBoundingClientRect().bottom || 90, end = H() - 90, box = el.querySelector(".nowdo, .bplate")?.getBoundingClientRect(), low = Math.min(end, box?.top || H()), side = box?.right || W(); // beside the plates of a wide window tags may stand lower
+    const top = el.querySelector(".purse")?.getBoundingClientRect().bottom || 90, end = H() - (W() > H() && H() <= 500 ? 8 : 90), box = el.querySelector(".nowdo, .bplate")?.getBoundingClientRect(), low = Math.min(end, box?.top || H()), side = box?.right || W(); // beside the plates of a wide window tags may stand lower
     const seen = tags.map((q) => ({ ...q, p: at(q.id) })).filter((q) => { if (!q.p) q.t.style.visibility = "hidden"; return q.p; }).sort((a, b) => a.p!.y - b.p!.y), done: { x: number; y: number; w: number; hh: number }[] = [];
     for (const q of seen) {
       const w = q.t.offsetWidth || 120, hh = q.t.offsetHeight || 48, x = Math.max(w / 2 + 6, Math.min(W() - w / 2 - 6, q.p!.x)); let y = Math.max(top + hh + 4, q.p!.y);

@@ -1,0 +1,52 @@
+/* A phone on its side, every screen. Loaded last. Nothing here touches the upright screens or a computer. */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-width: 1100px) and (max-height: 500px) {
+  /* tabs down the edge: all five fit, and the chosen one keeps its whole picture */
+  .scr.scr .nav button { min-height: 0; } .scr.scr .nav button.sel .tabpic { width: 46px; height: 40px; margin: 0; border-width: 5px; } .scr.scr .nav button.sel .tabpic img { width: 34px; height: 34px; } .scr.scr .nav .tabpic { width: 46px; height: 36px; } .scr.scr .nav button.sel .tabname { padding-top: 1px; } .scr.scr .nav .dot, .scr.scr .nav button.sel .dot { top: 3px; right: 12px; }
+  /* a notch or a camera hole on either end */
+  .scr.see.see:not(.home):not(.hm), .scr.scr:not(.see):not(.home) { margin-left: calc(90px + env(safe-area-inset-left, 0px)); }
+}
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-width: 1100px) and (max-height: 340px) { .scr.scr .nav button { font-size: 13px; padding: 0; } .scr.scr .nav .tabpic, .scr.scr .nav button.sel .tabpic { height: 34px; } .scr.scr .nav button img, .scr.scr .nav button.sel .tabpic img { width: 28px; height: 28px; } }
+
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 500px) {
+  /* home: the dark goes behind the buttons and stops there, so whoever you ride as stands in full light */
+  .scr.scr.hm.hm::before { background: linear-gradient(rgba(8, 14, 16, .62), rgba(8, 14, 16, 0) 74px), linear-gradient(270deg, rgba(8, 14, 16, .84) calc(300px + env(safe-area-inset-right, 0px)), rgba(8, 14, 16, 0) calc(372px + env(safe-area-inset-right, 0px))); }
+  .scr.scr.hm > .hm-stage { right: calc(336px + env(safe-area-inset-right, 0px)); } .scr.scr.hm > .hm-dock, .scr.scr.hm > .nextup, .scr.scr.hm > .sidecard { right: calc(10px + env(safe-area-inset-right, 0px)); width: 316px; } .scr.hm > .hm-bar { padding-right: calc(10px + env(safe-area-inset-right, 0px)); }
+  .scr.scr.hm > .sidecard { display: flex; top: 60px; } .scr.scr.hm > .nextup { top: 60px; }
+
+  /* depot: what to build in a column on the left, the buildings free on the right */
+  .scr.see.depotscr.stagey:not(.home) { width: min(46vw, 400px); max-width: none; margin-right: 0; } .depotscr.stagey .purse { gap: 0; } .depotscr.stagey > .top { margin-bottom: 6px; } .scr.depotscr .nowdo .plate { width: 52px; height: 52px; } .scr.depotscr .nowdo .plate img { width: 52px; height: 52px; margin: -7px; } .scr.depotscr .nowdo h3 { font-size: calc(20px * var(--t)); }
+
+  /* guild hall: the same, with a sign on every room of the hall on the right */
+  .scr.see.g-hall.g-hall:not(.home) { width: min(46vw, 400px); max-width: none; margin-right: 0; } .scr.g-hall.see > .g-win { height: 0; min-height: 0; margin: 0; } .scr.scr.g-hall.see .top h1 { font-size: min(calc(23px * var(--t)), 2.7vw); line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .scr.scr.g-hall.see .top .sub { font-size: min(calc(15px * var(--t)), 1.95vw); } .scr.g-hall.see .g-tabs button { font-size: calc(16px * min(var(--t), 1.1)); padding-left: 2px; padding-right: 2px; } .scr.scr.g-hall.see .g-gems { flex-wrap: wrap; }
+  .scr.scr .g-tag > span:first-child { max-width: 11vw; padding: 2px 3px 2px 5px; gap: 3px; font-size: 13px; line-height: 1; } .scr.scr .g-tag.dim > span b { display: none; } .scr.scr.g-hall.see::before { background: linear-gradient(90deg, rgba(10, 18, 18, .82) 40vw, rgba(10, 18, 18, 0) 56vw); }
+
+  /* switch character: the row of faces fades where more of them slide in */
+  .scr.scr.scr.ringscr .faces.ten { -webkit-mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); } .scr.scr.scr.ringscr .faces.ten::after { content: ""; flex: none; width: 14px; }
+
+  /* junk press: the machine and its lever side by side, and what they say under both */
+  .scr.scr.pressscr .jp-bench:has(> .jp-works) { display: flex; flex-wrap: wrap; align-items: center; } .scr.scr.pressscr .jp-bench:has(> .jp-works) > * { flex: 1 0 100%; order: 2; margin: 4px 0 0; } .scr.scr.pressscr .jp-bench > .jp-works.jp-works { flex: 0 0 124px; order: 0; width: 124px; margin: 0; }
+  .scr.scr.pressscr .jp-bench:has(> .jp-works) > .main { position: static; flex: 1 1 0; order: 1; width: auto; min-width: 0; min-height: 60px; margin: 0 0 0 10px; padding: 2px 4px; font-size: calc(21px * min(var(--t), 1.1)); }
+
+  .scr.scr.pressscr .jp-bench > .main small { max-width: 100%; white-space: normal; font-size: min(15px, 1.9vw); line-height: 1.05; }
+
+  /* field book: the six counts stay inside their tiles on a narrow phone */
+  .scr.scr.book .pagetiles b { font-size: min(18px, 2.15vw); } .scr.scr.book .pagetiles small { font-size: min(15px, 1.75vw); white-space: nowrap; } .scr.scr.book .pagetiles button { padding-left: 4px; padding-right: 4px; }
+
+  /* a long title keeps to one line beside its back button */
+  .scr.ringscr .top h1 { white-space: nowrap; font-size: min(calc(25px * var(--t)), 3.4vw); }
+}
+/* the shortest: a phone on its side with bars around the page */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-height: 349px) {
+  .scr.scr.hm > .sidecard, .scr.scr.hm > .hm-lead:not(.due) { display: none; } .scr.scr.hm > .hm-dock { gap: 5px; bottom: 5px; } .scr.scr .hm-q { min-height: 46px; } .scr.scr .hm-ride .main { min-height: 58px; } .scr.scr.hm > .nextup { top: 56px; min-height: 44px; }
+  .scr.scr.gearscr .doll .mid { height: calc(100vh - 78px); } .scr.scr.gearscr .gpic.plate { width: 50px; height: 40px; } .scr.scr.gearscr .gpic.plate img { width: 42px; height: 42px; } .scr.scr.gearscr .gname { font-size: 13px; padding: 0 4px 1px; }
+}
+
+/* in the street: nothing you press sits under anything else you press */
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) {
+  .hud .blind { width: min(calc(100% - 12px), 400px); } .hud .tp { left: calc(50% + 28px); width: min(46vw, 440px, calc(100vw - 390px - var(--sl) - var(--sr))); }
+  :root:not(.keys) .hud .auto, :root:not(.keys) .hud .benchb { height: 50px; border-radius: 25px; padding-left: 13px; padding-right: 8px; }
+  :root:not(.keys) .hud .trig { right: 190px; bottom: 152px; } :root:not(.keys) .hud.lefty .trig { right: auto; left: 190px; } :root:not(.keys) .hud .benchb { right: 340px; } :root:not(.keys) .hud.lefty .benchb { right: auto; left: 340px; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 350px) { .hud .tr, .hud .map:not(.big) { width: 74px; } .hud .map:not(.big) { height: 74px; } .hud .pz, .hud .bagb { right: 82px; } .hud .bagb { top: 51px; }  .hud .score { top: 76px; font-size: 25px; } }
+/* narrower still: a room's level goes under its name, so eight signs fit side by side */
+@media (min-aspect-ratio: 1/1) and (min-width: 600px) and (max-width: 800px) and (max-height: 500px) { .scr.scr .g-tag > span:first-child { flex-direction: column; gap: 1px; padding: 2px 3px; font-size: 12px; text-align: center; } .scr.scr .g-tag > span b { padding: 0 6px; } }

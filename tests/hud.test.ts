@@ -12,7 +12,7 @@ import { Bag } from "../src/play/bag";
 import { Floats } from "../src/play/floats";
 import { Hud } from "../src/play/hud";
 import { Controls } from "../src/play/input";
-import { button, SIDEWAYS, stick, strip, UPRIGHT } from "../src/play/layout";
+import { button, LOW, SIDEWAYS, stick, strip, UPRIGHT } from "../src/play/layout";
 import { LESSONS, Teacher, type Memo } from "../src/play/lessons";
 import type { Box } from "../src/play/marks";
 import type { View } from "../src/render/view";
@@ -27,6 +27,10 @@ const touch = (a: Box, b: Box) => Math.hypot((a.x0 + a.x1 - b.x0 - b.x1) / 2, (a
 const view = (W = 390, H = 844) => ({ width: W, height: H, project: (x: number, y: number) => ({ x: W / 2 + (x - 20) * 30, y: H * 0.45 + (y - 20) * 26 }) }) as unknown as View;
 
 describe("the round buttons", () => {
+  it("stand clear of Pause and the bag on a phone on its side, where the stylesheet puts them", () => {
+    const css = readFileSync("src/ui/look-side.css", "utf8"), at = (k: string) => new RegExp(`:root:not\\(\\.keys\\) \\.hud \\.${k} \\{ right: (\\d+)px;(?: bottom: (\\d+)px;)?`).exec(css)?.slice(1).map(Number); expect(at("trig")).toEqual(LOW.trig.slice(0, 2)); expect(at("benchb")?.[0]).toBe(LOW.benchb[0]);
+    for (const [w, h] of [[667, 375], [740, 320], [800, 312], [844, 390], [915, 412]]) { const side = h <= 350 ? 82 : 96, x1 = w - 8 - side, plates = [8, h <= 350 ? 59 : 64].map((y) => ({ x0: x1 - 48, x1, y0: y, y1: y + 48 })), round = ["trig", "swap", "gun"].map((k) => button(k, w, h, 1, false)); for (const p of plates) for (const r of round) expect(Math.min(p.x1, r.x1) - Math.max(p.x0, r.x0) > 0 && Math.min(p.y1, r.y1) - Math.max(p.y0, r.y0) > 0, `${w}x${h}`).toBe(false); for (const k of ["auto", "benchb"]) { const r = button(k, w, h, 1, false); expect(r.y1 - r.y0).toBeGreaterThanOrEqual(42); } }
+  });
   it("stand where the stylesheet puts them", () => { for (const k of ["bell", "dash", "gad", "gun", "swap", "toll", "trig"]) { const m = new RegExp(`\\.hud \\.${k} \\{ right: (\\d+)px; bottom: (\\d+)px; width: (\\d+)px; height: (\\d+)px`).exec(CSS); expect(m?.slice(1).map(Number), k).toEqual(UPRIGHT[k]); } const m = /\.hud \.toll \{ right: (\d+)px; bottom: (\d+)px; \} \.hud \.auto \{ right: (\d+)px; bottom: (\d+)(?:px)?; \}/.exec(CSS); expect(m?.slice(1).map(Number)).toEqual([...SIDEWAYS.toll.slice(0, 2), ...SIDEWAYS.auto.slice(0, 2)]); });
   it("keep the big move off the stick and off every other button, at every size and for both hands", () => {
     for (const [W, H] of W3) for (const b of SIZES) for (const left of [false, true]) { const B = (k: string) => button(k, W, H, b, left), t = B("toll"), at = `${W}x${H} ${b} ${left}`; expect(touch(t, stick(W, H, b, left)), at).toBe(false); expect(touch(B("dash"), stick(W, H, b, left)), at).toBe(false); for (const k of ["bell", "dash", "gad", "gun", "swap", "trig"]) expect(touch(t, B(k)), `${k} ${at}`).toBe(false); for (const k of ["auto", "benchb"]) expect(flat(t, B(k)), `${k} ${at}`).toBe(false); expect(t.y0, at).toBeGreaterThan(0); expect(W < H ? (left ? t.x1 < W * 0.5 : t.x0 > W * 0.5) : true, at).toBe(true); }

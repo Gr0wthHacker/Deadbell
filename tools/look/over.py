@@ -6,7 +6,7 @@ import pymupdf
 from PIL import Image
 d, W, H, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
 root = os.path.join(os.path.dirname(__file__), "../..")
-css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "look-bench", "look-sides", "look-ringers", "look-map", "look-home", "look-win", "look-press", "look-crew", "look-deep")) + open(root + "/src/ui/hud.css").read()
+css = open(root + "/src/ui/kit.css").read() + "".join(open(root + f"/src/ui/{f}.css").read() for f in ("look", "look-ride", "look-gear", "look-guild", "look-book", "look-guide", "look-shop", "look-store", "hud", "look-bench", "look-sides", "look-ringers", "look-map", "look-home", "look-press", "look-crew", "look-deep", "look-win", "look-side"))
 css = re.sub(r"@import[^;]+;", "", css)
 css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 OWN = ("g1", "g2", "edge", "fam", "tier", "p", "ink", "muted", "print2", "tint", "pi", "pa", "pb")  # set again further down the page: left to the cascade
@@ -48,7 +48,8 @@ def ev(c):
     return re.sub(r"([\d.]+)(d?vh|vw)\b", lambda q: f"{px(q[0]):.1f}px", c)
 fonts = os.path.abspath(root + "/node_modules/@fontsource")
 face = "".join(f"@font-face{{font-family:'{n}';font-weight:{w};src:url('file://{fonts}/{n.lower().replace(' ','-')}/files/{n.lower().replace(' ','-')}-latin-{w}-normal.woff2')}}" for n, w in [("Bitter", 700), ("Barlow", 500), ("Barlow", 600), ("Barlow", 700), ("Barlow Condensed", 600), ("Barlow Condensed", 700)])
-css = ev(css).replace("position: fixed", "position: absolute; margin-left: -@LEFTpx !important; margin-right: -@RIGHTpx !important")
+css = ev(css)
+if W <= H: css = css.replace("position: fixed", "position: absolute; margin-left: -@LEFTpx !important; margin-right: -@RIGHTpx !important")
 INNER = min(560, W) - 48
 def cols(m):
     k = px(m[1]) or 100
@@ -57,7 +58,7 @@ css = re.sub(r"repeat\(auto-fi[lt]+, minmax\((?:max\()?([\d.]+px)[^)]*\)?,?\s*1f
 css = re.sub(r"(^|[\s,}>])button\b", r"\1xb", css)
 page = f"@page{{size:{W}px {H}px;margin:0}}html,body{{margin:0;height:{H}px}}[hidden]{{display:none!important}}#ui,#play{{position:absolute;left:0;top:0;width:{W}px;height:{H}px;overflow:hidden}}#ui{{background:#0e1718}}#ui.clear{{background:none}}#toast,#load,#view{{display:none}}.pad{{display:none}}xb{{display:block}}"
 if W > H and H > 500: css += ".mk-window{position:static!important}"
-if W > 560 and not os.environ.get("FREE"): css += ".scr{width:560px!important}.scr.home,.scr.see{width:460px!important}"
+if W > H: css += ".scr{overflow:visible!important}.faces.ten{overflow:hidden!important}"  # what is fixed to the window is never clipped by the screen it is written in
 ims = []; rects = {}
 for name in names:
     h = open(f"{d}/{name}.html").read()
@@ -81,6 +82,23 @@ for name in names:
     if win is not None: rects[name] = [round(x, 1) for x in (win.border_box_x(), win.border_box_y(), win.border_width(), win.border_height())]
     if scr is not None and W > H:  # where the column of the screen is, so the 3D set can be framed beside it
         q = next(b for b in boxes(r.pages[0]._page_box) if b.element is not None and "scr" in (b.element.get("class") or "").split()); rects[name + ".scr"] = [round(x, 1) for x in (q.border_box_x(), q.border_box_y(), q.border_width(), q.border_height())]
+    if os.environ.get("AUDIT"):  # every button: is it whole, big enough for a thumb, and clear of the others
+        B = [(b, b.element) for b in boxes(r.pages[0]._page_box) if b.element is not None and b.element.tag in ("xb", "a", "input", "select") and hasattr(b, "border_width") and b.element_tag == b.element.tag]
+        big = {}
+        for b, e in B: big[id(e)] = max(big.get(id(e), (b, e)), (b, e), key=lambda z: z[0].border_width() * z[0].border_height())
+        q = []
+        for b, e in big.values():
+            x, y, w, h_ = b.border_box_x(), b.border_box_y(), b.border_width(), b.border_height(); t = (e.get("aria-label") or "".join(e.itertext())).strip()[:34] or e.get("class") or e.tag
+            if w < 2 or h_ < 2: continue
+            q.append((x, y, w, h_, t)); bad = []
+            if x < -1 or x + w > W + 1: bad.append("off the side")
+            if y < H and y + h_ > H + 1 and y + h_ < H + 200: bad.append("below the edge")
+            if y < H and min(w, h_) < 40: bad.append(f"small {w:.0f}x{h_:.0f}")
+            if bad: print("  ", name, "|", t, "|", ", ".join(bad), f"at {x:.0f},{y:.0f} {w:.0f}x{h_:.0f}")
+        for i, a in enumerate(q):
+            for c in q[i + 1:]:
+                ox, oy = min(a[0] + a[2], c[0] + c[2]) - max(a[0], c[0]), min(a[1] + a[3], c[1] + c[3]) - max(a[1], c[1])
+                if ox > 4 and oy > 4 and a[1] < H and c[1] < H and not (abs(a[0] - c[0]) < 2 and abs(a[1] - c[1]) < 2): print("  ", name, "| overlap:", a[4], "/", c[4], f"{ox:.0f}x{oy:.0f}")
     doc = pymupdf.open(stream=r.write_pdf())
     p = doc[0].get_pixmap(matrix=pymupdf.Matrix(4 / 3 * 1.5, 4 / 3 * 1.5), alpha=True)
     ui = Image.frombytes("RGBA", (p.width, p.height), p.samples)

@@ -21,7 +21,7 @@ import { playZone, type PlayDeps } from "./play/session";
 import { mount, mountHaul, mountPeople, mountRingers, mountRoute, type App, type ScreenId } from "./ui/screens/index";
 import type { Resume } from "./ui/screens/play";
 import { Seen } from "./ui/screens/next";
-import { openArea } from "./ui/open"; import "./ui/look-win.css";
+import { openArea } from "./ui/open"; import "./ui/look-win.css"; import "./ui/look-side.css";
 import { startPad } from "./ui/pad";
 import { fusedGuns } from "./render/fused";
 import { weldShow } from "./render/weldshow";
